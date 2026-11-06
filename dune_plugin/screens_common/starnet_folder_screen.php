@@ -94,11 +94,19 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
     }
 
     /**
+     * @return bool true if the firmware file chooser can be used, its result needs fs_ctl (r25+)
+     */
+    public static function is_firmware_chooser_supported()
+    {
+        return is_choose_file_supported() && is_fs_ctl_supported();
+    }
+
+    /**
      * Opens a file or folder chooser for a media url made by make_callback_media_url_str().
      * On r25+ the firmware choose_file dialog is used, the chosen url is resolved to a path by fs_ctl and
      * the source screen gets the same callback (PARAM_SELECTED_DATA with PARAM_FILEPATH/PARAM_CAPTION) as
-     * from this screen. Older firmware and features the dialog does not have (reset to default, image library)
-     * still open this screen.
+     * from this screen. Older firmware and the image library, which the dialog does not have, still open this
+     * screen. The dialog can not have plugin keys: PARAM_RESET_ACTION is used only by this screen.
      *
      * @param string $media_url_str
      * @param string $title
@@ -107,9 +115,7 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
     public static function make_chooser_action($media_url_str, $title)
     {
         $media_url = MediaURL::decode($media_url_str);
-        if (!is_choose_file_supported() || !is_fs_ctl_supported()
-            || !empty($media_url->{self::PARAM_RESET_ACTION})
-            || !empty($media_url->{self::PARAM_ALLOW_IMAGE_LIB})) {
+        if (!self::is_firmware_chooser_supported() || !empty($media_url->{self::PARAM_ALLOW_IMAGE_LIB})) {
             return Action_Factory::open_folder($media_url_str, $title);
         }
 

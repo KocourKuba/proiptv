@@ -121,7 +121,8 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
                         Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
                     )
                 );
-                return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('setup_history_folder_path'));
+                return $this->make_change_folder_action($media_url, TR::t('setup_history_folder_path'),
+                    $this->plugin->get_history_path(), self::ACTION_HISTORY_RESET_DEFAULT);
 
             case self::ACTION_HISTORY_FOLDER_SELECTED:
                 $data = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
@@ -139,12 +140,6 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
             case self::ACTION_HISTORY_RESET_DEFAULT:
                 hd_debug_print('do set history folder to default: ' . get_data_path(HISTORY_SUBDIR));
                 $this->plugin->set_history_path();
-                $post_action = Action_Factory::show_title_dialog(
-                    TR::t('folder_screen_selected_folder__1', ''),
-                    get_data_path(HISTORY_SUBDIR),
-                    null,
-                    Control_Factory::SCR_CONTROLS_WIDTH
-                );
                 break;
 
             case self::CONTROL_COPY_TO_DATA:
@@ -188,7 +183,8 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
                         Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => false,
                     )
                 );
-                return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('setup_epg_xmltv_cache_caption'));
+                return $this->make_change_folder_action($media_url, TR::t('setup_epg_xmltv_cache_caption'),
+                    $this->plugin->get_parameter(PARAM_EPG_CACHE_PATH), self::ACTION_EPG_RESET_DEFAULT);
 
             case self::ACTION_EPG_RESET_DEFAULT:
                 hd_debug_print(self::ACTION_EPG_RESET_DEFAULT);
@@ -198,14 +194,8 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
                     break;
                 }
 
-                $default_path = $this->plugin->init_epg_cache_dir($default_path);
-                $actions[] = Action_Factory::show_title_dialog(
-                    TR::t('folder_screen_selected_folder__1', ''),
-                    $default_path,
-                    null,
-                    Control_Factory::SCR_CONTROLS_WIDTH);
-                $actions[] = User_Input_Handler_Registry::create_action($this, RESET_CONTROLS_ACTION_ID);
-                return Action_Factory::composite($actions);
+                $this->plugin->init_epg_cache_dir($default_path);
+                break;
 
             case self::ACTION_EPG_FOLDER_SELECTED:
                 $data = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
@@ -238,7 +228,8 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
                         Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => false,
                     )
                 );
-                return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('setup_epg_json_cache_caption'));
+                return $this->make_change_folder_action($media_url, TR::t('setup_epg_json_cache_caption'),
+                    $this->plugin->get_parameter(PARAM_EPG_JSON_CACHE_PATH), self::ACTION_JSON_RESET_DEFAULT);
 
             case self::ACTION_JSON_RESET_DEFAULT:
                 hd_debug_print(self::ACTION_JSON_RESET_DEFAULT);
@@ -248,14 +239,8 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
                     break;
                 }
 
-                $default_path = $this->plugin->init_json_cache_dir($default_path);
-                $actions[] = Action_Factory::show_title_dialog(
-                    TR::t('folder_screen_selected_folder__1', ''),
-                    $default_path,
-                    null,
-                    Control_Factory::SCR_CONTROLS_WIDTH);
-                $actions[] = User_Input_Handler_Registry::create_action($this, RESET_CONTROLS_ACTION_ID);
-                return Action_Factory::composite($actions);
+                $this->plugin->init_json_cache_dir($default_path);
+                break;
 
             case self::ACTION_JSON_FOLDER_SELECTED:
                 $data = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
@@ -284,6 +269,32 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
         }
 
         return Action_Factory::reset_controls($this->do_get_control_defs(), $post_action);
+    }
+
+    /**
+     * Opens the folder chooser. The firmware chooser (r25+) can not have a button of the plugin, so reset to default
+     * is offered in a dialog opened before it. The plugin folder list has its own reset key.
+     *
+     * @param string $media_url_str
+     * @param string $title
+     * @param string $current_path
+     * @param string $reset_action
+     * @return array
+     */
+    private function make_change_folder_action($media_url_str, $title, $current_path, $reset_action)
+    {
+        if (!Starnet_Folder_Screen::is_firmware_chooser_supported()) {
+            return Starnet_Folder_Screen::make_chooser_action($media_url_str, $title);
+        }
+
+        $defs = array();
+        Control_Factory::add_multiline_label($defs, '', $current_path, 3);
+        Control_Factory::add_custom_close_dialog_and_apply_button($defs, 'select_folder', TR::t('select_folder'),
+            Control_Factory::DLG_CONTROLS_WIDTH, Starnet_Folder_Screen::make_popup_chooser_action($media_url_str, $title));
+        Control_Factory::add_close_dialog_and_apply_button($defs, $this, $reset_action, TR::t('reset_default'),
+            null, Control_Factory::DLG_CONTROLS_WIDTH);
+
+        return Action_Factory::show_dialog($defs, $title);
     }
 
     /**
