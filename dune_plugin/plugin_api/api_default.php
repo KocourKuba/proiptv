@@ -1403,7 +1403,8 @@ class api_default
     }
 
     /**
-     * Store the parameters of the provider setup dialog, a new entry gets its id from them
+     * Store the parameters of the provider setup dialog, a new entry gets its id from them.
+     * The saved credentials invalidate the cached responses of the previous session.
      *
      * @param array $params
      * @param bool $is_new
@@ -1420,6 +1421,9 @@ class api_default
 
         hd_debug_print("ApplySetupUI compiled account info for '$this->playlist_id': " . json_format_unescaped($params), true);
         $this->plugin->set_playlist_parameters($this->playlist_id, $params);
+
+        // the requests of the previous session must not be answered from the query cache
+        $this->plugin->clear_query_cache($this->playlist_id);
 
         return null;
     }

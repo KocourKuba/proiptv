@@ -1607,8 +1607,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         if ($reload_playlist) {
             // need to fully reset plugin and clear cache
             $this->reset_channels();
-            $curl_wrapper = $this->setup_curl($playlist_id);
-            $curl_wrapper->clear_cache();
+            $this->clear_query_cache($playlist_id);
         }
 
         // Init playlist db
@@ -1980,6 +1979,28 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $curl_wrapper->set_playlist_id($playlist_id);
         $this->reset_curl($curl_wrapper);
         return $curl_wrapper;
+    }
+
+    /**
+     * Removes the cached responses of the playlist requests, the provider or the media library
+     * is asked again on the next request
+     *
+     * @param string|null $playlist_id null - the active playlist
+     * @return void
+     */
+    public function clear_query_cache($playlist_id = null)
+    {
+        if (is_null($playlist_id)) {
+            $playlist_id = $this->get_active_playlist_id();
+        }
+
+        if (empty($playlist_id)) {
+            hd_debug_print("Can't clear query cache: the playlist is not set");
+            return;
+        }
+
+        hd_debug_print("Clear query cache of playlist: $playlist_id", true);
+        Curl_Wrapper::getInstance($playlist_id)->clear_cache();
     }
 
     /**
@@ -4746,7 +4767,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      * Selects VOD of the active playlist, it is loaded if it is not loaded yet.
      * Independent of the TV playlist, load_channels() does not load VOD.
      *
-     * @param bool $force reload VOD
+     * @param bool $force reload VOD, the query cache of the playlist is cleared
      * @return bool VOD is available
      */
     public function init_vod_context($force = false)
@@ -4776,7 +4797,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      * VOD context of the playlist, loaded on the first use. The context is selected: the VOD queries use its dbs.
      *
      * @param string $playlist_id
-     * @param bool $force reload VOD
+     * @param bool $force reload VOD, the query cache of the playlist is cleared if the playlist exists
      * @return Vod_Context|null null if the dbs of the playlist can't be opened
      */
     public function get_vod_context($playlist_id, $force = false)
@@ -4784,6 +4805,12 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         if (!$force && isset($this->vod_contexts[$playlist_id])) {
             $this->select_vod_context($this->vod_contexts[$playlist_id]);
             return $this->vod_contexts[$playlist_id];
+        }
+
+        // the media library is reloaded by the user: its requests must not be answered from the query
+        // cache. A stale id of a removed playlist must not clear or create an empty cache directory
+        if ($force && $this->is_playlist_entry_exist($playlist_id)) {
+            $this->clear_query_cache($playlist_id);
         }
 
         $this->drop_vod_context($playlist_id);
