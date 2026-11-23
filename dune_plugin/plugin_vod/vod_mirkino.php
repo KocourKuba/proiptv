@@ -250,26 +250,45 @@ class vod_mirkino extends vod_standard
     {
         hd_debug_print(null, true);
 
+        // categories are requested on every VOD screen build, they are read once per the VOD context
+        if (isset($this->category_index)) {
+            return true;
+        }
+
         $collections = safe_get_value($this->jfc->getUserViews(), 'Items', array());
         $this->category_index = array();
         foreach ($collections as $collection) {
             if (safe_get_value($collection, 'Type') != "CollectionFolder") continue;
 
+            // The collection type is checked before the count request: collections are counted
+            // with different item types and the boxsets are not shown at all
+            $collection_type = safe_get_value($collection, 'CollectionType');
+            hd_debug_print("Collection type: $collection_type");
+            if ($collection_type === jellyfin_api::TVSHOWS_TYPE) {
+                $category_type = jellyfin_api::SERIES;
+            } else if (empty($collection_type) || $collection_type === jellyfin_api::MOVIES_TYPE) {
+                $category_type = jellyfin_api::MOVIES;
+            } else {
+                continue;
+            }
+
             $sid = $id = safe_get_value($collection, 'Id');
-            $query_params = array('ParentId' => $id, 'StartIndex' => 0, 'Limit' => 1);
+
+            // The plain count request takes tens of seconds on the server, the recursive
+            // request with the item type is answered in a fraction of a second
+            $query_params = array(
+                'ParentId' => $id,
+                'Recursive' => 'true',
+                'IncludeItemTypes' => $category_type,
+                'StartIndex' => 0,
+                'Limit' => 1,
+            );
+
             $items = $this->jfc->getItems($query_params);
             $movie_count = safe_get_value($items, 'TotalRecordCount');
             if (empty($movie_count)) continue;
 
-            $collection_type = safe_get_value($collection, 'CollectionType');
-            hd_debug_print("Collection type: $collection_type");
-            if ($collection_type === jellyfin_api::TVSHOWS_TYPE) {
-                $sid .= '_' . jellyfin_api::SERIES;
-            } else if (empty($collection_type) || $collection_type === jellyfin_api::MOVIES_TYPE) {
-                $sid .= '_' . jellyfin_api::MOVIES;
-            } else {
-                continue;
-            }
+            $sid .= '_' . $category_type;
 
             $name = safe_get_value($collection, 'Name', 'no name');
             $icon = $this->jfc->getItemImageUrl($id, 'Primary', 400, 0, 'Jpg');
@@ -297,10 +316,15 @@ class vod_mirkino extends vod_standard
         }
 
         list($category_id, $category_type) = explode('_', $query_id) + array($query_id, jellyfin_api::MOVIES);
+        $query_params = array();
         $query_params['ParentId'] = $category_id;
+        // recursive request with the item type is the only fast query for this server
+        $query_params['Recursive'] = 'true';
+        $query_params['IncludeItemTypes'] = $category_type === jellyfin_api::MOVIES ? jellyfin_api::MOVIES : jellyfin_api::SERIES;
+        $query_params['SortBy'] = 'SortName';
+        $query_params['ImageTypeLimit'] = 1;
         $query_params['StartIndex'] = $page_idx * self::PAGE_LIMIT;
         $query_params['Limit'] = self::PAGE_LIMIT;
-        $query_params['IncludeItemTypes'] = $category_type === jellyfin_api::MOVIES ? jellyfin_api::MOVIES : jellyfin_api::SERIES;
 
         $vod_items = $this->jfc->getItems($query_params);
         foreach (safe_get_value($vod_items, 'Items', array()) as $item) {
