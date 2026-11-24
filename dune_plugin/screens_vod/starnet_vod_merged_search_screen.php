@@ -36,10 +36,29 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 {
     const ID = 'vod_merged_search';
 
+    // the search start asks the media libraries one by one on GUI_EVENT_TIMER, so the user input handler
+    // never runs the whole search in one call and does not exceed the firmware operation time limit
+    const ACTION_SEARCH_TICK = 'vod_merged_search_tick';
+    // one media library per tick, the next one is asked after this 5 second pause, so the search
+    // window can be cancelled before the next provider request
+    const SEARCH_TICK_MS = 5000;
+
+    // the collected first page of every media library is kept in the temp folder, so the merged result list
+    // opens without asking the providers again and continues from them only when the user scrolls to the end.
+    // A search is used only when it is marked complete, it lives SEARCH_CACHE_TTL after its last use, the
+    // folder is cleared on reboot and the stale searches are dropped when a new one starts
+    const SEARCH_CACHE_SUBDIR = 'vod_search';
+    const SEARCH_CACHE_TTL = 3600;
+
     /**
      * Collected result of the current search:
      * 'key' - search string and playlists,
-     * 'libraries' - playlist id => array('loaded' => bool, 'done' => bool, 'name' => string, 'ids' => movie id => true),
+     * 'libraries' - playlist id => array('loaded' => bool, 'fetched' => bool, 'done' => bool,
+     *                                   'name' => string, 'ids' => movie id => true),
+     *              'loaded' - the library was initialized in this request,
+     *              'fetched' - a page with no new movies ends the library (set after its first fetch in this
+     *                          request, and from the start when nothing was collected for it),
+     *              'done' - the library is not asked again,
      * 'movies' - array(playlist id, Short_Movie) in the order they are shown
      *
      * @var array|null
@@ -63,47 +82,158 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * Searches in all libraries. Opens the merged result, or the movie itself if only one movie is found.
-     * Nothing found is reported by a dialog instead of an empty list
+     * Starts the search in the media libraries with a progress dialog: the libraries are asked one by one by the
+     * timer, then the merged result opens, or the movie itself if only one is found.
+     * Nothing found is reported by a dialog instead of an empty list.
+     * One media library is searched at once as before: its own search list opens with the first page,
+     * pages the rest of the result in the movie list and needs no progress dialog
      *
      * @param Default_Dune_Plugin $plugin
      * @param string $search_string plain string or json encoded array with title and original_title
      * @param string[] $playlist_ids
-     * @param string $caption
      * @return array
      */
-    public static function make_search_action($plugin, $search_string, $playlist_ids, $caption)
+    public static function make_search_action($plugin, $search_string, $playlist_ids)
     {
-        self::start_search($plugin, $search_string, $playlist_ids);
-
-        $loaded = false;
-        foreach (self::$search['libraries'] as $library) {
-            $loaded = $loaded || $library['loaded'];
+        if (empty($playlist_ids)) {
+            return Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_no_vod_libraries'));
         }
 
-        if (!$loaded) {
-            self::$search = null;
-            return Action_Factory::show_title_dialog(TR::t('err_load_vod'), Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST));
+        if (count($playlist_ids) === 1) {
+            // one library: its own search result with all its actions
+            if (!$plugin->select_vod_playlist($playlist_ids[0])) {
+                hd_debug_print('VOD not supported or disabled');
+                return Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_vod_not_available'));
+            }
+
+            // as on entering the VOD: M3U VOD playlist is loaded to the search database, providers init their data
+            if (!$plugin->vod->fetchVodCategories()) {
+                hd_debug_print('Error: Fetch categories');
+                return Action_Factory::show_title_dialog(TR::t('err_load_vod'),
+                    Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST));
+            }
+
+            return Starnet_Vod_Movie_List_Screen::make_search_action($plugin, $search_string,
+                self::make_caption($search_string));
         }
 
-        $movies = self::$search['movies'];
-        if (empty($movies)) {
-            self::$search = null;
-            hd_debug_print("Nothing found: $search_string");
-            return Action_Factory::show_title_dialog($caption, TR::t('tv_screen_not_found'));
+        hd_debug_print("Search in media libraries: " . implode(', ', $playlist_ids));
+
+        // drop the stale collected searches before the new one is written: a cancelled search leaves its
+        // file behind until it ages out
+        self::cleanup_search_cache(dirname(self::make_search_cache_path($search_string, $playlist_ids)), '');
+
+        return self::show_search_dialog($plugin, self::make_search_state($plugin, $search_string, $playlist_ids));
+    }
+
+    /**
+     * State of the search start. It is carried in the params of the timer action, so it survives between the
+     * ticks without touching the plugin parameters and is dropped together with the dialog
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param string $search_string
+     * @param string[] $playlist_ids
+     * @return array
+     */
+    private static function make_search_state($plugin, $search_string, $playlist_ids)
+    {
+        // the names are resolved once: get_library_info() can ask the provider of the active playlist for a token,
+        // so it must not run on every tick
+        $names = array();
+        foreach ($playlist_ids as $playlist_id) {
+            $info = Starnet_Vod_Libraries_Screen::get_library_info($plugin, $playlist_id);
+            $names[] = $info[PARAM_NAME];
         }
 
-        if (count($movies) === 1 && self::is_search_done()) {
-            /** @var Short_Movie $movie */
-            list($playlist_id, $movie) = $movies[0];
-            hd_debug_print("Only one movie found, open it: $movie->id ($playlist_id)");
-            return Action_Factory::open_folder(
-                Starnet_Vod_Movie_Screen::make_vod_media_url_str($movie->id, $movie->name, $movie->poster_url, $movie->info, $playlist_id),
-                $movie->name
-            );
+        $names_str = json_encode($names);
+        return array(
+            'search' => $search_string,
+            'playlists' => implode(',', $playlist_ids),
+            'names' => is_string($names_str) ? $names_str : '',
+            'next' => 0,
+            'failed' => 0,
+            'count' => 0,
+            'movie' => '',
+        );
+    }
+
+    /**
+     * Progress dialog of the search start. It is shown again after every tick with the new state, RETURN and
+     * the cancel button close it and drop the search
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param array $state
+     * @return array
+     */
+    private static function show_search_dialog($plugin, $state)
+    {
+        $attrs = array(
+            'timer' => Action_Factory::timer(self::SEARCH_TICK_MS),
+            'actions' => array(
+                GUI_EVENT_TIMER => User_Input_Handler_Registry::create_screen_action(static::ID,
+                    self::ACTION_SEARCH_TICK, null, $state),
+            ),
+            // the window is not translucent: the movie list behind it made the text hard to read
+            'dialog_params' => array('frame_style' => DIALOG_FRAME_STYLE_DEFAULT),
+        );
+
+        return Action_Factory::show_dialog(self::make_search_dialog_defs($plugin, $state), TR::t('vod_search_libraries'),
+            Action_Factory::DEF_DLG_WIDTH, true, $attrs);
+    }
+
+    /**
+     * Contents of the progress dialog: the query, the media libraries and the library being searched now
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param array $state
+     * @return array
+     */
+    private static function make_search_dialog_defs($plugin, $state)
+    {
+        $playlist_ids = explode(',', $state['playlists']);
+        $total = count($playlist_ids);
+        $current = min((int)$state['next'], $total - 1);
+
+        $names = isset($state['names']) ? json_decode($state['names'], true) : null;
+        if (!is_array($names) || count($names) !== $total) {
+            // the names were not carried in the params: resolve them again
+            $names = array();
+            foreach ($playlist_ids as $playlist_id) {
+                $info = Starnet_Vod_Libraries_Screen::get_library_info($plugin, $playlist_id);
+                $names[] = $info[PARAM_NAME];
+            }
         }
 
-        return Action_Factory::open_folder(static::make_media_url_str($search_string, $playlist_ids), $caption);
+        $defs = array();
+        Control_Factory::add_label($defs, TR::t('search'), self::make_query_caption($state['search']));
+        Control_Factory::add_multiline_label($defs, TR::t('vod_libraries_selected'), implode(', ', $names), 8);
+        Control_Factory::add_multiline_label($defs, TR::t('loading'),
+            $names[$current] . ' (' . ($current + 1) . ' / ' . $total . ')');
+        Control_Factory::add_vgap($defs, 50);
+        Control_Factory::add_cancel_button($defs);
+        Control_Factory::add_vgap($defs, 10);
+
+        return $defs;
+    }
+
+    /**
+     * Search query as it was typed, without the caption prefix: the progress dialog has its own 'search' label
+     *
+     * @param string $search_string
+     * @return string
+     */
+    private static function make_query_caption($search_string)
+    {
+        return implode(' / ', vod_standard::decode_search_keywords($search_string));
+    }
+
+    /**
+     * @param string $search_string
+     * @return string
+     */
+    private static function make_caption($search_string)
+    {
+        return TR::t('search__1', self::make_query_caption($search_string));
     }
 
     /**
@@ -126,6 +256,10 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     public function handle_user_input(&$user_input, &$plugin_cookies)
     {
         hd_debug_print(null, true);
+
+        if ($user_input->control_id === self::ACTION_SEARCH_TICK) {
+            return $this->search_tick($user_input);
+        }
 
         if ($user_input->control_id !== ACTION_ADD_FAV || !isset($user_input->selected_media_url)) {
             return null;
@@ -152,6 +286,142 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     }
 
     /**
+     * One media library per timer tick: the dialog shows which library is asked, then the result opens.
+     * The state comes back in the params of the action, the dialog keeps it until it is closed.
+     * The dialog is closed and shown again with the new state instead of being re-armed by
+     * change_behaviour/reset_controls: whether those actions apply to an open dialog is not documented
+     *
+     * @param object $user_input
+     * @return array
+     */
+    protected function search_tick($user_input)
+    {
+        $search_string = (string)safe_get_value($user_input, 'search', '');
+        $playlist_ids = explode(',', (string)safe_get_value($user_input, 'playlists', ''));
+        $next = (int)safe_get_value($user_input, 'next', 0);
+        $failed = (int)safe_get_value($user_input, 'failed', 0);
+        $count = (int)safe_get_value($user_input, 'count', 0);
+        $names = (string)safe_get_value($user_input, 'names', '');
+        $movie = json_decode((string)safe_get_value($user_input, 'movie', ''), true);
+        $total = count($playlist_ids);
+
+        if ($next < $total) {
+            $playlist_id = $playlist_ids[$next];
+            hd_debug_print("Search in media library $playlist_id (" . ($next + 1) . " of $total)");
+            try {
+                $movies = self::fetch_library_search_page($this->plugin, $playlist_id, $search_string);
+            } catch (Exception $ex) {
+                print_backtrace_exception($ex);
+                $movies = null;
+            }
+
+            // keep the first page of the library for the merged result list: the list opens with this page
+            // without asking the providers for it, the rest of the library is paged while the list is scrolled
+            $library_names = json_decode($names, true);
+            self::save_search_cache($search_string, $playlist_ids, $playlist_id,
+                isset($library_names[$next]) ? $library_names[$next] : $playlist_id,
+                is_array($movies) ? $movies : array(), $next === 0);
+
+            if (is_null($movies)) {
+                // clamp to the libraries processed so far: a repeated delivery of the same tick must not
+                // count the same failure twice
+                $failed = min($failed + 1, $next + 1);
+            } else {
+                // the count is carried in the tick params: a repeated delivery of the same tick counts the
+                // same page again and keeps the same total, so only the ids repeated on the page are skipped
+                $page_ids = array();
+                foreach ($movies as $found_movie) {
+                    $found_id = (string)$found_movie->id;
+                    if ($found_id === '' || isset($page_ids[$found_id])) {
+                        continue;
+                    }
+
+                    $page_ids[$found_id] = true;
+                    ++$count;
+                    // the only movie found so far: remember it in case it stays the only one
+                    $movie = $count === 1
+                        ? array(
+                            'playlist' => $playlist_id,
+                            'id' => $found_id,
+                            'name' => $found_movie->name,
+                            'poster' => $found_movie->poster_url,
+                            'info' => $found_movie->info,
+                        )
+                        : null;
+                }
+            }
+
+            ++$next;
+        }
+
+        if ($next >= $total) {
+            return self::finish_search($search_string, $playlist_ids, $count, $movie, $failed);
+        }
+
+        // json_encode() returns null on invalid UTF-8 of the provider strings: do not lose the movie this way
+        $movie_str = is_array($movie) ? json_encode($movie) : '';
+        $state = array(
+            'search' => $search_string,
+            'playlists' => implode(',', $playlist_ids),
+            'names' => $names,
+            'next' => $next,
+            'failed' => $failed,
+            'count' => $count,
+            'movie' => is_string($movie_str) ? $movie_str : '',
+        );
+
+        // the dialog is reopened rather than re-armed: closing the dialog and showing it again is the pattern
+        // that does not depend on the firmware applying change_behaviour to an open dialog
+        return Action_Factory::close_dialog_and_run(self::show_search_dialog($this->plugin, $state));
+    }
+
+    /**
+     * All selected media libraries are asked: the merged result opens, or the only movie found. When nothing
+     * is collected, the 'err_load_vod' dialog is shown if every library failed, the 'Nothing found' dialog
+     * otherwise
+     *
+     * @param string $search_string
+     * @param string[] $playlist_ids
+     * @param int $count
+     * @param array|null $movie
+     * @param int $failed
+     * @return array
+     */
+    private static function finish_search($search_string, $playlist_ids, $count, $movie, $failed)
+    {
+        $caption = self::make_caption($search_string);
+        hd_debug_print("Search finished, movies found: $count, failed libraries: $failed");
+
+        if ($count === 0) {
+            if ($failed >= count($playlist_ids)) {
+                hd_debug_print("All media libraries failed to load");
+                return Action_Factory::close_dialog_and_run(
+                    Action_Factory::show_title_dialog(TR::t('err_load_vod'),
+                        Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST)));
+            }
+
+            hd_debug_print("Nothing found: $search_string");
+            return Action_Factory::close_dialog_and_run(
+                Action_Factory::show_title_dialog($caption, TR::t('tv_screen_not_found')));
+        }
+
+        if ($count === 1 && is_array($movie) && isset($movie['playlist'], $movie['id'])) {
+            hd_debug_print("Only one movie found, open it: {$movie['id']} ({$movie['playlist']})");
+            return Action_Factory::close_dialog_and_run(
+                Action_Factory::open_folder(
+                    Starnet_Vod_Movie_Screen::make_vod_media_url_str($movie['id'], $movie['name'],
+                        $movie['poster'], $movie['info'], $movie['playlist']),
+                    $movie['name']));
+        }
+
+        // reached with two or more libraries, or with a single found movie whose fields could not be
+        // carried in the params (json_encode failed): the cache already holds that page, so it opens
+        self::complete_search_cache($search_string, $playlist_ids);
+        return Action_Factory::close_dialog_and_run(
+            Action_Factory::open_folder(self::make_media_url_str($search_string, $playlist_ids), $caption));
+    }
+
+    /**
      * @inheritDoc
      */
     public function get_folder_range(MediaURL $media_url, $from_ndx, &$plugin_cookies)
@@ -162,9 +432,13 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         $search_string = safe_get_value($media_url, 'search', '');
         $playlist_ids = explode(',', safe_get_value($media_url, 'playlists', ''));
 
-        // a new php process or a new search, the result is collected again
+        // the first page collected by the progress dialog: the result list opens with it without a provider
+        // request. The provider is asked for that page again only to continue from it when the user scrolls,
+        // and the collected ids filter the repeat. Without a fresh cache the result is collected here
         if (is_null(self::$search) || self::$search['key'] !== self::make_key($search_string, $playlist_ids)) {
-            self::start_search($this->plugin, $search_string, $playlist_ids);
+            if (!self::load_search_cache($search_string, $playlist_ids)) {
+                self::start_search($this->plugin, $search_string, $playlist_ids);
+            }
         }
 
         // next parts of the libraries
@@ -232,7 +506,8 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * New search: the first part of every library
+     * New search: the first part of every library. Used only when there is no fresh result collected by
+     * the progress dialog
      *
      * @param Default_Dune_Plugin $plugin
      * @param string $search_string
@@ -251,8 +526,11 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
             if (empty($playlist_id)) continue;
 
             $info = Starnet_Vod_Libraries_Screen::get_library_info($plugin, $playlist_id);
+            // 'fetched' => true: nothing is collected before this request, so the page that comes next is
+            // page 1 and a page with no new movies is the end of the library
             self::$search['libraries'][$playlist_id] = array(
                 'loaded' => false,
+                'fetched' => true,
                 'done' => false,
                 'name' => $info[PARAM_NAME],
                 'ids' => array(),
@@ -263,8 +541,332 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     }
 
     /**
+     * One page of the search in one media library: the first page when $load is true, the next page of an
+     * already initialized library otherwise. With $load the library is initialized as by entering its VOD:
+     * M3U VOD playlist is loaded to the search database, providers init their data and the paging restarts
+     * from page 1
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param string $playlist_id
+     * @param string $search_string
+     * @param bool $load initialize the library and restart its paging from page 1
+     * @return Short_Movie[]|null null when the media library is not available
+     */
+    public static function fetch_library_search_page($plugin, $playlist_id, $search_string, $load = true)
+    {
+        if (empty($playlist_id) || !$plugin->select_vod_playlist($playlist_id)) {
+            hd_debug_print("Media library of playlist $playlist_id is not available");
+            return null;
+        }
+
+        if ($load) {
+            if (!$plugin->vod->fetchVodCategories()) {
+                hd_debug_print("Media library of playlist $playlist_id: fetch categories failed");
+                return null;
+            }
+
+            $plugin->vod->reset_movie_counter();
+            $plugin->vod->try_reset_pages();
+        }
+
+        return $plugin->vod->getSearchResults($search_string);
+    }
+
+    /**
+     * Path of the cache file of the search. The first page of every media library is kept in the temp folder
+     * for SEARCH_CACHE_TTL, so the result list shows it without asking the providers for that page;
+     * the libraries keep paging from them when the user scrolls to the end of the list
+     *
+     * @param string $search_string
+     * @param string[] $playlist_ids
+     * @return string
+     */
+    private static function make_search_cache_path($search_string, $playlist_ids)
+    {
+        return get_paved_path(get_temp_path(self::SEARCH_CACHE_SUBDIR), 0700)
+            . '/' . md5(self::make_key($search_string, $playlist_ids)) . '.cache';
+    }
+
+    /**
+     * @param string $path
+     * @return array|null
+     */
+    private static function read_search_cache_file($path)
+    {
+        if (!file_exists($path)) {
+            return null;
+        }
+
+        $data = @file_get_contents($path);
+        if ($data === false || $data === '') {
+            // an empty file cannot be a cache: drop it instead of keeping a broken entry
+            @unlink($path);
+            return null;
+        }
+
+        $cache = @unserialize($data);
+        if (!is_array($cache)
+            || !isset($cache['time'], $cache['libraries'], $cache['movies'])
+            || !is_array($cache['libraries'])
+            || !is_array($cache['movies'])) {
+            hd_debug_print("Broken media library search cache: $path");
+            return null;
+        }
+
+        return $cache;
+    }
+
+    /**
+     * Writes the cache beside the real file and swaps it, so a reader of the merged list never sees a
+     * half-written cache. The temporary file is removed when the swap fails
+     *
+     * @param string $path
+     * @param array $cache
+     * @return void
+     */
+    private static function write_search_cache_file($path, $cache)
+    {
+        // a unique temporary file per process: two writers of the same search must not splice each other
+        $tmp_path = $path . '.' . getmypid() . '.tmp';
+        $data = serialize($cache);
+        if (@file_put_contents($tmp_path, $data) !== strlen($data)) {
+            hd_debug_print("Can't write the media library search cache: $path");
+            safe_unlink($tmp_path);
+            return;
+        }
+
+        if (!move_file($tmp_path, $path)) {
+            hd_debug_print("Can't replace the media library search cache: $path");
+            safe_unlink($tmp_path);
+        }
+    }
+
+    /**
+     * Adds the movies found in one media library to the cache of the current search. A movie that is already
+     * stored for this library is skipped, so a timer tick delivered twice cannot duplicate it
+     *
+     * @param string $search_string
+     * @param string[] $playlist_ids
+     * @param string $playlist_id
+     * @param string $library_name
+     * @param Short_Movie[] $movies
+     * @param bool $reset
+     * @return void
+     */
+    private static function save_search_cache($search_string, $playlist_ids, $playlist_id, $library_name, $movies, $reset)
+    {
+        $path = self::make_search_cache_path($search_string, $playlist_ids);
+        $cache = $reset ? null : self::read_search_cache_file($path);
+        if (!is_array($cache)) {
+            $cache = array('libraries' => array(), 'movies' => array());
+        }
+
+        // the library is stored even when it gave nothing or failed: the result list needs its name
+        $cache['libraries'][$playlist_id] = $library_name;
+
+        // the ids collected for this library already
+        $stored_ids = array();
+        foreach ($cache['movies'] as $stored) {
+            if (!is_array($stored) || !isset($stored['playlist'], $stored['id'])
+                || !is_scalar($stored['playlist']) || !is_scalar($stored['id'])) {
+                continue;
+            }
+
+            if ((string)$stored['playlist'] === (string)$playlist_id) {
+                $stored_ids[$stored['id']] = true;
+            }
+        }
+
+        foreach ($movies as $movie) {
+            $id = (string)$movie->id;
+            // a movie without id cannot be opened, and the file must hold exactly what the list loads
+            if ($id === '' || isset($stored_ids[$id])) {
+                continue;
+            }
+
+            $stored_ids[$id] = true;
+            $cache['movies'][] = array(
+                'playlist' => $playlist_id,
+                'id' => $id,
+                'name' => (string)$movie->name,
+                'poster' => (string)$movie->poster_url,
+                'big_poster' => (string)$movie->big_poster_url,
+                'info' => (string)$movie->info,
+            );
+        }
+
+        $cache['time'] = time();
+        self::write_search_cache_file($path, $cache);
+
+        if ($reset) {
+            self::cleanup_search_cache(dirname($path), $path);
+        }
+    }
+
+    /**
+     * Marks the collected first page as complete: only then the result list uses it instead of asking the
+     * providers for the first page
+     *
+     * @param string $search_string
+     * @param string[] $playlist_ids
+     * @return void
+     */
+    private static function complete_search_cache($search_string, $playlist_ids)
+    {
+        $path = self::make_search_cache_path($search_string, $playlist_ids);
+        $cache = self::read_search_cache_file($path);
+        if (!is_array($cache)) {
+            return;
+        }
+
+        $cache['complete'] = true;
+        // the list loads exactly what the file holds: a movie the loader has to skip must not break the check
+        $cache['count'] = count($cache['movies']);
+        $cache['time'] = time();
+        self::write_search_cache_file($path, $cache);
+    }
+
+    /**
+     * Drops the collected searches that are already stale, so the temp folder does not grow
+     *
+     * @param string $dir
+     * @param string $keep_path
+     * @return void
+     */
+    private static function cleanup_search_cache($dir, $keep_path)
+    {
+        // the temporary files of an interrupted write are stale by the same rule
+        $files = glob($dir . '/*.cache*');
+        if (!is_array($files)) {
+            return;
+        }
+
+        foreach ($files as $file) {
+            if ($file !== $keep_path && time() - (int)@filemtime($file) > self::SEARCH_CACHE_TTL) {
+                safe_unlink($file);
+            }
+        }
+    }
+
+    /**
+     * Restores the first page collected by the progress dialog. A missing, unfinished (not marked complete,
+     * the number of movies does not match or a media library is missing) or expired cache returns false and
+     * the result is collected from the providers again. Using the cache extends its life while the list is open
+     *
+     * @param string $search_string
+     * @param string[] $playlist_ids
+     * @return bool
+     */
+    private static function load_search_cache($search_string, $playlist_ids)
+    {
+        $path = self::make_search_cache_path($search_string, $playlist_ids);
+        $cache = self::read_search_cache_file($path);
+        if (!is_array($cache)) {
+            return false;
+        }
+
+        if (empty($cache['complete']) || !isset($cache['count'])) {
+            hd_debug_print("Media library search cache is not complete: $path");
+            return false;
+        }
+
+        // the cache expires after SEARCH_CACHE_TTL of no use, not after the search has finished
+        $mtime = @filemtime($path);
+        if ($mtime === false || time() - $mtime > self::SEARCH_CACHE_TTL) {
+            hd_debug_print("Media library search cache is expired: $path");
+            // do not drop a file that another request has replaced in the meantime. The stat cache must be
+            // cleared first, otherwise filemtime() returns the very value it is compared against
+            clearstatcache();
+            if (@filemtime($path) === $mtime) {
+                // the file can be replaced between the check and the unlink
+                @unlink($path);
+            }
+
+            return false;
+        }
+
+        // save_search_cache() stores a name for every library it ticks: a file that lacks one has lost
+        // a whole media library and must not hide it from the result list
+        $missing = array_diff($playlist_ids, array_map('strval', array_keys($cache['libraries'])));
+        if (!empty($missing)) {
+            hd_debug_print('Media library search cache lacks libraries: ' . implode(',', $missing));
+            return false;
+        }
+
+        self::$search = array(
+            'key' => self::make_key($search_string, $playlist_ids),
+            'libraries' => array(),
+            'movies' => array(),
+        );
+
+        foreach ($cache['libraries'] as $playlist_id => $name) {
+            if (!is_scalar($name)) {
+                continue;
+            }
+
+            // the collected page is only the beginning of the library result: the list continues from the
+            // provider when the user scrolls to the end, so the library is not finished here
+            self::$search['libraries'][$playlist_id] = array(
+                'loaded' => false,
+                'fetched' => false, // seeded from the collected ids after the movies are loaded
+                'done' => false,
+                'name' => $name,
+                'ids' => array(),
+            );
+        }
+
+        foreach ($cache['movies'] as $fields) {
+            if (!is_array($fields)
+                || !isset($fields['playlist'], $fields['id'], $fields['name'], $fields['poster'], $fields['info'])
+                || !is_scalar($fields['playlist'])
+                || !is_scalar($fields['id'])
+                || $fields['id'] === '') {
+                continue;
+            }
+
+            $playlist_id = (string)$fields['playlist'];
+            if (!isset(self::$search['libraries'][$playlist_id])) {
+                continue;
+            }
+
+            $movie = new Short_Movie($fields['id'], $fields['name'], $fields['poster'], $fields['info']);
+            $movie->big_poster_url = isset($fields['big_poster']) ? $fields['big_poster'] : '';
+            self::$search['libraries'][$playlist_id]['ids'][$movie->id] = true;
+            self::$search['movies'][] = array($playlist_id, $movie);
+        }
+
+        foreach (self::$search['libraries'] as $playlist_id => &$library) {
+            // a library with nothing collected starts its paging from page 1 in this request, so a page with
+            // no new movies is the end of it. A library with a collected page gets that page again first and
+            // must survive this repeat, so the next fetch advances to the page after it
+            $library['fetched'] = empty($library['ids']);
+        }
+        unset($library);
+
+        hd_debug_print('Media library search cache loaded, movies: ' . count(self::$search['movies']));
+
+        // the cache was written by the ticks: the number of movies must match what the search finished with
+        if (count(self::$search['movies']) !== (int)$cache['count']) {
+            hd_debug_print('Media library search cache is incomplete, collected: '
+                . count(self::$search['movies']) . ', expected: ' . $cache['count']);
+            self::$search = null;
+            return false;
+        }
+
+        // the list is in use: keep the collected page while the user scrolls it. touch() would create
+        // an empty file when another request has already dropped it, so the file must still be there
+        clearstatcache();
+        if (file_exists($path)) {
+            @touch($path);
+        }
+
+        return true;
+    }
+
+    /**
      * Next part of every library that is not finished yet. A library is finished when it gives no new movies:
-     * the provider paging is over, or the whole result is returned again (M3U, providers without paging)
+     * the provider paging is over, or the whole result is returned again (M3U, providers without paging).
+     * The page collected by the progress dialog repeats itself in a new request, its movies are filtered by ids
      *
      * @param Default_Dune_Plugin $plugin
      * @param string $search_string
@@ -276,28 +878,17 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
             $library = &self::$search['libraries'][$playlist_id];
             if ($library['done']) continue;
 
-            if (!$plugin->select_vod_playlist($playlist_id)) {
-                hd_debug_print("Media library of playlist $playlist_id is not available");
+            $movies = self::fetch_library_search_page($plugin, $playlist_id, $search_string, !$library['loaded']);
+            if (is_null($movies)) {
                 $library['done'] = true;
                 continue;
             }
 
-            if (!$library['loaded']) {
-                // as on entering the VOD: M3U VOD playlist is loaded to the search database, providers init their data
-                if (!$plugin->vod->fetchVodCategories()) {
-                    hd_debug_print("Media library of playlist $playlist_id: fetch categories failed");
-                    $library['done'] = true;
-                    continue;
-                }
-
-                $library['loaded'] = true;
-                $plugin->vod->reset_movie_counter();
-                $plugin->vod->try_reset_pages();
-            }
-
+            $library['loaded'] = true;
             $count = 0;
-            foreach ($plugin->vod->getSearchResults($search_string) as $movie) {
-                if (isset($library['ids'][$movie->id])) continue;
+            foreach ($movies as $movie) {
+                // a movie without id cannot be opened: the collected page skips it as well
+                if ((string)$movie->id === '' || isset($library['ids'][$movie->id])) continue;
 
                 $library['ids'][$movie->id] = true;
                 self::$search['movies'][] = array($playlist_id, $movie);
@@ -305,9 +896,13 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
             }
 
             hd_debug_print("Media library of playlist $playlist_id: found $count movies");
-            if ($count === 0) {
+            // an empty page ends the library once its first page is behind it (see the 'fetched' flag):
+            // the page collected by the dialog repeats in a new request and must not end it
+            if ($count === 0 && $library['fetched']) {
                 $library['done'] = true;
             }
+
+            $library['fetched'] = true;
         }
         unset($library);
     }

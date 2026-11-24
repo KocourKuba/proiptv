@@ -31,6 +31,7 @@ require_once 'lib/list_utils.php';
  * Media libraries of all playlists that have VOD. The selected one is opened in its own VOD context,
  * the active TV playlist is not changed.
  * The blue key sets which media libraries are shown and in what order (PARAM_VOD_LIBRARIES_VIEW).
+ * The popup menu searches a movie in the media libraries selected there, with the external search mechanism.
  */
 class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
 {
@@ -53,6 +54,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         $actions[GUI_EVENT_KEY_PLAY] = $open;
         $actions[GUI_EVENT_KEY_D_BLUE] = User_Input_Handler_Registry::create_action($this, self::ACTION_SHOW_SETUP,
             TR::t('vod_libraries_setup'));
+        $actions[GUI_EVENT_KEY_POPUP_MENU] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_POPUP_MENU);
         $actions[GUI_EVENT_KEY_RETURN] = Action_Factory::close_and_run();
 
         return $actions;
@@ -72,6 +74,18 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         if ($user_input->control_id === self::ACTION_SHOW_SETUP_APPLY) {
             $this->apply_setup();
             return $this->invalidate_current_folder(MediaURL::decode(static::ID), $plugin_cookies, 0);
+        }
+
+        if ($user_input->control_id === GUI_EVENT_KEY_POPUP_MENU) {
+            return $this->create_popup_menu();
+        }
+
+        if ($user_input->control_id === ACTION_SHOW_SEARCH_DLG) {
+            return $this->show_search_dlg();
+        }
+
+        if ($user_input->control_id === ACTION_NEW_SEARCH) {
+            return $this->run_search($user_input);
         }
 
         if (!isset($user_input->selected_media_url)) {
@@ -216,6 +230,83 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
 
         hd_debug_print('Media libraries view: ' . json_encode($cfg));
         $this->plugin->set_parameter(PARAM_VOD_LIBRARIES_VIEW, json_encode($cfg));
+    }
+
+    /**
+     * Popup menu of the media libraries: the search of a movie in the selected media libraries
+     *
+     * @return array
+     */
+    protected function create_popup_menu()
+    {
+        $menu_items = array();
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            ACTION_SHOW_SEARCH_DLG, TR::t('vod_search_libraries'), 'search.png');
+
+        return Action_Factory::show_popup_menu($menu_items);
+    }
+
+    /**
+     * Standard search dialog, the movie is searched in the media libraries selected in the show settings
+     *
+     * @return array
+     */
+    protected function show_search_dlg()
+    {
+        $defs = array();
+        // the query typed last time, so the same search does not have to be typed again
+        Control_Factory::add_text_field($defs, $this, ACTION_NEW_SEARCH, '',
+            $this->plugin->get_parameter(PARAM_LAST_VOD_SEARCH, ''),
+            false, false, true, true, Control_Factory::DLG_MAX_CONTROLS_WIDTH, false, true);
+        Control_Factory::add_vgap($defs, 500);
+
+        return Action_Factory::show_dialog($defs, TR::t('search'));
+    }
+
+    /**
+     * @param object $user_input
+     * @return array
+     */
+    protected function run_search($user_input)
+    {
+        $search_string = trim((string)safe_get_value($user_input, ACTION_NEW_SEARCH, ''));
+        if ($search_string === '') {
+            // the search dialog stays open: the user can correct the query
+            return null;
+        }
+
+        // the next search dialog starts with this query
+        $this->plugin->set_parameter(PARAM_LAST_VOD_SEARCH, $search_string);
+
+        // only the media libraries selected in the show settings, in the shown order
+        $playlist_ids = array();
+        foreach ($this->get_view_config() as $playlist_id => $shown) {
+            if ($shown) {
+                $playlist_ids[] = (string)$playlist_id;
+            }
+        }
+
+        if (empty($playlist_ids)) {
+            return Action_Factory::close_dialog_and_run(
+                Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_no_vod_libraries')));
+        }
+
+        return Action_Factory::close_dialog_and_run(
+            self::make_search_action($this->plugin, $search_string, $playlist_ids));
+    }
+
+    /**
+     * Search in the media libraries with the mechanism of the external search: the libraries are asked one by one
+     * in a progress dialog with a timer, so the user input handler returns in time
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param string $search_string plain string or json encoded array with title and original_title
+     * @param string[] $playlist_ids
+     * @return array
+     */
+    public static function make_search_action($plugin, $search_string, $playlist_ids)
+    {
+        return Starnet_Vod_Merged_Search_Screen::make_search_action($plugin, $search_string, $playlist_ids);
     }
 
     /**

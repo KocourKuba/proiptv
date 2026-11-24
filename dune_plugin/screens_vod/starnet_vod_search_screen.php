@@ -93,7 +93,8 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
                     $initial = $this->plugin->get_settings_value_id(VOD_SEARCH_LIST, $search_string);
                 } else {
                     $initial = -1;
-                    $search_string = "";
+                    // the query typed last time, so the same search does not have to be typed again
+                    $search_string = $this->plugin->get_parameter(PARAM_LAST_VOD_SEARCH, '');
                 }
 
                 $defs = array();
@@ -107,6 +108,12 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
 
             case ACTION_NEW_SEARCH:
                 $search_string = $user_input->{ACTION_NEW_SEARCH};
+                $last_search = trim($search_string);
+                if ($last_search !== '') {
+                    // the next search dialog starts with this query
+                    $this->plugin->set_parameter(PARAM_LAST_VOD_SEARCH, $last_search);
+                }
+
                 if (isset($user_input->{ACTION_ITEMS_EDIT})) {
                     $idx = (int)$user_input->{ACTION_ITEMS_EDIT};
                 } else {

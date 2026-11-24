@@ -592,26 +592,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
      */
     private function run_external_search($search_string, $playlist_ids)
     {
-        hd_debug_print("Search in media libraries: " . implode(', ', $playlist_ids));
-        $caption = TR::t('search__1', implode(' / ', vod_standard::decode_search_keywords($search_string)));
-
-        if (count($playlist_ids) > 1) {
-            return Starnet_Vod_Merged_Search_Screen::make_search_action($this->plugin, $search_string, $playlist_ids, $caption);
-        }
-
-        // one library: the search result of this library with all its actions
-        if (!$this->plugin->select_vod_playlist($playlist_ids[0])) {
-            hd_debug_print('VOD not supported or disabled');
-            return Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_vod_not_available'));
-        }
-
-        // as on entering the VOD: M3U VOD playlist is loaded to the search database, providers init their data
-        if (!$this->plugin->vod->fetchVodCategories()) {
-            hd_debug_print('Error: Fetch categories');
-            return Action_Factory::show_title_dialog(TR::t('err_load_vod'), Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST));
-        }
-
-        return Starnet_Vod_Movie_List_Screen::make_search_action($this->plugin, $search_string, $caption);
+        return Starnet_Vod_Libraries_Screen::make_search_action($this->plugin, $search_string, $playlist_ids);
     }
 
     /**
