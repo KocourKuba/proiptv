@@ -257,6 +257,8 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     {
         hd_debug_print(null, true);
 
+        $sel_sticker = Control_Factory::create_sticker(get_image_path('star_small.png'), -55, -2);
+
         $items = array();
         foreach ($this->get_view_config() as $playlist_id => $shown) {
             if (!$shown) continue;
@@ -266,7 +268,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
             $title = $info[PARAM_NAME];
             $icon_file = $info['icon'];
             $vod_type = $info[PARAM_TYPE];
-
+            $starred = $playlist_id === $this->plugin->get_active_playlist_id();
             $items[] = array(
                 PluginRegularFolderItem::media_url => MediaURL::encode(array(
                     PARAM_SCREEN_ID => static::ID,
@@ -274,8 +276,8 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
                     PARAM_NAME => $title,
                 )),
                 PluginRegularFolderItem::caption => $title,
-                PluginRegularFolderItem::starred => $playlist_id === $this->plugin->get_active_playlist_id(),
                 PluginRegularFolderItem::view_item_params => array(
+                    ViewItemParams::item_sticker => ($starred ? $sel_sticker : null),
                     ViewItemParams::icon_path => $icon_file,
                     ViewItemParams::item_detailed_icon_path => $icon_file,
                     ViewItemParams::item_detailed_info => "$title||$vod_type",

@@ -48,6 +48,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     const ID = 'vod_movies_list';
 
     const ACTION_OPEN_FILTER = 'movie_list_open_filter';
+    const ACTION_CHANGE_VIEW = 'movie_list_change_view';
 
     const ROWS_COLS = 9;
     // rows around the focused one given at once, the others are placeholders
@@ -59,18 +60,24 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
 
     const ROW_ID_PREFIX = 'row';
     const ITEM_ID_PREFIX = 'm';
+    // the view mode is a part of the tile id, see make_rows_item_id()
+    const ITEM_ID_MODE_FULL = 'f';
+    const ITEM_ID_MODE_COMPACT = 'c';
     const LOADING_ROW_ID = 'ld';
     const ROWS_PARAMS_ID = 'vod_movies';
 
-    // info of the focused movie and its art (narrow art layout)
+    // info of the focused movie and its art, the same geometry as the catalog
     const INFO_X = 100;
     const INFO_Y = 40;
     // up to the art: the posters are portrait, they take only the right part of the art area
     const INFO_WIDTH = 1270;
-    const INFO_HEIGHT = 456;
-    const ART_WIDTH = 1024;
-    const ART_HEIGHT = 576;
+    const INFO_HEIGHT = 600;
+    const ART_WIDTH = 1280;
+    const ART_HEIGHT = 720;
     const ROW_HEIGHT = 302;
+    // compact view: no art, the info takes the full width and the rows of posters start higher
+    const COMPACT_INFO_WIDTH = 1720;
+    const COMPACT_INFO_HEIGHT = 390;
 
     const INFO_TITLE_COLOR = '#FFFFE0FF';
     const INFO_SUBTITLE_COLOR = '#808080FF';
@@ -143,6 +150,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $actions[GUI_EVENT_KEY_ENTER] = User_Input_Handler_Registry::create_action($this, ACTION_OPEN_FOLDER);
             $actions[GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE);
             $actions[GUI_EVENT_TIMER] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_TIMER);
+            // the classic views are switched by the firmware, the only rows view has its own switch
+            $actions[GUI_EVENT_KEY_A_RED] = User_Input_Handler_Registry::create_action($this, self::ACTION_CHANGE_VIEW);
         } else {
             $actions[GUI_EVENT_KEY_ENTER] = Action_Factory::open_folder();
         }
@@ -210,6 +219,16 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
 
         if ($control_id === self::ACTION_OPEN_FILTER) {
             return self::make_open_filter_action();
+        }
+
+        if ($control_id === self::ACTION_CHANGE_VIEW) {
+            $this->plugin->toggle_parameter(PARAM_VOD_CATALOG_COMPACT, false);
+            // BACK shows the catalog again, but the shell keeps the pane it built: the catalog is
+            // rebuilt in the new view too, as its own red key does
+            return Action_Factory::invalidate_folders(array(
+                $user_input->parent_media_url,
+                Default_Dune_Plugin::get_group_media_url_str(VOD_GROUP_ID)
+            ));
         }
 
         if ($control_id === GUI_EVENT_TIMER) {
@@ -794,7 +813,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         $initial_item_id = null;
         $initial_row_id = null;
         if ($this->rows_focus > 0 && $this->rows_focus < $count) {
-            $initial_item_id = self::ITEM_ID_PREFIX . $this->rows_focus;
+            $initial_item_id = $this->make_rows_item_id($this->rows_focus);
             $initial_row_id = self::ROW_ID_PREFIX . $focus_row;
         }
 
@@ -826,20 +845,21 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $pane[PluginRowsPane::row_dup_map] = array(self::LOADING_ROW_ID => $loading_row);
         }
 
+        $has_art = $this->is_rows_art_shown();
         Rows_Factory::pane_set_geometry(
             $pane,
             1920,
             1080,
             0,
             0,
-            $count === 0 ? 0 : self::INFO_HEIGHT,
+            $count === 0 ? 0 : $this->get_rows_info_height(),
             0,
-            self::INFO_WIDTH,
-            self::INFO_HEIGHT - self::INFO_Y,
+            $this->get_rows_info_width(),
+            $this->get_rows_info_height() - self::INFO_Y,
             self::INFO_X,
             self::INFO_Y,
-            self::ART_WIDTH,
-            self::ART_HEIGHT
+            $has_art ? self::ART_WIDTH : 0,
+            $has_art ? self::ART_HEIGHT : 0
         );
 
         $def_params = Rows_Factory::variable_params(200, self::ROW_HEIGHT, 0, 190, 285, 7, 10, self::INFO_TEXT_COLOR, 28);
@@ -885,6 +905,53 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
+     * The tile id: the view mode is a part of it, because the shell keeps the reply of rows_info
+     * by the tile id even after the rows are rebuilt (device, r25). Without the mode a tile seen
+     * in the other view would get the panel of that view. Reading the id skips the mode.
+     *
+     * @param int $idx
+     * @return string
+     */
+    protected function make_rows_item_id($idx)
+    {
+        return self::ITEM_ID_PREFIX
+            . ($this->is_compact_view() ? self::ITEM_ID_MODE_COMPACT : self::ITEM_ID_MODE_FULL)
+            . $idx;
+    }
+
+    /**
+     * The view the tile was built in: the mode is a part of the id, see make_rows_item_id() and the
+     * catalog's make_item_id(). The shell shows the pane it built before when the folder is reached
+     * with BACK, so the panel follows the tile it is asked about, not the current setting
+     *
+     * @param string $item_id
+     * @return bool|null null - the id has no view mode
+     */
+    protected static function get_item_id_compact($item_id)
+    {
+        $prefix_len = strlen(self::ITEM_ID_PREFIX);
+        if (strncmp($item_id, self::ITEM_ID_PREFIX, $prefix_len) === 0) {
+            // a poster of the movie list: the mode follows the prefix
+            $pos = $prefix_len;
+        } else {
+            // a tile of the catalog: <row id>: + the mode + the tail
+            $pos = strrpos($item_id, ':');
+            if ($pos === false) {
+                return null;
+            }
+
+            $pos++;
+        }
+
+        $mode = (string)substr($item_id, $pos, 1);
+        if ($mode === self::ITEM_ID_MODE_COMPACT) {
+            return true;
+        }
+
+        return $mode === self::ITEM_ID_MODE_FULL ? false : null;
+    }
+
+    /**
      * @param array $template from Rows_Factory::regular_row_template()
      * @param int $row_ndx
      * @param array $fav_ids favorite movie ids as keys
@@ -901,7 +968,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         for ($i = $from; $i < $to; $i++) {
             $movie = $movies[$i];
             $stickers = $this->get_rows_movie_stickers($movie, $fav_ids, $list_ids);
-            $items[] = Rows_Factory::add_regular_item(self::ITEM_ID_PREFIX . $i, self::get_rows_poster($movie), null, $stickers);
+            $items[] = Rows_Factory::add_regular_item($this->make_rows_item_id($i), self::get_rows_poster($movie), null, $stickers);
         }
 
         return Rows_Factory::regular_row_from_template($template, self::ROW_ID_PREFIX . $row_ndx, $items);
@@ -1016,11 +1083,17 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     protected static function get_rows_movie_index($item_id)
     {
         $prefix_len = strlen(self::ITEM_ID_PREFIX);
-        if (strncmp($item_id, self::ITEM_ID_PREFIX, $prefix_len) !== 0) {
+        if (strlen($item_id) <= $prefix_len || strncmp($item_id, self::ITEM_ID_PREFIX, $prefix_len) !== 0) {
             return -1;
         }
 
+        // the mode letter after the prefix is not needed to find the movie, see make_rows_item_id()
         $idx = (string)substr($item_id, $prefix_len);
+        $mode = (string)substr($idx, 0, 1);
+        if ($mode === self::ITEM_ID_MODE_FULL || $mode === self::ITEM_ID_MODE_COMPACT) {
+            $idx = (string)substr($idx, 1);
+        }
+
         return $idx !== '' && strspn($idx, '0123456789') === strlen($idx) ? (int)$idx : -1;
     }
 
@@ -1054,10 +1127,13 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      */
     protected function make_rows_info_action($user_input, $movie)
     {
+        // the panel answers for the tile the shell asks about: the pane it shows can be built by the other view
+        $compact = self::get_item_id_compact($user_input->item_id);
+
         $bg_url = null;
         $nl_bg_url = null;
         $mask_url = null;
-        if ($this->is_rows_art_shown()) {
+        if ($this->is_rows_art_shown($compact)) {
             $art_url = empty($movie->big_poster_url) ? $movie->poster_url : $movie->big_poster_url;
             $bg_url = empty($art_url) ? self::ROWS_ART_LOADING_URL : $art_url;
             $nl_bg_url = self::ROWS_ART_LOADING_URL;
@@ -1067,7 +1143,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         return Action_Factory::update_rows_info(
             $user_input->folder_key,
             $user_input->item_id,
-            $this->get_rows_info_defs($movie),
+            $this->get_rows_info_defs($movie, $compact),
             $bg_url,
             $nl_bg_url,
             $mask_url,
@@ -1086,31 +1162,46 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * The compact view of the catalog has no art
+     * The view chosen by the red key, the same for the catalog and the movie lists
      *
+     * @param bool|null $compact null - the setting of the plugin
      * @return bool
      */
-    protected function is_rows_art_shown()
+    protected function is_compact_view($compact = null)
     {
-        return true;
+        return is_null($compact) ? $this->plugin->get_bool_parameter(PARAM_VOD_CATALOG_COMPACT, false) : $compact;
     }
 
     /**
-     * @return int
-     */
-    protected function get_rows_info_width()
-    {
-        return self::INFO_WIDTH;
-    }
-
-    /**
-     * Top of the rows on the screen
+     * The compact view has no art
      *
+     * @param bool|null $compact null - the setting of the plugin, see is_compact_view()
+     * @return bool
+     */
+    protected function is_rows_art_shown($compact = null)
+    {
+        return !$this->is_compact_view($compact);
+    }
+
+    /**
+     * @param bool|null $compact null - the setting of the plugin, see is_compact_view()
      * @return int
      */
-    protected function get_rows_info_height()
+    protected function get_rows_info_width($compact = null)
     {
-        return self::INFO_HEIGHT;
+        return $this->is_compact_view($compact) ? self::COMPACT_INFO_WIDTH : self::INFO_WIDTH;
+    }
+
+    /**
+     * Top of the rows on the screen: the normal view keeps the art under the info, the compact view
+     * without it starts the rows higher and shows more of them
+     *
+     * @param bool|null $compact null - the setting of the plugin, see is_compact_view()
+     * @return int
+     */
+    protected function get_rows_info_height($compact = null)
+    {
+        return $this->is_compact_view($compact) ? self::COMPACT_INFO_HEIGHT : self::INFO_HEIGHT;
     }
 
     /**
@@ -1149,9 +1240,10 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      * Title, original title, year | country | genres | age | length | rating and description
      *
      * @param Short_Movie $short_movie
+     * @param bool|null $compact the view of the tile, null - the setting of the plugin, see get_item_id_compact()
      * @return array
      */
-    protected function get_rows_info_defs($short_movie)
+    protected function get_rows_info_defs($short_movie, $compact = null)
     {
         $title = $short_movie->name;
         $subtitle = '';
@@ -1212,8 +1304,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $title = $short_movie->name;
         }
 
-        $width = $this->get_rows_info_width();
-        $height = $this->get_rows_info_height() - self::INFO_Y;
+        $width = $this->get_rows_info_width($compact);
+        $height = $this->get_rows_info_height($compact) - self::INFO_Y;
         $item_h = 40;
         $defs = array();
 
@@ -1313,7 +1405,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      */
     protected function get_rows_key_hints($movie)
     {
-        $hints = array();
+        $hints = array(array(PaneParams::fav_button_red, TR::load('vod_change_view')));
         if ($this->is_filter_supported()) {
             $hints[] = array(PaneParams::fav_button_green, TR::load(VOD_FILTER_GROUP_CAPTION));
         }

@@ -64,13 +64,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     const LOCAL_GROUP_TIMER_MS = 1000;
     const LOCAL_GROUP_MAX_TICKS = 30;
 
-    // geometry of the info and the art, as the firmware's own catalog but the width of the info
-    const INFO_HEIGHT = 600;
-    const ART_WIDTH = 1280;
-    const ART_HEIGHT = 720;
-    // compact view: no art, two rows of posters stay on the screen under the info
-    const COMPACT_INFO_WIDTH = 1720;
-    const COMPACT_INFO_HEIGHT = 390;
+    // the geometry of the info and the art is inherited from the movie list, the catalog differs only by the mask of the art
     const ROWS_ART_MASK_URL = 'plugin_file://%shell_ext%/icons/mask.png';
     const MORE_ICON_URL = 'plugin_file://%shell_ext%/icons/more.png';
 
@@ -563,7 +557,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         } else {
             hd_debug_print("Unknown row: $id");
             $row = $this->make_row_from_items($id, '', self::GROUP_PREFIX . $id,
-                array(Rows_Factory::add_regular_item("$id:" . self::ITEM_NOTE, self::ROWS_FAILED_URL, TR::load('vod_catalog_row_failed'))));
+                array(Rows_Factory::add_regular_item($this->make_item_id($id, self::ITEM_NOTE), self::ROWS_FAILED_URL, TR::load('vod_catalog_row_failed'))));
         }
 
         return array(PluginFolderRows::rows => array($row));
@@ -749,17 +743,17 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
 
         $items = array();
         foreach ($this->get_row_movies($row_id) as $i => $movie) {
-            $items[] = Rows_Factory::add_regular_item("$row_id:$i", self::get_rows_poster($movie), null,
+            $items[] = Rows_Factory::add_regular_item($this->make_item_id($row_id, $i), self::get_rows_poster($movie), null,
                 $this->get_rows_movie_stickers($movie, $fav_ids, $list_ids));
         }
 
         $show_all = null;
         if (empty($items)) {
             // ENTER on it tries again
-            $items[] = Rows_Factory::add_regular_item("$row_id:" . self::ITEM_NOTE, self::ROWS_FAILED_URL, TR::load('vod_catalog_row_failed'));
+            $items[] = Rows_Factory::add_regular_item($this->make_item_id($row_id, self::ITEM_NOTE), self::ROWS_FAILED_URL, TR::load('vod_catalog_row_failed'));
         } else if (is_null($this->catalog_rows[$row_id]['group']) || safe_get_value($this->catalog_rows[$row_id], 'total', 0) > self::ROW_TILES) {
             // a local group has "show all" only if the row does not hold all its movies, the end of a category is not known
-            $items[] = Rows_Factory::add_regular_item("$row_id:" . self::ITEM_MORE, self::MORE_ICON_URL, TR::load('vod_catalog_show_all'));
+            $items[] = Rows_Factory::add_regular_item($this->make_item_id($row_id, self::ITEM_MORE), self::MORE_ICON_URL, TR::load('vod_catalog_show_all'));
             $show_all = $this->make_show_all_action($row_id);
         }
 
@@ -788,7 +782,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     {
         $items = array();
         for ($i = 0; $i < self::ROW_STUBS; $i++) {
-            $items[] = Rows_Factory::add_regular_item("$row_id:" . self::ITEM_STUB . $i, self::ROWS_LOADING_URL);
+            $items[] = Rows_Factory::add_regular_item($this->make_item_id($row_id, self::ITEM_STUB . $i), self::ROWS_LOADING_URL);
         }
 
         // a category opens without its first page, the number of movies of a local group is not known yet
@@ -873,8 +867,21 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     // Items
 
     /**
+     * The tile id of the rows view: the view mode is its part, see
+     * Starnet_Vod_Movie_List_Screen::make_rows_item_id()
+     *
+     * @param string $row_id
+     * @param string|int $tail
+     * @return string
+     */
+    protected function make_item_id($row_id, $tail)
+    {
+        return $row_id . ':' . ($this->is_compact_view() ? self::ITEM_ID_MODE_COMPACT : self::ITEM_ID_MODE_FULL) . $tail;
+    }
+
+    /**
      * @param string $item_id
-     * @return array row id, tail of the item id
+     * @return array row id, tail of the item id without the view mode
      */
     protected static function parse_item_id($item_id)
     {
@@ -883,7 +890,14 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             return array('', '');
         }
 
-        return array((string)substr($item_id, 0, $pos), (string)substr($item_id, $pos + 1));
+        $tail = (string)substr($item_id, $pos + 1);
+        $mode = (string)substr($tail, 0, 1);
+        if ($mode === self::ITEM_ID_MODE_FULL || $mode === self::ITEM_ID_MODE_COMPACT) {
+            // the mode is not needed to find the tile, see make_item_id()
+            $tail = (string)substr($tail, 1);
+        }
+
+        return array((string)substr($item_id, 0, $pos), $tail);
     }
 
     /**
@@ -954,40 +968,6 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         $hints[] = $this->get_favorite_key_hint($movie);
 
         return $hints;
-    }
-
-    /**
-     * The view of the catalog chosen by the red key, the same for all playlists
-     *
-     * @return bool
-     */
-    protected function is_compact_view()
-    {
-        return $this->plugin->get_bool_parameter(PARAM_VOD_CATALOG_COMPACT, false);
-    }
-
-    /**
-     * @inheritDoc
-     */
-    protected function is_rows_art_shown()
-    {
-        return !$this->is_compact_view();
-    }
-
-    /**
-     * @inheritDoc
-     */
-    protected function get_rows_info_width()
-    {
-        return $this->is_compact_view() ? self::COMPACT_INFO_WIDTH : self::INFO_WIDTH;
-    }
-
-    /**
-     * @inheritDoc
-     */
-    protected function get_rows_info_height()
-    {
-        return $this->is_compact_view() ? self::COMPACT_INFO_HEIGHT : self::INFO_HEIGHT;
     }
 
     /**
