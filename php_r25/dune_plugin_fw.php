@@ -129,6 +129,43 @@ abstract class DunePluginFw
                 $call_ctx->input_data, $call_ctx->plugin_cookies);
         }
 
+        // Ads: no method, no ads. The schedule and the breaks go to the
+        // player as JSON text.
+        if ($call_ctx->op_type_code === PLUGIN_OP_GET_AD_SCHEDULE)
+        {
+            if (!method_exists($plugin, 'get_ad_schedule'))
+                return null;
+            $ret = $plugin->get_ad_schedule(
+                $call_ctx->input_data->playback,
+                $call_ctx->plugin_cookies);
+            return is_null($ret) ? null : json_encode($ret);
+        }
+
+        if ($call_ctx->op_type_code === PLUGIN_OP_GET_AD_BREAK)
+        {
+            if (!method_exists($plugin, 'get_ad_break'))
+                return null;
+            $ret = $plugin->get_ad_break(
+                $call_ctx->input_data->playback,
+                $call_ctx->input_data->break_ndx,
+                $call_ctx->plugin_cookies);
+            return is_null($ret) ? null : json_encode($ret);
+        }
+
+        if ($call_ctx->op_type_code === PLUGIN_OP_AD_BREAK_FINISHED)
+        {
+            if (method_exists($plugin, 'ad_break_finished'))
+            {
+                $plugin->ad_break_finished(
+                    $call_ctx->input_data->playback,
+                    $call_ctx->input_data->break_ndx,
+                    $call_ctx->input_data->result,
+                    $call_ctx->input_data->shown,
+                    $call_ctx->plugin_cookies);
+            }
+            return null;
+        }
+
         // PluginOperationType::PLUGIN_OP_HANDLE_USER_INPUT
 
         return
@@ -160,6 +197,8 @@ abstract class DunePluginFw
                 PLUGIN_OP_GET_VOD_STREAM_URL        => PLUGIN_OUT_DATA_URL,
                 PLUGIN_OP_GET_VOD_STREAM_INFO       => PLUGIN_OUT_DATA_PLUGIN_STREAM_INFO,
                 PLUGIN_OP_CHANGE_TV_FAVORITES       => PLUGIN_OUT_DATA_GUI_ACTION,
+                PLUGIN_OP_GET_AD_SCHEDULE           => PLUGIN_OUT_DATA_JSON,
+                PLUGIN_OP_GET_AD_BREAK              => PLUGIN_OUT_DATA_JSON,
             );
         }
 

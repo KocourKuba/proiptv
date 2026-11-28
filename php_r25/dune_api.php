@@ -265,6 +265,9 @@ define ('PLUGIN_OP_CHANGE_TV_FAVORITES',                 'change_tv_favorites');
 define ('PLUGIN_OP_GET_VOD_INFO',                        'get_vod_info');
 define ('PLUGIN_OP_GET_VOD_STREAM_URL',                  'get_vod_stream_url');
 define ('PLUGIN_OP_GET_VOD_STREAM_INFO',                 'get_vod_stream_info');
+define ('PLUGIN_OP_GET_AD_SCHEDULE',                     'get_ad_schedule');
+define ('PLUGIN_OP_GET_AD_BREAK',                        'get_ad_break');
+define ('PLUGIN_OP_AD_BREAK_FINISHED',                   'ad_break_finished');
 
 # enum PluginOutputDataType
 define ('PLUGIN_OUT_DATA_PLUGIN_FOLDER_VIEW',            'plugin_folder_view');
@@ -276,6 +279,7 @@ define ('PLUGIN_OUT_DATA_PLUGIN_TV_EPG_PROGRAM_LIST',    'plugin_tv_epg_program_
 define ('PLUGIN_OUT_DATA_URL',                           'url');
 define ('PLUGIN_OUT_DATA_PLUGIN_VOD_INFO',               'plugin_vod_info');
 define ('PLUGIN_OUT_DATA_PLUGIN_STREAM_INFO',            'plugin_stream_info');
+define ('PLUGIN_OUT_DATA_JSON',                          'json');
 
 # enum PluginRowType
 define ('PLUGIN_ROW_TYPE_VGAP',                          'row_vgap');
