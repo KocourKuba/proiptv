@@ -53,6 +53,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
     const ACTION_EXTERNAL_SEARCH_SELECT = 'external_search_select';
     const ACTION_EXTERNAL_SEARCH_SELECTED = 'external_search_selected';
     const ACTION_PLAY_RECENT = 'play_recent'; // an item of the watch history of the box, see Movie::get_movie_play_info()
+    const ACTION_TOPMENU_POPUP = 'topmenu_popup'; // r25 NewUI, this action coded in manifest (global_actions/topmenu_popup_menu)
     const VOD_SEARCH_CONFIG_ID = 'proiptv_vod_search';
     const OLD_LINK = "aHR0cHM6Ly9naXRodWIuY29tL0tvY291ckt1YmEvcHJvaXB0dg==";
 
@@ -100,6 +101,11 @@ class Starnet_Entry_Handler implements User_Input_Handler
             $disabled = SwitchOnOff::to_bool(safe_get_value($plugin_cookies, PARAM_COOKIE_DISABLE_UPDATE, SwitchOnOff::off));
             hd_debug_print('Confirm update, update disabled: ' . var_export($disabled, true));
             return Action_Factory::status($disabled ? 1 : 0);
+        }
+
+        if ($user_input->control_id === self::ACTION_PLUGIN_ENTRY
+            && safe_get_value($user_input, PARAM_ACTION_ID) === self::ACTION_TOPMENU_POPUP) {
+            return $this->get_topmenu_popup_action($user_input);
         }
 
         if (!is_r22_or_higher()) {
@@ -223,8 +229,13 @@ class Starnet_Entry_Handler implements User_Input_Handler
                 );
                 return Action_Factory::composite($actions);
 
+            case ACTION_ITEMS_EDIT:
+                // the playlists list from the popup menu of the top menu strip: ends with ACTION_RELOAD of this handler
+                $this->plugin->init_plugin();
+                return $this->plugin->do_edit_list_screen(static::ID, $user_input->{CONTROL_ACTION_EDIT});
+
             case ACTION_RELOAD:
-                $first_run = isset($user_input->first_run_after_boot) || isset($user_input->restore_from_sleep);
+                $first_run =isset($user_input->first_run_after_boot) || isset($user_input->restore_from_sleep);
                 if ($first_run) {
                     file_put_contents(Starnet_Epfs_Handler::first_run_path(), '');
                 }
@@ -346,6 +357,34 @@ class Starnet_Entry_Handler implements User_Input_Handler
     }
 
     ///////////////////////////////////////////////////////////////////////
+
+    /**
+     * r25 NewUI: items of the plugin for the popup menu of the top menu strip (MENU on an icon of the strip).
+     * The playlist can be changed here even when the active one has no TV pane (a VOD only playlist)
+     *
+     * @param object $user_input
+     * @return array|null
+     */
+    private function get_topmenu_popup_action($user_input)
+    {
+        $item_id = safe_get_value($user_input, 'selected_topmenu_item_id', '');
+        $root_id = safe_get_value($user_input, 'topmenu_root_id', '');
+        hd_debug_print("topmenu popup for: $item_id, root: $root_id", true);
+        // an icon of the plugin in the strip, or the TV tab of the shell when the plugin is its TV supplier
+        $prefix = 'plugin:' . get_plugin_name() . ':';
+        if (strpos($item_id, $prefix) !== 0
+            && !($item_id === 'plugin:shell_ext:tv' && strpos($root_id, $prefix) === 0)) {
+            return null;
+        }
+
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            ACTION_ITEMS_EDIT,
+            TR::t('topmenu_select_edit_playlists'),
+            'm3u_file.png',
+            array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
+
+        return Action_Factory::add_menu_items($menu_items);
+    }
 
     /**
      * @param object $user_input

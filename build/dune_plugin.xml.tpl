@@ -47,6 +47,14 @@
                 <action_id>confirm_update</action_id>
             </params>
         </confirm_update>
+        <topmenu_popup_menu>
+            <type>plugin_handle_user_input</type>
+            <params>
+                <handler_id>entry_handler</handler_id>
+                <control_id>plugin_entry</control_id>
+                <action_id>topmenu_popup</action_id>
+            </params>
+        </topmenu_popup_menu>
     </global_actions>
     <public_actions>
         <action id="vod_search">

@@ -301,6 +301,7 @@ search_in = Search in:
 sec = sec.
 select = Select
 select_edit_playlists = Select or Add Playlist (SELECT)
+topmenu_select_edit_playlists = Select or Add Playlist
 select_enter = Select (ENTER)
 select_file = Select file
 select_folder = Select folder

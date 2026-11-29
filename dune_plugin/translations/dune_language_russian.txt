@@ -301,6 +301,7 @@ search_in = Поиск в:
 sec = сек.
 select = Выбрать
 select_edit_playlists = Выбрать/Добавить плейлист (SELECT)
+topmenu_select_edit_playlists = Выбрать/Добавить плейлист
 select_enter = Выбрать (ENTER)
 select_file = Выбрать файл
 select_folder = Выбрать папку

@@ -252,6 +252,20 @@ class Action_Factory
     }
 
     /**
+     * Items the plugin adds to a menu of the shell (e.g. the popup menu of the top menu strip)
+     *
+     * @param array $menu_items
+     * @return array
+     */
+    public static function add_menu_items($menu_items)
+    {
+        return array(
+            GuiAction::handler_string_id => ADD_MENU_ITEMS_ACTION_ID,
+            GuiAction::data => array(AddMenuItemsActionData::menu_items => $menu_items)
+        );
+    }
+
+    /**
      * @param array $menu_items
      * @param int $sel_ndx
      * @return array
