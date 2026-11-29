@@ -84,21 +84,44 @@ class api_cbilling extends api_default
     /**
      * @inheritDoc
      */
+    public function request_provider_token($force = false)
+    {
+        // no token, but the stream urls need the server: set the account's one if none is selected yet
+        $this->ensure_default_server();
+        return true;
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function GetServers()
     {
         hd_debug_print(null, true);
 
         $this->load_servers('data', 'name', 'country');
-
-        $cur_server = $this->GetProviderParameter(MACRO_SERVER_ID);
-        if (empty($cur_server)) {
-            $server = safe_get_value($this->account_info, array('data', 'server'));
-            if (!empty($server)) {
-                $this->SetProviderParameter(MACRO_SERVER_ID, $server);
-            }
-        }
+        $this->ensure_default_server();
 
         return $this->servers;
+    }
+
+    /**
+     * Set the server of the account when no server is selected
+     *
+     * @return void
+     */
+    protected function ensure_default_server()
+    {
+        $cur_server = $this->GetProviderParameter(MACRO_SERVER_ID);
+        if (!empty($cur_server)) {
+            return;
+        }
+
+        $this->request_provider_info();
+        $server = safe_get_value($this->account_info, array('data', 'server'));
+        if (!empty($server)) {
+            hd_debug_print("Set default server: $server");
+            $this->SetProviderParameter(MACRO_SERVER_ID, $server);
+        }
     }
 
     /**

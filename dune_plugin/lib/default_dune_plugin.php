@@ -2639,6 +2639,27 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     }
 
     /**
+     * The url substitution puts the server or stream id into the playlist url. When the parameter is not set
+     * (e.g. the server was never selected) the substitution would leave an empty host or path part,
+     * so the url from the playlist is used as is.
+     *
+     * @param api_default $provider
+     * @param string $replace
+     * @return bool
+     */
+    protected function is_url_subst_applicable($provider, $replace)
+    {
+        foreach (array(MACRO_SERVER_ID, MACRO_STREAM_ID) as $macro) {
+            if (strpos($replace, $macro) !== false && trim($provider->GetProviderParameter($macro)) === '') {
+                hd_debug_print("Url substitution skipped: $macro is not set");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Generate url from template with macros substitution
      * Make url ts wrapped
      * @param array $channel_row
@@ -2665,7 +2686,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             $idx = $provider->GetPlaylistIptvId();
             if ($idx !== DIRECT_PLAYLIST_ID && $idx !== DIRECT_FILE_PLAYLIST_ID) {
                 $url_subst = $provider->getConfigValue(CONFIG_URL_SUBST);
-                if (!empty($url_subst)) {
+                if (!empty($url_subst) && $this->is_url_subst_applicable($provider, $url_subst['replace'])) {
                     $stream_url = preg_replace($url_subst['regex'], $url_subst['replace'], $stream_url);
                     $stream_url = $provider->replace_macros($stream_url);
                 }
@@ -4609,14 +4630,17 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             $paths[] = $plugin_backup;
         }
 
+        // the log dirs can be the same dir reached by different paths (/D is a link to /tmp/mnt/D), add each file once
         $files = array();
         foreach ($paths as $path) {
             foreach (glob($path) as $file) {
                 if (is_file($file) && filesize($file) > 0) {
-                    $files[] = $file;
+                    $real = realpath($file);
+                    $files[$real === false ? $file : $real] = $file;
                 }
             }
         }
+        $files = array_values($files);
 
         $handle = false;
         $ret = false;
@@ -4624,7 +4648,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             $zip = new ZipArchive();
             $zip->open($zip_file, ZipArchive::CREATE);
             foreach ($files as $key => $file) {
-                $zip->addFile($file, "/$key." . basename($file));
+                $zip->addFile($file, "$key." . basename($file));
             }
             $zip->close();
 
