@@ -383,6 +383,18 @@ class Starnet_Entry_Handler implements User_Input_Handler
             'm3u_file.png',
             array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
 
+        // all media libraries in the strip: their show settings (which ones and in what order),
+        // only on the items of the strip, not on the TV tab of the shell
+        $this->plugin->init_plugin();
+        if (strpos($item_id, $prefix) === 0 && $this->plugin->get_bool_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, false)) {
+            $action = User_Input_Handler_Registry::create_screen_action(Starnet_Vod_Libraries_Screen::ID,
+                Starnet_Vod_Libraries_Screen::ACTION_SHOW_SETUP, TR::t('vod_libraries_setup'), array(PARAM_FROM_TV => 1));
+            if (!is_null($action)) {
+                $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($action,
+                    TR::t('vod_libraries_setup'), 'settings.png');
+            }
+        }
+
         return Action_Factory::add_menu_items($menu_items);
     }
 

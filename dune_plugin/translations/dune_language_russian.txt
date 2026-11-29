@@ -469,6 +469,7 @@ token = Пин/Токен/OTT Ключ:
 top = В начало
 total_time = Общее время:
 tv_rows_top_tv = ТВ
+tv_rows_top_vod = Медиатека
 tv_screen_assign_shortcut = Присвоить быструю клавишу (0-9)
 tv_screen_replace_shortcut_msg = Вы хотите заменить привязанный плейлист?
 tv_screen_ch_channel_info__2 = Название:|%s||Канал №:|%s

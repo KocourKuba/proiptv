@@ -469,6 +469,7 @@ token = PIN/Token/OTT-Schlüssel:
 top = Ganz nach oben
 total_time = Gesamtzeit:
 tv_rows_top_tv = TV
+tv_rows_top_vod = Mediathek
 tv_screen_assign_shortcut = Tastenkombination zuweisen (0-9)
 tv_screen_replace_shortcut_msg = Möchten Sie die zugewiesene Playlist ersetzen?
 tv_screen_ch_channel_info__2 = Name:|%s||Kanal-ID:|%s

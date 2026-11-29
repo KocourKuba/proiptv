@@ -89,7 +89,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
                 ? null
                 : $this->invalidate_current_folder(MediaURL::decode(static::ID), $plugin_cookies, 0);
 
-            // the strip of the TV pane shows these media libraries in this order, invalidate_epfs_folders()
+            // the strip of the TV pane shows these media libraries (the own one first), invalidate_epfs_folders()
             // rebuilds it and the shell reads it again at once
             return Action_Factory::invalidate_epfs_folders($plugin_cookies, $post_action);
         }

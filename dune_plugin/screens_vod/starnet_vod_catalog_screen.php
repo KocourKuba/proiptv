@@ -907,6 +907,13 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             50
         );
         $pane[PluginRowsPane::horizontal_focus_end_min_offset] = 130;
+        // the list of the rows on the left takes no more than a third of the screen (user's request): the shell adds
+        // ~110 px of paddings to the header width here (560 gave a 670 px panel), 530 + 110 = 1920 / 3. A longer
+        // title is drawn with a smaller font, down to header_min_font_size
+        if (defined('PluginRowsPane::max_header_width')) {
+            $pane[PluginRowsPane::max_header_width] = 530;
+            $pane[PluginRowsPane::header_min_font_size] = 24;
+        }
 
         $has_art = $this->is_rows_art_shown();
         Rows_Factory::pane_set_geometry(

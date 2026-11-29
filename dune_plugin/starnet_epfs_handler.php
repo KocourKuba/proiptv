@@ -44,7 +44,6 @@ class Starnet_Epfs_Handler
     const VOD_EPF_STUB_SUFFIX = '.stub';
     // the media library epfs (hint stubs) opened by their timer or ENTER in this plugin process
     const VOD_EPF_OPENED = 'vod_epf_opened';
-    const TV_MENU_ICON = 'plugin_file://img/tv_folder.png';
 
     /**
      * @var string
@@ -531,10 +530,9 @@ class Starnet_Epfs_Handler
     }
 
     /**
-     * Media libraries of the strip. With the option "show all media libraries" on: every shown library in the
-     * order of the show settings dialog, the own one is not moved to the front (the user's choice: the order
-     * does not depend on the active playlist). Otherwise only the own library
-     * (when it is shown)
+     * Media libraries of the strip: the own library (of the active playlist, when it is shown) first. With the
+     * option "show all media libraries" on, the other shown libraries follow in the order of the show settings
+     * dialog (user's choice, 2026-11-29)
      *
      * @return string[]
      */
@@ -544,18 +542,19 @@ class Starnet_Epfs_Handler
         $cfg = $plugin->get_vod_libraries_view_config();
 
         $libraries = array();
-        if ($plugin->get_bool_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, false)) {
-            foreach ($cfg as $playlist_id => $shown) {
-                if ($shown) {
-                    $libraries[] = (string)$playlist_id;
-                }
-            }
-            return $libraries;
-        }
-
         $own_id = $plugin->get_active_playlist_id();
+        $own_id = is_null($own_id) ? null : (string)$own_id;
         if (!is_null($own_id) && !empty($cfg[$own_id])) {
             $libraries[] = $own_id;
+        }
+
+        if ($plugin->get_bool_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, false)) {
+            foreach ($cfg as $playlist_id => $shown) {
+                $playlist_id = (string)$playlist_id;
+                if ($shown && $playlist_id !== $own_id) {
+                    $libraries[] = $playlist_id;
+                }
+            }
         }
 
         return $libraries;
@@ -571,48 +570,50 @@ class Starnet_Epfs_Handler
      */
     private static function write_rows_menu_config($libraries)
     {
+        // text items (no small_icon_url), like the DUNE HD / ANDROID tabs of the shell's Applications section
         $items = array();
         $items[] = array(
             'type' => 'plugin',
             'name' => self::$epf_id,
             'epf_id' => self::$epf_id,
             'caption' => TR::load('tv_rows_top_tv'),
-            'small_icon_url' => self::make_menu_icon_url(self::TV_MENU_ICON),
-            'left' => 5,
-            'small_icon_width' => 100,
+            'left' => 50,
         );
 
+        // the own media library (first, see get_vod_epf_libraries()): "Media library", the others: the names
+        // of their playlists
+        $own_id = (string)self::$plugin->get_active_playlist_id();
         foreach ($libraries as $playlist_id) {
-            $library = self::get_vod_library_info($playlist_id);
+            if ($playlist_id === $own_id) {
+                $caption = TR::load('tv_rows_top_vod');
+            } else {
+                $caption = safe_get_value(self::$plugin->get_playlist_parameters($playlist_id), PARAM_NAME, '');
+                if (empty($caption)) {
+                    $library = self::get_vod_library_info($playlist_id);
+                    $caption = $library[PARAM_NAME];
+                }
+            }
+
             $items[] = array(
                 'type' => 'plugin',
                 'name' => self::$epf_id,
                 'epf_id' => Default_Dune_Plugin::make_vod_epf_id($playlist_id),
-                'caption' => $library[PARAM_NAME],
-                'small_icon_url' => self::make_menu_icon_url($library['icon']),
-                'left' => 5,
-                'small_icon_width' => 100,
+                'caption' => $caption,
+                'left' => 50,
             );
         }
 
-        $config = json_encode(array('rows_menu_items' => $items));
+        // rows_menu_parent_item overrides the sub strip settings of the shell's TV item (firmware
+        // config/rows_menu_config.json: sub_height 180 for icons with captions): a text strip as low as in the
+        // Applications section (shell.log: "rmc D: sub_height changed 180 -> 100", r25 261128)
+        $config = json_encode(array(
+            'rows_menu_parent_item' => array(
+                'sub_height' => 100,
+                'sub_small_icon_height' => 0,
+                'sub_caption_with_small_icon' => false,
+            ),
+            'rows_menu_items' => $items));
         return self::write_file_if_changed(self::$dir_path . '/' . self::VOD_MENU_CONFIG, $config);
-    }
-
-    /**
-     * The shell resolves the plugin of a menu item itself, the short plugin_file:// url has no plugin name
-     *
-     * @param string $icon
-     * @return string
-     */
-    private static function make_menu_icon_url($icon)
-    {
-        $prefix = 'plugin_file://';
-        if (strncmp($icon, $prefix, strlen($prefix)) === 0 && strpos($icon, '%') === false) {
-            return $prefix . '%' . self::$epf_id . '%/' . ltrim(substr($icon, strlen($prefix)), '/');
-        }
-
-        return $icon;
     }
 
     /**
