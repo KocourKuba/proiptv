@@ -481,13 +481,18 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     /**
      * "Search in all media libraries" after the search of this library: the search of 'Медиатеки ProIPTV' (the
      * standard search dialog, the media libraries selected in the show settings, one list of the found movies).
-     * Only when more than one library is selected, the search of this one is the item above
+     * Only when 'Show all media libraries' is on and more than one library is selected, the search of this one is
+     * the item above
      *
      * @param array $menu_items
      * @return void
      */
     protected function add_search_all_libraries_item(&$menu_items)
     {
+        if (!$this->plugin->get_bool_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, false)) {
+            return;
+        }
+
         $shown = 0;
         foreach ($this->plugin->get_vod_libraries_view_config() as $is_shown) {
             if ($is_shown) {
