@@ -1135,8 +1135,7 @@ class vod_standard extends Abstract_Vod
                 if ($type === PARAM_PROVIDER) {
                     hd_debug_print('download provider vod');
                     if ($provider->execApiCommandFile(API_COMMAND_GET_VOD, $m3u_file) === false) {
-                        $msg = sprintf("%s\nError code: %s\n%s",
-                            TR::load('err_load_vod'), Curl_Wrapper::get_error_no(), Curl_Wrapper::get_error_desc());
+                        $msg = TR::load('err_load_vod') . "\n" . Curl_Wrapper::get_error_summary();
                         throw new Exception($msg);
                     }
                 } else if ($type === PARAM_FILE) {
@@ -1166,8 +1165,7 @@ class vod_standard extends Abstract_Vod
                     $curl_wrapper = $this->plugin->setup_curl($playlist_id);
                     $res = $curl_wrapper->download_file($uri, $m3u_file);
                     if ($res === false) {
-                        $msg = sprintf("%s\nError code: %s\n%s",
-                            TR::load('err_load_vod'), Curl_Wrapper::get_error_no(), Curl_Wrapper::get_error_desc());
+                        $msg = TR::load('err_load_vod') . "\n" . Curl_Wrapper::get_error_summary();
                         throw new Exception($msg);
                     }
                 } else {

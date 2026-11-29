@@ -3247,6 +3247,17 @@ class Dune_Default_Sqlite_Engine
     }
 
     /**
+     * Whether the channels of the active playlist are in the database. After a failed playlist load
+     * the playlist db is cleared, and every query joining iptv_channels fails with 'no such table'.
+     *
+     * @return bool
+     */
+    public function is_playlist_channels_loaded()
+    {
+        return $this->is_attached_playlist_table_exists(M3uParser::S_CHANNELS_TABLE);
+    }
+
+    /**
      * @param string $function
      * @return string|array|int|false
      */

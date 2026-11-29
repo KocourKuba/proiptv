@@ -364,6 +364,22 @@ class Curl_Wrapper
     {
         return self::$error_desc;
     }
+
+    /**
+     * Why the last request failed, for a message to the user: the curl error when the transfer
+     * itself failed, otherwise the HTTP code (curl errno is 0 for a 404 or 421).
+     *
+     * @return string
+     */
+    public static function get_error_summary()
+    {
+        if (self::$error_no !== 0) {
+            return 'Error code: ' . self::$error_no . "\n" . self::$error_desc;
+        }
+
+        return 'HTTP error: ' . self::$http_code;
+    }
+
     /**
      * @param bool $all
      * @return void
@@ -516,6 +532,8 @@ class Curl_Wrapper
         }
 
         self::$http_code = 0;
+        self::$error_no = 0;
+        self::$error_desc = '';
         self::$http_response_headers = null;
 
         $opts[CURLOPT_URL] = $url;
@@ -687,15 +705,18 @@ class Curl_Wrapper
             hd_debug_print('---------   Response headers end  ---------');
         }
 
-        if (self::$http_code < 200 || (self::$http_code >= 300 && self::$http_code != 301 && self::$http_code != 304)) {
-            hd_debug_print('HTTP request failed (' . self::$http_code . ')');
-            hd_debug_print('HTTP response: ' . $content);
+        // checked first: a transport failure (timeout, dns, tls) leaves http code 0,
+        // and only the curl error tells why the request failed
+        if (self::$error_no !== 0) {
+            hd_debug_print(sprintf('CURL errno: %s (%s); HTTP error: %s; time: %.3fs',
+                self::$error_no, self::$error_desc, self::$http_code, $execution_tm));
             safe_unlink($tmp_file);
             return false;
         }
 
-        if (self::$error_no !== 0) {
-            hd_debug_print(sprintf('CURL errno: %s (%s); HTTP error: %s', self::$error_no, self::$error_desc, self::$http_code));
+        if (self::$http_code < 200 || (self::$http_code >= 300 && self::$http_code != 301 && self::$http_code != 304)) {
+            hd_debug_print('HTTP request failed (' . self::$http_code . ')');
+            hd_debug_print('HTTP response: ' . $content);
             safe_unlink($tmp_file);
             return false;
         }

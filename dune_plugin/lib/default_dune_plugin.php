@@ -1171,7 +1171,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                     $exec_result = $provider->execApiCommandFile($cmd, $m3u_file, $opts);
                     $res = $provider->postExecAction($cmd, $exec_result, $m3u_file);
                     if ($res === false) {
-                        $logfile = "Error code: " . Curl_Wrapper::get_error_no() . "\n" . Curl_Wrapper::get_error_desc();
+                        $logfile = Curl_Wrapper::get_error_summary();
                     }
                 }
             } else {
@@ -1199,7 +1199,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
                     $curl_wrapper = $this->setup_curl($playlist_id);
                     $res = $curl_wrapper->download_file($uri, $m3u_file);
-                    $logfile = 'Error code: ' . Curl_Wrapper::get_error_no() . "\n" . Curl_Wrapper::get_error_desc();
+                    $logfile = Curl_Wrapper::get_error_summary();
                 } else {
                     throw new Exception('Unknown playlist type');
                 }
@@ -3537,7 +3537,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
                 $playlists = $provider->GetPlaylistsIptv();
                 $provider_playlist_id = safe_get_value($playlist_parameters, PARAM_PLAYLIST_IPTV_ID);
-                if ($provider_playlist_id !== PARAM_DEFAULT_CONFIG_PLAYLIST_ID) {
+                // a provider without iptv playlists (e.g. VOD only) has no playlist id
+                if (!empty($provider_playlist_id) && $provider_playlist_id !== PARAM_DEFAULT_CONFIG_PLAYLIST_ID
+                    && isset($playlists[$provider_playlist_id][COLUMN_NAME])) {
                     $title .= " - {$playlists[$provider_playlist_id][COLUMN_NAME]}";
                 }
             }
@@ -3577,7 +3579,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
                 $playlists = $provider->GetPlaylistsIptv();
                 $provider_playlist_id = safe_get_value($playlist_parameters, PARAM_PLAYLIST_IPTV_ID);
-                if ($provider_playlist_id !== PARAM_DEFAULT_CONFIG_PLAYLIST_ID) {
+                // a provider without iptv playlists (e.g. VOD only) has no playlist id
+                if (!empty($provider_playlist_id) && $provider_playlist_id !== PARAM_DEFAULT_CONFIG_PLAYLIST_ID
+                    && isset($playlists[$provider_playlist_id][COLUMN_NAME])) {
                     $title .= " - {$playlists[$provider_playlist_id][COLUMN_NAME]}";
                 }
             }

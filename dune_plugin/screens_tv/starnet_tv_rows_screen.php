@@ -945,6 +945,11 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             return;
         }
 
+        // without the playlist channels get_channel_info() fails for every history entry
+        if (!$this->plugin->is_playlist_channels_loaded()) {
+            return;
+        }
+
         // Fill view history data
         $now = time();
         $watched = array();

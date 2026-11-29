@@ -347,7 +347,7 @@ class HD
             $error = error_get_last();
             $reason = "Copy error: {$error['type']}\n{$error['message']}";
         } else {
-            $reason = "Error code: " . Curl_Wrapper::get_error_no() . "\n" . Curl_Wrapper::get_error_desc();
+            $reason = Curl_Wrapper::get_error_summary();
         }
 
         throw new Exception(TR::load('err_load_playlist') . " '$uri'\n$reason");
@@ -482,13 +482,14 @@ class HD
     public static function color_palette_restore()
     {
         $skin_config = get_active_skin_path() . '/dune_skin_config.xml';
-        $hash = md5(file_get_contents($skin_config));
         $backup_storage_path = get_data_path('skin_backup');
 
         if (!file_exists($skin_config)) {
             hd_debug_print('Skin config file does not exist!');
             return null;
         }
+
+        $hash = md5(file_get_contents($skin_config));
 
         if (!file_exists($backup_storage_path)) {
             hd_debug_print('Backup storage path does not exist!');

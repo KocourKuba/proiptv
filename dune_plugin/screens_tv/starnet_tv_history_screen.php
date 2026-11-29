@@ -175,6 +175,11 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
         hd_debug_print($media_url, true);
 
         $items = array();
+        // without the playlist channels get_channel_info() fails for every history entry
+        if (!$this->plugin->is_playlist_channels_loaded()) {
+            return $items;
+        }
+
         $now = time();
         foreach ($this->plugin->get_tv_history() as $history_row) {
             hd_debug_print(json_encode($history_row), true);
