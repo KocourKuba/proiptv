@@ -424,10 +424,19 @@ class HD
         // cut <?xml> tag
         $patched_skin_config = substr($xml, strpos($xml, '?>') + 2);
 
-        $fw_path = getenv('FS_PREFIX') . '/firmware';
-        $fw_len = strlen($fw_path);
-        if (strncmp($skin_path, $fw_path, $fw_len) === 0
-            && (!isset($skin_path[$fw_len]) || $skin_path[$fw_len] === '/')) {
+        // a skin of the firmware (firmware/, the alternative skins in firmware_ext/ - read-only system partition
+        // on r25) can not be patched in place: it is copied to the custom skin
+        $is_system_skin = !is_writable($skin_config);
+        foreach (array('/firmware', '/firmware_ext') as $fw_dir) {
+            $fw_path = getenv('FS_PREFIX') . $fw_dir;
+            $fw_len = strlen($fw_path);
+            if (strncmp($skin_path, $fw_path, $fw_len) === 0
+                && (!isset($skin_path[$fw_len]) || $skin_path[$fw_len] === '/')) {
+                $is_system_skin = true;
+            }
+        }
+
+        if ($is_system_skin) {
             // copy system skin to custom skin
             $custom_skin_path = preg_replace('/(.*\/(flashdata|persistfs)).*$/', "$1", get_data_path()) . '/dune_skin';
             hd_debug_print("New custom skin path: $custom_skin_path");
@@ -461,6 +470,17 @@ class HD
 
             $system_settings = get_shell_settings();
             if (!empty($system_settings)) {
+                // the view settings of a skin are stored per skin (gui_skin_ui_type_alt:Air = type4 ...): keep them
+                $old_skin = safe_get_value($system_settings, 'gui_skin', '');
+                if ($old_skin !== '' && $old_skin !== 'custom') {
+                    $suffix = "_$old_skin";
+                    $suffix_len = strlen($suffix);
+                    foreach ($system_settings as $key => $value) {
+                        if (strlen($key) > $suffix_len && substr($key, -$suffix_len) === $suffix) {
+                            $system_settings[substr($key, 0, -$suffix_len) . '_custom'] = $value;
+                        }
+                    }
+                }
                 $system_settings['gui_skin'] = 'custom';
                 $system_settings['appearance'] = 'custom';
                 $reboot_action = Action_Factory::change_settings($system_settings, false, true);
