@@ -4387,7 +4387,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     }
 
     /**
-     * Generate EPG ID from epg_id and lower case of channel title
+     * Generate EPG ID from epg_id, tvg_name and lower case of channel title.
+     * The row may be a partial one (e.g. ICON_ITEM_COLUMNS), so a missing column is skipped.
      *
      * @param array $channel_row
      * @return array
@@ -4397,9 +4398,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         return array_filter(
             array_unique(
                 array(
-                    COLUMN_EPG_ID => $channel_row[COLUMN_EPG_ID],
-                    COLUMN_TVG_NAME => $channel_row[COLUMN_TVG_NAME],
-                    COLUMN_NAME => to_lower($channel_row[COLUMN_TITLE])
+                    COLUMN_EPG_ID => safe_get_value($channel_row, COLUMN_EPG_ID, ''),
+                    COLUMN_TVG_NAME => safe_get_value($channel_row, COLUMN_TVG_NAME, ''),
+                    COLUMN_NAME => to_lower(safe_get_value($channel_row, COLUMN_TITLE, ''))
                 )
             )
         );

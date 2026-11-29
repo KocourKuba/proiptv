@@ -45,8 +45,11 @@ class Dune_Default_Sqlite_Engine
      * picons on the playlist name, which a rename must not change - and with
      * 'pl.*' it shadowed the ch.title selected before it anyway, so that is
      * what these queries have always returned.
+     *
+     * pl.tvg_name is needed by the EPG server picons (make_epg_ids() searches
+     * the channels_info aliases by epg_id, tvg_name and title).
      */
-    const ICON_ITEM_COLUMNS = "IFNULL(NULLIF(ch.show_title, ''), pl.title) AS show_title, pl.title, pl.icon, pl.epg_id";
+    const ICON_ITEM_COLUMNS = "IFNULL(NULLIF(ch.show_title, ''), pl.title) AS show_title, pl.title, pl.icon, pl.epg_id, pl.tvg_name";
 
     const CREATE_PLUGIN_PARAMETERS_TABLE = "CREATE TABLE IF NOT EXISTS %s (name TEXT PRIMARY KEY, value TEXT);";
     const CREATE_PLAYLISTS_TABLE = "CREATE TABLE IF NOT EXISTS %s (playlist_id TEXT PRIMARY KEY NOT NULL, shortcut TEXT DEFAULT '', last_update INTEGER DEFAULT 0);";
