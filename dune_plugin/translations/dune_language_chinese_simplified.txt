@@ -469,6 +469,7 @@ top = 到顶
 total_time = 总用时:
 tv_rows_top_tv = 电视
 tv_screen_assign_shortcut = 分配快捷键 (0-9)
+tv_screen_replace_shortcut_msg = 您要替换已绑定的播放列表吗?
 tv_screen_ch_channel_info__2 = 名称:|%s||频道号:|%s
 tv_screen_ch_channel_info__5 = 名称:|%s||分类:|%s||存档:|%s 天||频道号:|%s||EPG号:|%s
 tv_screen_channel_info__5 = 名称:|%s||存档:|%s 天||频道号:|%s||EPG号:|%s||EPG偏移:|%s 小时

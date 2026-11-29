@@ -39,6 +39,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     const ACTION_CONFIRM_CLEAR_DLG_APPLY = 'clear_apply_dlg';
     const ACTION_ASSIGN_SHORTCUT_POPUP = 'assign_shortcut';
     const ACTION_SHORTCUT_SELECTED = 'shortcut_selected';
+    const ACTION_SHORTCUT_REPLACE_APPLY = 'shortcut_replace_apply';
 
     const PARAM_ALLOW_ORDER = 'allow_order';
 
@@ -302,8 +303,33 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             case self::ACTION_SHORTCUT_SELECTED:
                 if (!isset($user_input->{LIST_IDX})) break;
 
+                $shortcut = $user_input->{LIST_IDX};
+                $owner_id = $this->get_shortcut_owner($shortcut);
+                if ($owner_id !== null && $owner_id !== $selected_id) {
+                    // the key is bound to another playlist: ask before rebinding it
+                    $defs = array();
+                    $add_params = array(LIST_IDX => $shortcut, PARAM_PLAYLIST_ID => $selected_id);
+                    Control_Factory::add_close_dialog_and_apply_button($defs, $this,
+                        self::ACTION_SHORTCUT_REPLACE_APPLY, TR::t('ok'), $add_params);
+                    Control_Factory::add_close_dialog_button($defs, TR::t('cancel'));
+                    return Action_Factory::show_dialog($defs, TR::t('tv_screen_replace_shortcut_msg'));
+                }
+
                 $this->force_parent_reload = true;
-                $this->plugin->set_playlist_shortcut($selected_id, $user_input->{LIST_IDX});
+                $this->plugin->set_playlist_shortcut($selected_id, $shortcut);
+                break;
+
+            case self::ACTION_SHORTCUT_REPLACE_APPLY:
+                if (!isset($user_input->{LIST_IDX}, $user_input->{PARAM_PLAYLIST_ID})) break;
+
+                $shortcut = $user_input->{LIST_IDX};
+                $playlist_id = $user_input->{PARAM_PLAYLIST_ID};
+                $owner_id = $this->get_shortcut_owner($shortcut);
+                if ($owner_id !== null && $owner_id !== $playlist_id) {
+                    $this->plugin->set_playlist_shortcut($owner_id, '');
+                }
+                $this->force_parent_reload = true;
+                $this->plugin->set_playlist_shortcut($playlist_id, $shortcut);
                 break;
 
             case ACTION_CONFIRM_EXIT_DLG_APPLY:
@@ -574,13 +600,13 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             return null;
         }
 
-        $selected_media_url = MediaURL::decode($user_input->selected_media_url);
+        $selected_id = MediaURL::decode($user_input->selected_media_url)->{COLUMN_PLAYLIST_ID};
 
         $selected = '';
-        $used = array();
+        $owners = array();
         foreach ($this->plugin->get_playlists_shortcuts() as $row) {
-            $used[] = $row[PARAM_SHORTCUT];
-            if ($row[COLUMN_PLAYLIST_ID] === $selected_media_url->{COLUMN_PLAYLIST_ID}) {
+            $owners[$row[PARAM_SHORTCUT]] = $row[COLUMN_PLAYLIST_ID];
+            if ($row[COLUMN_PLAYLIST_ID] === $selected_id) {
                 $selected = $row[PARAM_SHORTCUT];
             }
         }
@@ -588,7 +614,6 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         $menu_items = array();
         $keys = array(GUI_EVENT_KEY_1, GUI_EVENT_KEY_2, GUI_EVENT_KEY_3, GUI_EVENT_KEY_4, GUI_EVENT_KEY_5,
             GUI_EVENT_KEY_6, GUI_EVENT_KEY_7, GUI_EVENT_KEY_8, GUI_EVENT_KEY_9, GUI_EVENT_KEY_0);
-        $keys = array_diff($keys, $used);
         $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
             self::ACTION_SHORTCUT_SELECTED,
             TR::t('no'),
@@ -596,15 +621,56 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             array(LIST_IDX => '')
         );
         foreach ($keys as $key) {
+            $caption = $key;
+            if (isset($owners[$key])) {
+                $caption = "$key ({$this->get_playlist_display_name($owners[$key])})";
+            }
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
                 self::ACTION_SHORTCUT_SELECTED,
-                $key,
+                $caption,
                 $selected === $key ? "check.png" : null,
                 array(LIST_IDX => $key)
             );
         }
 
         return Action_Factory::show_popup_menu($menu_items);
+    }
+
+    /**
+     * @param string $shortcut
+     * @return string|null id of the playlist the shortcut is bound to
+     */
+    protected function get_shortcut_owner($shortcut)
+    {
+        if ($shortcut === '') {
+            return null;
+        }
+
+        foreach ($this->plugin->get_playlists_shortcuts() as $row) {
+            if ($row[PARAM_SHORTCUT] === $shortcut) {
+                return $row[COLUMN_PLAYLIST_ID];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param string $playlist_id
+     * @return string
+     */
+    protected function get_playlist_display_name($playlist_id)
+    {
+        $params = $this->plugin->get_playlist_parameters($playlist_id);
+        $name = safe_get_value($params, PARAM_NAME, '');
+        if (empty($name) && safe_get_value($params, PARAM_TYPE) === PARAM_PROVIDER) {
+            $provider = $this->plugin->create_provider_class(safe_get_value($params, PARAM_PROVIDER));
+            if (!is_null($provider)) {
+                $name = $provider->getName();
+            }
+        }
+
+        return empty($name) ? $playlist_id : $name;
     }
 
     /**

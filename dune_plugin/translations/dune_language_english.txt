@@ -469,6 +469,7 @@ top = Top
 total_time = Total time:
 tv_rows_top_tv = TV
 tv_screen_assign_shortcut = Assign shortcut button (0-9)
+tv_screen_replace_shortcut_msg = Do you want to replace the assigned playlist?
 tv_screen_ch_channel_info__2 = Name:|%s||Channel ID:|%s
 tv_screen_ch_channel_info__5 = Name:|%s||Categories:|%s||Archive:|%s day(s)||Channel ID:|%s||EPG ID:|%s
 tv_screen_channel_info__5 = Name:|%s||Archive:|%s day(s)||Channel ID:|%s||EPG ID:|%s||EPG Shift:|%s h
