@@ -39,7 +39,16 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
 
     const ACTION_SHOW_SETUP = 'libraries_show_setup';
     const ACTION_SHOW_SETUP_APPLY = 'libraries_show_setup_apply';
+    // the tile of the media library epfs until its catalog rows are built
+    const ACTION_OPEN_EPF_LIBRARY = 'open_epf_library';
+    // the timer of the media library epfs loads the catalog automatically
+    const ACTION_LOAD_EPF_LIBRARY = 'load_epf_library';
+    // the actions of the media library epfs carry the id of their epfs: the shell does not send the folder of
+    // the epfs with the timer event, and the loading dialog has no folder at all
+    const PARAM_VOD_EPF_ID = 'vod_epf_id';
     const SHOW_SETUP_CONFIG_ID = 'proiptv_vod_libraries';
+    // the loading window is shown for this time before the catalog is built inside its next tick
+    const LOAD_TICK_MS = 300;
 
     ///////////////////////////////////////////////////////////////////////
 
@@ -67,13 +76,22 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     {
         hd_debug_print(null, true);
 
+        // these actions read and write the plugin parameters: a fresh php process needs the plugin db
+        $this->plugin->init_plugin();
+
         if ($user_input->control_id === self::ACTION_SHOW_SETUP) {
-            return $this->show_setup();
+            return $this->show_setup(safe_get_value($user_input, PARAM_FROM_TV, 0));
         }
 
         if ($user_input->control_id === self::ACTION_SHOW_SETUP_APPLY) {
             $this->apply_setup();
-            return $this->invalidate_current_folder(MediaURL::decode(static::ID), $plugin_cookies, 0);
+            $post_action = safe_get_value($user_input, PARAM_FROM_TV, 0)
+                ? null
+                : $this->invalidate_current_folder(MediaURL::decode(static::ID), $plugin_cookies, 0);
+
+            // the strip of the TV pane shows these media libraries in this order, invalidate_epfs_folders()
+            // rebuilds it and the shell reads it again at once
+            return Action_Factory::invalidate_epfs_folders($plugin_cookies, $post_action);
         }
 
         if ($user_input->control_id === GUI_EVENT_KEY_POPUP_MENU) {
@@ -86,6 +104,25 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
 
         if ($user_input->control_id === ACTION_NEW_SEARCH) {
             return $this->run_search($user_input);
+        }
+
+        if ($user_input->control_id === self::ACTION_OPEN_EPF_LIBRARY) {
+            return $this->open_epf_library($user_input, $plugin_cookies);
+        }
+
+        if ($user_input->control_id === self::ACTION_LOAD_EPF_LIBRARY) {
+            return $this->on_load_library_timer($user_input, $plugin_cookies);
+        }
+
+        if ($user_input->control_id === GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE) {
+            if ($this->get_epf_library_id($user_input) === null) {
+                return null;
+            }
+
+            // the hint of the media library epfs has no info: the empty panel keeps the screen from dimming
+            return Action_Factory::update_rows_info(
+                (string)safe_get_value($user_input, 'folder_key', ''),
+                safe_get_value($user_input, 'item_id'), array());
         }
 
         if (!isset($user_input->selected_media_url)) {
@@ -103,17 +140,174 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         hd_debug_print("Open media library of playlist: $playlist_id");
-        if (!$this->plugin->select_vod_playlist($playlist_id)) {
-            return Action_Factory::show_title_dialog(TR::t('err_load_vod'), TR::t('err_vod_not_available'));
+
+        // the media libraries screen is a classic entry: its media library is shown by the classic screens
+        $this->plugin->set_vod_rows_mode(false);
+
+        return self::make_open_library_action($this->plugin, $playlist_id,
+            safe_get_value($selected_media_url, PARAM_NAME));
+    }
+
+    /**
+     * The shell runs the timer of the media library epfs: the catalog is loaded automatically. The first tick only
+     * shows the loading window, the next one builds the catalog while it is open and closes it with the catalog,
+     * or with the error dialog when the load failed. Once per boot and library, so the return from the catalog
+     * (BACK) keeps the hint
+     *
+     * @param object $user_input
+     * @param object $plugin_cookies
+     * @return array|null
+     */
+    protected function on_load_library_timer($user_input, &$plugin_cookies)
+    {
+        // the tick of the loading window, it knows its epfs from the params and has no folder context
+        $started = safe_get_value($user_input, 'started', 0);
+        $epf_id = $this->get_epf_library_id($user_input);
+        if ($epf_id === null || Starnet_Epfs_Handler::is_vod_epf_opened($epf_id)) {
+            if ($started) {
+                hd_debug_print('the media library epfs is already opened or unknown, close the loading window', true);
+            }
+
+            // the loading window must never hang: close it when there is nothing to load
+            return $started ? Action_Factory::close_dialog() : null;
         }
 
-        if (!$this->plugin->vod->fetchVodCategories()) {
-            return Action_Factory::show_title_dialog(TR::t('err_load_vod'), Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST));
+        if (!$started) {
+            hd_debug_print("load the media library epfs by timer: $epf_id", true);
+            $info = self::get_library_info($this->plugin, Default_Dune_Plugin::get_vod_epf_playlist_id($epf_id));
+
+            $load = User_Input_Handler_Registry::create_screen_action(static::ID,
+                self::ACTION_LOAD_EPF_LIBRARY, null, array(
+                    self::PARAM_VOD_EPF_ID => $epf_id,
+                    'started' => 1,
+                ));
+            if (empty($load)) {
+                // without its timer action the window cannot be closed from inside: close it at once
+                return Action_Factory::close_dialog();
+            }
+
+            $defs = array();
+            Control_Factory::add_multiline_label($defs, '', TR::load('vod_library_loading_now'), 12);
+            $attrs = array(
+                'timer' => Action_Factory::timer(self::LOAD_TICK_MS),
+                'actions' => array(GUI_EVENT_TIMER => $load),
+                'dialog_params' => array('frame_style' => DIALOG_FRAME_STYLE_DEFAULT),
+            );
+
+            return Action_Factory::show_dialog($defs, $info[PARAM_NAME], Action_Factory::DEF_DLG_WIDTH, false, $attrs);
+        }
+
+        // the loading window is closed by the post action whatever the load ends with: the catalog, or the error
+        // dialog of a provider that did not answer. An exception must not leave the window on the screen either,
+        // so it is turned into the same error dialog
+        try {
+            $post_action = $this->open_epf_library($user_input, $plugin_cookies);
+        } catch (Exception $ex) {
+            print_backtrace_exception($ex);
+            $post_action = Action_Factory::show_title_dialog(TR::t('err_load_vod'), $ex->getMessage());
+        }
+
+        return Action_Factory::close_dialog_and_run($post_action);
+    }
+
+    /**
+     * Loads the catalog of the media library epfs: asked by the timer of the hint stub, and at once by ENTER on it.
+     *
+     * The media library epfs is the catalog itself (see Starnet_Epfs_Handler::update_vod_epfs()); the hint stub is
+     * written for a library whose catalog is not built yet: at the start of the shell only the catalog of the active
+     * playlist is built, another one is built here. It is saved as the epfs of the library and the shell is asked to
+     * read the epfs files again (Action_Factory::reread_all_epfs()): the catalog takes the place of the hint in the
+     * strip (r25 device: no restart, no crash). Without the saved catalog it opens as an ordinary folder.
+     *
+     * @param object $user_input
+     * @param object $plugin_cookies
+     * @return array|null
+     */
+    protected function open_epf_library($user_input, &$plugin_cookies)
+    {
+        $epf_id = $this->get_epf_library_id($user_input);
+        if ($epf_id === null) {
+            return null;
+        }
+
+        $playlist_id = Default_Dune_Plugin::get_vod_epf_playlist_id($epf_id);
+        // the timer and ENTER open the catalog once per boot and library: BACK must keep the hint, see
+        // is_vod_epf_opened(). Marked before the load, so a dead provider is asked once per session instead of
+        // retrying on every timer tick; ENTER asks it again
+        Starnet_Epfs_Handler::mark_vod_epf_opened($epf_id);
+        hd_debug_print("open the media library from the epfs: $playlist_id", true);
+
+        $this->plugin->set_vod_rows_mode(true);
+        $info = self::get_library_info($this->plugin, $playlist_id);
+        $action = self::make_open_library_action($this->plugin, $playlist_id, $info[PARAM_NAME]);
+
+        // the categories are loaded now: the catalog is saved as the epfs of the library and the shell reads the
+        // epfs files again, the catalog takes the place of the hint in the strip (r25+, the strip is there).
+        // Without the catalog file the catalog opens as an ordinary folder
+        if (safe_get_value($action, GuiAction::handler_string_id) === PLUGIN_OPEN_FOLDER_ACTION_ID
+            && Starnet_Epfs_Handler::store_vod_epf_catalog($playlist_id, $plugin_cookies)) {
+            if (is_r25_or_higher()) {
+                hd_debug_print("the catalog of $playlist_id replaces its hint in the strip", true);
+                return Action_Factory::reread_all_epfs(true);
+            }
+        }
+
+        return $action;
+    }
+
+    /**
+     * Id of the media library epfs the input belongs to: the actions of the epfs and of the loading window carry
+     * it in the params, the key events of the shell send it as the media url of the folder or in the folder key
+     * '<plugin>:<url>'
+     *
+     * @param object $user_input
+     * @return string|null
+     */
+    protected function get_epf_library_id($user_input)
+    {
+        $epf_id = (string)safe_get_value($user_input, self::PARAM_VOD_EPF_ID, '');
+        if (!is_null(Default_Dune_Plugin::get_vod_epf_playlist_id($epf_id))) {
+            return $epf_id;
+        }
+
+        foreach (array('parent_media_url', 'folder_key') as $key) {
+            $url_str = (string)safe_get_value($user_input, $key, '');
+            $pos = strpos($url_str, ':');
+            if ($pos !== false) {
+                $url_str = substr($url_str, $pos + 1);
+            }
+
+            if (!is_null(Default_Dune_Plugin::get_vod_epf_playlist_id($url_str))) {
+                return $url_str;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Opens the media library of the playlist: the VOD context of that playlist is selected, so its VOD screens
+     * are loaded on top of it. Used by the media libraries screen and by the top row of the NewUI TV pane.
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param string $playlist_id
+     * @param string $caption
+     * @return array
+     */
+    public static function make_open_library_action($plugin, $playlist_id, $caption)
+    {
+        $selected = $plugin->select_vod_playlist($playlist_id);
+        $fetched = $selected && $plugin->vod->fetchVodCategories();
+
+        if (!$selected || !$fetched) {
+            return $selected
+                ? Action_Factory::show_title_dialog(TR::t('err_load_vod'), Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST))
+                : Action_Factory::show_title_dialog(TR::t('err_load_vod'), TR::t('err_vod_not_available'));
         }
 
         // the category list url gets the playlist of the selected VOD context
         return Action_Factory::open_folder(Starnet_Vod_Category_List_Screen::make_group_media_url_str(VOD_GROUP_ID),
-            safe_get_value($selected_media_url, PARAM_NAME));
+            $caption);
     }
 
     /**
@@ -139,41 +333,25 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      * The saved order first, a media library that is not saved yet (a new playlist) is shown at the end;
      * the saved ones that have no VOD anymore are dropped
      *
+     * @param Default_Dune_Plugin $plugin
      * @return array
      */
-    protected function get_view_config()
+    public static function get_view_config($plugin)
     {
-        $vod_ids = self::get_vod_playlists_ids($this->plugin);
-        $has_vod = array_flip($vod_ids);
-
-        $cfg = array();
-        $saved = json_decode($this->plugin->get_parameter(PARAM_VOD_LIBRARIES_VIEW, ''), true);
-        if (is_array($saved)) {
-            foreach ($saved as $playlist_id => $shown) {
-                $playlist_id = (string)$playlist_id;
-                if (isset($has_vod[$playlist_id])) {
-                    $cfg[$playlist_id] = $shown ? 1 : 0;
-                }
-            }
-        }
-
-        foreach ($vod_ids as $playlist_id) {
-            if (!isset($cfg[$playlist_id])) {
-                $cfg[$playlist_id] = 1;
-            }
-        }
-
-        return $cfg;
+        // the epfs handler needs the same list without loading the VOD screens, see
+        // Default_Dune_Plugin::get_vod_libraries_view_config()
+        return $plugin->get_vod_libraries_view_config();
     }
 
     /**
      * List of all media libraries: the shown ones are checked, the order can be changed
      *
+     * @param int $from_tv the dialog is opened from the top row of the TV pane
      * @return array|null
      */
-    protected function show_setup()
+    protected function show_setup($from_tv = 0)
     {
-        $cfg = $this->get_view_config();
+        $cfg = self::get_view_config($this->plugin);
         if (empty($cfg)) {
             return null;
         }
@@ -195,7 +373,8 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         return Action_Factory::edit_list_config(self::SHOW_SETUP_CONFIG_ID, TR::t('vod_libraries_setup'),
             $all_items, $checked_ids,
             null, null, null, null,
-            User_Input_Handler_Registry::create_action($this, self::ACTION_SHOW_SETUP_APPLY));
+            User_Input_Handler_Registry::create_action($this, self::ACTION_SHOW_SETUP_APPLY, null,
+                array(PARAM_FROM_TV => $from_tv)));
     }
 
     /**
@@ -213,7 +392,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         $cfg = array();
-        $current = $this->get_view_config();
+        $current = self::get_view_config($this->plugin);
         foreach ($edited as $playlist_id => $shown) {
             $playlist_id = (string)$playlist_id;
             if (isset($current[$playlist_id])) {
@@ -280,7 +459,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
 
         // only the media libraries selected in the show settings, in the shown order
         $playlist_ids = array();
-        foreach ($this->get_view_config() as $playlist_id => $shown) {
+        foreach (self::get_view_config($this->plugin) as $playlist_id => $shown) {
             if ($shown) {
                 $playlist_ids[] = (string)$playlist_id;
             }
@@ -306,6 +485,9 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      */
     public static function make_search_action($plugin, $search_string, $playlist_ids)
     {
+        // the search is not the TV pane: its movie lists keep the classic view
+        $plugin->set_vod_rows_mode(false);
+
         return Starnet_Vod_Merged_Search_Screen::make_search_action($plugin, $search_string, $playlist_ids);
     }
 
@@ -351,7 +533,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         $sel_sticker = Control_Factory::create_sticker(get_image_path('star_small.png'), -55, -2);
 
         $items = array();
-        foreach ($this->get_view_config() as $playlist_id => $shown) {
+        foreach (self::get_view_config($this->plugin) as $playlist_id => $shown) {
             if (!$shown) continue;
 
             $playlist_id = (string)$playlist_id;

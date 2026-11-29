@@ -392,6 +392,8 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                     $actions[] = Action_Factory::show_title_dialog(TR::t('err_load_playlist'), Dune_Last_Error::get_last_error(LAST_ERROR_PLAYLIST));
                 }
                 safe_unlink(Starnet_Epfs_Handler::get_epfs_path(Starnet_Epfs_Handler::$epf_id));
+                // the strip of the media libraries depends on the playlist: invalidate_all_folders() rebuilds it and
+                // asks the shell to read it again. The strip is always there (the TV item), so only its items change
                 $actions[] = Action_Factory::refresh_entry_points();
                 $actions[] = Action_Factory::invalidate_all_folders($plugin_cookies);
                 $actions[] = Action_Factory::change_behaviour($this->do_get_action_map());

@@ -38,6 +38,13 @@ require_once "lib/epfs/dummy_epfs_screen.php";
 class Starnet_Epfs_Handler
 {
     const EPFS_PATH = '/flashdata/plugins_epfs/';
+    // the top menu strip of the shell in the TV section: the TV itself and the media libraries
+    const VOD_MENU_CONFIG = 'rows_menu_config.json';
+    // the empty marker files of the earlier versions next to the media library epfs, only removed now
+    const VOD_EPF_STUB_SUFFIX = '.stub';
+    // the media library epfs (hint stubs) opened by their timer or ENTER in this plugin process
+    const VOD_EPF_OPENED = 'vod_epf_opened';
+    const TV_MENU_ICON = 'plugin_file://img/tv_folder.png';
 
     /**
      * @var string
@@ -74,6 +81,19 @@ class Starnet_Epfs_Handler
      */
     protected static $no_internet_epfs_created = false;
 
+    /**
+     * Playlists whose media library epfs has been built (or tried) by this plugin process, see refresh_vod_epf_catalog()
+     *
+     * @var array playlist id => true
+     */
+    protected static $vod_epf_built = array();
+
+
+    /**
+     * @var Default_Dune_Plugin
+     */
+    protected static $plugin;
+
     ////////////////////////////////////////////////////////////////////////////
 
     /**
@@ -86,6 +106,7 @@ class Starnet_Epfs_Handler
         $newui_support = is_rows_api_supported();
         $newui_enabled = get_cookie_bool_param($plugin_cookies, PARAM_COOKIE_ENABLE_NEWUI);
         self::$enabled = $newui_support && $newui_enabled;
+        self::$plugin = $plugin;
         self::$epf_id = HD::get_manifest_info_value('app_name');
         self::$no_internet_epfs = self::$epf_id . '.no_internet';
         self::$dir_path = getenv('FS_PREFIX') . self::EPFS_PATH . self::$epf_id;
@@ -105,9 +126,10 @@ class Starnet_Epfs_Handler
 
     /**
      * @param object $plugin_cookies
+     * @param bool $with_vod rebuild the media libraries strip and their epfs too, see update_vod_epfs()
      * @return array|null
      */
-    public static function update_epfs_file(&$plugin_cookies)
+    public static function update_epfs_file(&$plugin_cookies, $with_vod = false)
     {
         if (!self::$enabled) {
             return null;
@@ -117,12 +139,544 @@ class Starnet_Epfs_Handler
 
         self::ensure_no_internet_epfs_created($plugin_cookies);
 
+        // the pane is built from the TV playlist. A screen that did not load it - the setup of the plugin,
+        // the list of the media libraries - would write the empty pane over the real one
+        if (self::$plugin === null || !self::$plugin->is_channels_loaded()) {
+            hd_debug_print('channels are not loaded, the epfs file is not rebuilt', true);
+            return null;
+        }
+
         if (!self::write_epfs_view_streamed(self::$epf_id, $plugin_cookies)) {
             // nothing to stream, or the pane turned out to be the empty one
             self::write_epfs_view(self::$epf_id, self::$tv_rows_screen->get_folder_view_for_epf($plugin_cookies));
         }
 
+        // the strip is updated on the plugin update, not on every channel start: every media library epfs
+        // is built from the VOD of its playlist
+        if ($with_vod) {
+            self::update_vod_epfs($plugin_cookies);
+        }
+
         return Action_Factory::status(0);
+    }
+
+    /**
+     * Media libraries of the TV section: the top menu strip of the shell and one epfs file per media library.
+     * The strip is drawn by the shell (rows_menu_config.json in the epfs directory of the plugin), its item
+     * switches the TV section to the epfs of the media library, the TV item returns to the channels.
+     * The pane of a media library epfs is the catalog of the playlist itself. Only the catalog of the active
+     * playlist is built here: the providers of the other libraries are not asked on every start of the shell. Every
+     * other library keeps its file - the catalog saved when it was opened from its hint (see store_vod_epf_catalog())
+     * or the hint stub. A library whose provider did not answer keeps the previous file, a new one gets the stub
+     *
+     * @param object $plugin_cookies
+     * @return void
+     */
+    private static function update_vod_epfs(&$plugin_cookies)
+    {
+        hd_debug_print(null, true);
+
+        self::$plugin->init_plugin();
+        $own_id = self::$plugin->get_active_playlist_id();
+        if (!is_null($own_id) && in_array($own_id, self::get_vod_epf_libraries(), true)
+            && !self::store_vod_epf_catalog($own_id, $plugin_cookies)) {
+            hd_debug_print("the catalog of $own_id is not available, its epfs is kept", true);
+        }
+
+        // the strip, the hint stub of every library without its catalog, the removal of the libraries that left it
+        self::update_vod_strip($plugin_cookies);
+    }
+
+    /**
+     * Builds the catalog of the media library and saves it as its epfs. The shell reads the file on its start or when
+     * the plugin asks it to read the epfs files again (Action_Factory::reread_all_epfs()). A provider that did not
+     * answer keeps the previous file
+     *
+     * @param string $playlist_id
+     * @param object $plugin_cookies
+     * @return bool true when the catalog is built
+     */
+    public static function store_vod_epf_catalog($playlist_id, &$plugin_cookies)
+    {
+        if (!self::$enabled || self::$plugin === null) {
+            return false;
+        }
+
+        self::$vod_epf_built[$playlist_id] = true;
+        try {
+            $view = self::make_vod_epf_library_view($playlist_id, $plugin_cookies);
+        } catch (Exception $ex) {
+            print_backtrace_exception($ex);
+            $view = null;
+        }
+
+        if ($view === null) {
+            return false;
+        }
+
+        // the file is rewritten only when the catalog has changed, see write_epfs_view()
+        self::write_epfs_view(Default_Dune_Plugin::make_vod_epf_id($playlist_id), $view);
+        return true;
+    }
+
+    /**
+     * The saved catalog of a media library is shown by the strip: it is built again once per plugin process (once
+     * per session of the shell), so the next reading of the epfs files shows the fresh categories and the first row.
+     * The shown pane is not replaced at once: the user is inside it. The
+     * catalog built in this process already (the active playlist at the start, a library opened from its hint) is
+     * not built again, and a provider that did not answer is not asked again
+     *
+     * @param string $playlist_id
+     * @param object $plugin_cookies
+     * @return void
+     */
+    public static function refresh_vod_epf_catalog($playlist_id, &$plugin_cookies)
+    {
+        if (empty($playlist_id) || isset(self::$vod_epf_built[$playlist_id])) {
+            return;
+        }
+
+        hd_debug_print("refresh the saved catalog of the media library $playlist_id", true);
+        self::store_vod_epf_catalog($playlist_id, $plugin_cookies);
+    }
+
+    /**
+     * A strip rebuilt now: the shell is asked to read it (plugin_update_rows_menu) after the post action. A reading
+     * of the strip close to a deep refresh of the main screen (the ANGLE key) aborts the r25 shell: the EPG indexer
+     * does not send ANGLE to the main screen anymore, see EVENT_INDEXING_DONE
+     *
+     * @param object $plugin_cookies
+     * @param array|null $post_action
+     * @return array|null
+     */
+    public static function take_vod_strip_reload_action(&$plugin_cookies, $post_action = null)
+    {
+        if (!self::update_vod_strip($plugin_cookies) || !is_r25_or_higher()) {
+            return $post_action;
+        }
+
+        hd_debug_print('the shell reads the strip of the media libraries again', true);
+        return Action_Factory::update_rows_menu($post_action);
+    }
+
+    /**
+     * Only the strip of the media libraries, after a change of their settings: the strip itself, the hint stub for
+     * a library that has no epfs yet and the removal of the epfs of the libraries that left the strip. No provider
+     * is asked: the catalog of the active playlist is built by the next update_epfs (the start of the shell), the
+     * others when they are opened from their hint (see store_vod_epf_catalog()). The shell reads the strip and the
+     * strip again when it is asked to (plugin_update_rows_menu, see Action_Factory::invalidate_epfs_folders()), the
+     * epfs files by plugin_update_epf_mapping or plugin_refresh_entry_points
+     *
+     * @param object $plugin_cookies
+     * @return bool true when the strip or the set of the media library epfs has changed
+     */
+    public static function update_vod_strip(&$plugin_cookies)
+    {
+        if (!self::$enabled || self::$plugin === null) {
+            return false;
+        }
+
+        hd_debug_print(null, true);
+
+        self::$plugin->init_plugin();
+        $libraries = self::get_vod_epf_libraries();
+        $changed = self::write_rows_menu_config($libraries);
+
+        foreach ($libraries as $playlist_id) {
+            $epf_id = Default_Dune_Plugin::make_vod_epf_id($playlist_id);
+            $path = self::get_epfs_path($epf_id);
+            $exists = is_file($path);
+            // a saved catalog is kept; a stub is written again to keep it in the current form
+            if ($exists && !self::is_vod_epf_stub_file($path)) continue;
+
+            $view = self::make_vod_epf_stub($playlist_id);
+            if ($view !== null) {
+                self::write_epfs_view($epf_id, $view);
+                $changed = $changed || !$exists;
+            }
+        }
+
+        return self::remove_stale_vod_epfs($libraries) || $changed;
+    }
+
+
+    /**
+     * The epfs file of a media library that holds the hint stub rather than the catalog: only the stub asks the
+     * media libraries screen to open the catalog
+     *
+     * @param string $path
+     * @return bool
+     */
+    private static function is_vod_epf_stub_file($path)
+    {
+        $content = @file_get_contents($path);
+        return $content !== false && strpos($content, Starnet_Vod_Libraries_Screen::ACTION_LOAD_EPF_LIBRARY) !== false;
+    }
+
+    /**
+     * Pane of the media library epfs: the catalog of the playlist as the catalog screen builds it, with its first row
+     * of movies and the action map of the catalog
+     *
+     * @param string $playlist_id
+     * @param object $plugin_cookies
+     * @return array|null null when the catalog of the playlist is not available
+     */
+    private static function make_vod_epf_library_view($playlist_id, &$plugin_cookies)
+    {
+        $plugin = self::$plugin;
+        $selected = $plugin->select_vod_playlist($playlist_id);
+        $fetched = $selected && $plugin->vod->fetchVodCategories();
+
+        // the catalog screen is created with the VOD context: it exists only after the playlist is selected
+        $screen = $fetched ? User_Input_Handler_Registry::get_instance()->get_registered_handler(Starnet_Vod_Catalog_Screen::ID) : null;
+        $view = null;
+        if (!is_null($screen)) {
+            $view = $screen->get_folder_view_v2(
+                MediaURL::decode(Starnet_Vod_Category_List_Screen::make_group_media_url_str(VOD_GROUP_ID)),
+                null, $plugin_cookies);
+        }
+
+        // the epf pane keeps the rows of the catalog, not its timer: the timer is counted by the process that
+        // builds the pane, and its invalidation of the pane crashes the shell
+        if (!is_null($view)) {
+            $view[PluginFolderView::data][PluginRowsFolderView::timer] = null;
+            $view[PluginFolderView::data][PluginRowsFolderView::sel_state] = null;
+        }
+
+        hd_debug_print("media library pane of $playlist_id: " . (is_null($view) ? 'failed' : 'built'), true);
+        return $view;
+    }
+
+    /**
+     * The media library epfs opened by this plugin process: the timer opens the catalog once, so the return from
+     * the catalog (BACK) keeps the hint. The plugin process is one per shell session and the temp folder survives
+     * restarts, so the marker of another process is the marker of another boot: a library opened before a restart
+     * is loaded by the timer again
+     *
+     * @param string $epf_id
+     * @return bool
+     */
+    public static function is_vod_epf_opened($epf_id)
+    {
+        return in_array($epf_id, self::get_vod_epf_opened(), true);
+    }
+
+    /**
+     * @param string $epf_id
+     * @return void
+     */
+    public static function mark_vod_epf_opened($epf_id)
+    {
+        $opened = self::get_vod_epf_opened();
+        if (in_array($epf_id, $opened, true)) {
+            return;
+        }
+
+        $opened[] = $epf_id;
+        $res = file_put_contents(get_temp_path(self::VOD_EPF_OPENED), json_encode(array(
+            'session' => self::get_session_key(),
+            'ids' => $opened,
+        )));
+        if ($res === false) {
+            hd_debug_print('failed to write the opened media library epfs marker', true);
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public static function clear_vod_epf_opened()
+    {
+        hd_debug_print(null, true);
+        safe_unlink(get_temp_path(self::VOD_EPF_OPENED));
+    }
+
+    /**
+     * Media library epfs opened by this plugin process. The session key tells the current shell session: a marker
+     * of another process or of the old plain-list format is dropped
+     *
+     * @return string[]
+     */
+    private static function get_vod_epf_opened()
+    {
+        $path = get_temp_path(self::VOD_EPF_OPENED);
+        if (!is_file($path)) {
+            return array();
+        }
+
+        $data = json_decode(file_get_contents($path), true);
+        if (!is_array($data) || !isset($data['session'], $data['ids'])
+            || $data['session'] !== self::get_session_key() || !is_array($data['ids'])) {
+            return array();
+        }
+
+        return $data['ids'];
+    }
+
+    /**
+     * Key of the plugin process: the marker survives a reboot and the pid alone is reused by the OS, so the process
+     * start time (the 22nd field of /proc/self/stat, the pair the kernel uses for uniqueness) tells every new
+     * process from the previous one
+     *
+     * @return string
+     */
+    private static function get_session_key()
+    {
+        $start = '';
+        $stat = @file_get_contents('/proc/self/stat');
+        if ($stat !== false) {
+            // the command name in parentheses can contain spaces, the fields after it are plain
+            $parts = explode(' ', substr($stat, strrpos($stat, ')') + 2));
+            if (isset($parts[19])) {
+                $start = $parts[19];
+            }
+        }
+
+        return getmypid() . ':' . $start;
+    }
+
+    /**
+     * The epfs of a media library until it is loaded: the centered message. The shell runs its timer, the catalog
+     * is opened automatically; ENTER opens it at once
+     *
+     * @param string $playlist_id
+     * @return array|null
+     */
+    private static function make_vod_epf_stub($playlist_id)
+    {
+        $epf_id = Default_Dune_Plugin::make_vod_epf_id($playlist_id);
+
+        // the shell does not send the folder of the epfs with the timer event, and the loading dialog has no
+        // folder at all: every action carries the id of its epfs in the params
+        $epf_params = array(Starnet_Vod_Libraries_Screen::PARAM_VOD_EPF_ID => $epf_id);
+        $open = User_Input_Handler_Registry::create_screen_action(
+            Starnet_Vod_Libraries_Screen::ID, Starnet_Vod_Libraries_Screen::ACTION_OPEN_EPF_LIBRARY, null, $epf_params);
+        $load = User_Input_Handler_Registry::create_screen_action(
+            Starnet_Vod_Libraries_Screen::ID, Starnet_Vod_Libraries_Screen::ACTION_LOAD_EPF_LIBRARY, null, $epf_params);
+        $info = User_Input_Handler_Registry::create_screen_action(
+            Starnet_Vod_Libraries_Screen::ID, GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE, null, $epf_params);
+        if (empty($open) || empty($load) || empty($info)) {
+            hd_debug_print('the media libraries screen is not registered', true);
+            return null;
+        }
+
+        // the shell sends ENTER to the folder only when a row of the pane has the focus, so the hint is the caption
+        // of a focusable item with an invisible icon. The item is padded to put the caption in the middle of the
+        // screen, the size is the same as the firmware hints use
+        $hint = TR::load('vod_library_not_loaded');
+        $items = array(Rows_Factory::add_regular_item('load', 'plugin_file://img/empty.png', $hint));
+        $template = Rows_Factory::regular_row_template('hint', '', $epf_id, null, null, 100, 100);
+        $hint_row = Rows_Factory::regular_row_from_template($template, 'hint_row', $items);
+        $hint_row[PluginRow::data][PluginRegularRow::left_padding] = 510;
+        $hint_row[PluginRow::data][PluginRegularRow::inactive_left_padding] = 510;
+
+        $rows = array(
+            Rows_Factory::vgap_row(100, 100),
+            $hint_row,
+        );
+
+        $pane = Rows_Factory::pane($rows, null,
+            Rows_Factory::focus(GCOMP_FOCUS_DEFAULT_CUT_IMAGE, GCOMP_FOCUS_DEFAULT_RECT),
+            null, false, true, -1, 'load', 'hint_row', 1.0, 0.0, -0.5, 50);
+        Rows_Factory::pane_set_geometry($pane, 1920, 1080, 0, 0, 600, 0, 950, 560, 100, 40, 0, 0);
+
+        $def_params = Rows_Factory::variable_params(900, 100, 0, 0, 0, 0, 10, '#808080FF', 48);
+        $sel_params = Rows_Factory::variable_params(900, 100, 0, 0, 0, 0, 10, '#FFFFE0FF', 48);
+        Rows_Factory::set_item_params_template($pane, 'hint',
+            Rows_Factory::item_params($def_params, $sel_params, null, null, null, 1));
+
+        return array(
+            PluginFolderView::view_kind => PLUGIN_FOLDER_VIEW_ROWS,
+            PluginFolderView::multiple_views_supported => false,
+            PluginFolderView::folder_type => null,
+            PluginFolderView::archive => null,
+            PluginFolderView::data => array(
+                PluginRowsFolderView::pane => $pane,
+                PluginRowsFolderView::actions => array(
+                    GUI_EVENT_KEY_ENTER => $open,
+                    GUI_EVENT_KEY_PLAY => $open,
+                    GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE => $info,
+                    GUI_EVENT_TIMER => $load,
+                ),
+                PluginRowsFolderView::timer => Action_Factory::timer(1000),
+                PluginRowsFolderView::sel_state => null,
+            )
+        );
+    }
+
+    /**
+     * Title and icon of the media library, the same as the media libraries screen shows it
+     *
+     * @param string $playlist_id
+     * @return array PARAM_NAME, 'icon'
+     */
+    private static function get_vod_library_info($playlist_id)
+    {
+        $params = self::$plugin->get_playlist_parameters($playlist_id);
+        $title = safe_get_value($params, PARAM_NAME, '');
+        if (empty($title)) {
+            $title = $playlist_id;
+        }
+
+        $provider = self::$plugin->get_provider($playlist_id);
+        if (is_null($provider)) {
+            return array(PARAM_NAME => $title, 'icon' => VOD_GROUP_ICON);
+        }
+
+        if ($title !== $provider->getName()) {
+            $title .= " ({$provider->getName()})";
+        }
+
+        return array(PARAM_NAME => $title, 'icon' => $provider->getLogo());
+    }
+
+    /**
+     * Media libraries of the strip. With the option "show all media libraries" on: every shown library in the
+     * order of the show settings dialog, the own one is not moved to the front (the user's choice: the order
+     * does not depend on the active playlist). Otherwise only the own library
+     * (when it is shown)
+     *
+     * @return string[]
+     */
+    private static function get_vod_epf_libraries()
+    {
+        $plugin = self::$plugin;
+        $cfg = $plugin->get_vod_libraries_view_config();
+
+        $libraries = array();
+        if ($plugin->get_bool_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, false)) {
+            foreach ($cfg as $playlist_id => $shown) {
+                if ($shown) {
+                    $libraries[] = (string)$playlist_id;
+                }
+            }
+            return $libraries;
+        }
+
+        $own_id = $plugin->get_active_playlist_id();
+        if (!is_null($own_id) && !empty($cfg[$own_id])) {
+            $libraries[] = $own_id;
+        }
+
+        return $libraries;
+    }
+
+    /**
+     * The strip of the TV section. It is always there, with the TV item alone when there is no media library
+     * (user's choice): a strip that appears or disappears makes the shell open the TV pane again, and the next
+     * invalidation of the pane aborts the r25 shell (DUNE8K 261101, 261128)
+     *
+     * @param string[] $libraries
+     * @return bool true when the file has been rewritten
+     */
+    private static function write_rows_menu_config($libraries)
+    {
+        $items = array();
+        $items[] = array(
+            'type' => 'plugin',
+            'name' => self::$epf_id,
+            'epf_id' => self::$epf_id,
+            'caption' => TR::load('tv_rows_top_tv'),
+            'small_icon_url' => self::make_menu_icon_url(self::TV_MENU_ICON),
+            'left' => 5,
+            'small_icon_width' => 100,
+        );
+
+        foreach ($libraries as $playlist_id) {
+            $library = self::get_vod_library_info($playlist_id);
+            $items[] = array(
+                'type' => 'plugin',
+                'name' => self::$epf_id,
+                'epf_id' => Default_Dune_Plugin::make_vod_epf_id($playlist_id),
+                'caption' => $library[PARAM_NAME],
+                'small_icon_url' => self::make_menu_icon_url($library['icon']),
+                'left' => 5,
+                'small_icon_width' => 100,
+            );
+        }
+
+        $config = json_encode(array('rows_menu_items' => $items));
+        return self::write_file_if_changed(self::$dir_path . '/' . self::VOD_MENU_CONFIG, $config);
+    }
+
+    /**
+     * The shell resolves the plugin of a menu item itself, the short plugin_file:// url has no plugin name
+     *
+     * @param string $icon
+     * @return string
+     */
+    private static function make_menu_icon_url($icon)
+    {
+        $prefix = 'plugin_file://';
+        if (strncmp($icon, $prefix, strlen($prefix)) === 0 && strpos($icon, '%') === false) {
+            return $prefix . '%' . self::$epf_id . '%/' . ltrim(substr($icon, strlen($prefix)), '/');
+        }
+
+        return $icon;
+    }
+
+    /**
+     * The epfs of the media libraries that are not in the strip anymore, and the stub markers of the earlier
+     * versions: the stub is told by the content of the file now, see is_vod_epf_stub_file()
+     *
+     * @param string[] $libraries
+     * @return bool true when the epfs of a media library has been removed (the old markers are not counted)
+     */
+    private static function remove_stale_vod_epfs($libraries)
+    {
+        $removed = false;
+        $valid = array();
+        foreach ($libraries as $playlist_id) {
+            $valid[Default_Dune_Plugin::make_vod_epf_id($playlist_id)] = true;
+        }
+
+        $stub_len = strlen(self::VOD_EPF_STUB_SUFFIX);
+        foreach (glob_dir(self::$dir_path, '/^' . Default_Dune_Plugin::VOD_EPF_PREFIX . '.*\.json(\.stub)?$/') as $path) {
+            $name = basename($path);
+            $is_marker = substr($name, -$stub_len) === self::VOD_EPF_STUB_SUFFIX;
+            if (!$is_marker && isset($valid[basename($name, '.json')])) continue;
+
+            hd_debug_print("remove media library epfs: $path", true);
+            safe_unlink($path);
+            if (!$is_marker) {
+                $removed = true;
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
+     * @param string $path
+     * @param string $content
+     * @return bool true when the file has been rewritten
+     */
+    private static function write_file_if_changed($path, $content)
+    {
+        if (is_file($path) && md5($content) === hash_file('md5', $path)) {
+            hd_debug_print("$path is up to date", true);
+            return false;
+        }
+
+        $tmp_path = "$path.tmp";
+        if (file_put_contents($tmp_path, $content) === false) {
+            hd_debug_print("Failed to write tmp file: $tmp_path");
+            return false;
+        }
+
+        // the shell can read the file at any moment: rename replaces it atomically, the file never disappears
+        if (!rename($tmp_path, $path)) {
+            // a file system that does not replace the destination
+            safe_unlink($path);
+            if (!rename($tmp_path, $path)) {
+                hd_debug_print("Failed to rename $tmp_path to $path");
+                safe_unlink($tmp_path);
+                return false;
+            }
+        }
+
+        hd_debug_print("written: $path", true);
+        return true;
     }
 
     /**
@@ -169,16 +723,42 @@ class Starnet_Epfs_Handler
             return true;
         }
 
-        safe_unlink($path);
+        // the shell can read the file at any moment: rename replaces it atomically, the file never disappears
         if (!rename($tmp_path, $path)) {
-            hd_debug_print("Failed to rename $tmp_path to $path");
-            safe_unlink($tmp_path);
-            return false;
+            // a file system that does not replace the destination
+            safe_unlink($path);
+            if (!rename($tmp_path, $path)) {
+                hd_debug_print("Failed to rename $tmp_path to $path");
+                safe_unlink($tmp_path);
+                return false;
+            }
         }
 
         hd_debug_print("written epf path: $path ({$res['rows']} rows)", true);
 
         return true;
+    }
+
+    /**
+     * Writes the epfs file when the screen that asks for it has loaded the TV playlist; a screen that has not
+     * (the setup of the plugin, the list of the media libraries) loads it first: these screens change what the
+     * TV pane shows and their own process has no TV context.
+     *
+     * @param object $plugin_cookies
+     * @return void
+     */
+    public static function refresh_epfs_file(&$plugin_cookies)
+    {
+        if (!self::$enabled || self::$plugin === null) {
+            return;
+        }
+
+        if (!self::$plugin->is_channels_loaded()) {
+            hd_debug_print('channels are not loaded, they are loaded for the epfs rebuild', true);
+            self::$plugin->load_channels($plugin_cookies);
+        }
+
+        self::update_epfs_file($plugin_cookies);
     }
 
     /**
@@ -189,6 +769,13 @@ class Starnet_Epfs_Handler
         hd_debug_print(null, true);
         safe_unlink(self::get_epfs_path(self::$epf_id));
         safe_unlink(self::get_epfs_path(self::$no_internet_epfs));
+
+        // the strip of the TV section and the media libraries it switches to
+        safe_unlink(self::$dir_path . '/' . self::VOD_MENU_CONFIG);
+        self::clear_vod_epf_opened();
+        foreach (glob_dir(self::$dir_path, '/^' . Default_Dune_Plugin::VOD_EPF_PREFIX . '.*\.json(\.stub)?$/') as $path) {
+            safe_unlink($path);
+        }
     }
 
     /**
@@ -251,13 +838,9 @@ class Starnet_Epfs_Handler
         $md5 = md5($new_json);
 
         // Do not load existing json to memory to check equality
-        if (is_file($path)) {
-            if ($md5 === hash_file('md5', $path)) {
-                hd_debug_print("$path is up to date", true);
-                return;
-            }
-
-            safe_unlink($path);
+        if (is_file($path) && $md5 === hash_file('md5', $path)) {
+            hd_debug_print("$path is up to date", true);
+            return;
         }
 
         $res = file_put_contents($tmp_path, $new_json);
@@ -266,9 +849,15 @@ class Starnet_Epfs_Handler
             return;
         }
 
+        // the shell can read the file at any moment: rename replaces it atomically, the file never disappears
         if (!rename($tmp_path, $path)) {
-            hd_debug_print("Failed to rename $tmp_path to $path");
-            safe_unlink($tmp_path);
+            // a file system that does not replace the destination
+            safe_unlink($path);
+            if (!rename($tmp_path, $path)) {
+                hd_debug_print("Failed to rename $tmp_path to $path");
+                safe_unlink($tmp_path);
+                return;
+            }
         }
 
         hd_debug_print("written epf path: $path", true);

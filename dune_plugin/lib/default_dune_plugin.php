@@ -54,6 +54,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     const PARSE_CONFIG = "%s_parse_config.json";
     const MEDIA_INFO_LOG_LINES = 20;
     const STREAMS_CHECK_FILE = 'streams_check.log';
+    // id prefix of the epfs file that shows a media library in the TV section, see make_vod_epf_id()
+    const VOD_EPF_PREFIX = 'vod_lib_';
 
     /**
      * @var Starnet_Tv
@@ -201,6 +203,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     {
         // a VOD screen works with the VOD context of the playlist from its media url,
         // the handler is registered with the VOD context, see get_screen_by_id()
+        $epf_playlist_id = null;
         if (isset($user_input->handler_id)) {
             foreach (self::$vod_screen_ids as $screen_id) {
                 if ($user_input->handler_id !== $screen_id . '_handler') continue;
@@ -217,14 +220,29 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 // an action of a gcomps screen can bring the playlist itself
                 $playlist_id = safe_get_value($user_input, PARAM_PLAYLIST_ID);
                 if (empty($playlist_id) && !empty($url_str)) {
-                    $playlist_id = safe_get_value(MediaURL::decode($url_str), PARAM_PLAYLIST_ID);
+                    // the TV section shows the media library by its own epfs file, the url is the epfs id
+                    $playlist_id = self::get_vod_epf_playlist_id($url_str);
+                    if (is_null($playlist_id)) {
+                        $playlist_id = safe_get_value(MediaURL::decode($url_str), PARAM_PLAYLIST_ID);
+                    } else if ($screen_id === Starnet_Vod_Catalog_Screen::ID
+                        && safe_get_value($user_input, 'control_id') === GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE) {
+                        // the saved catalog is shown by the strip: the first info request of the pane
+                        $epf_playlist_id = $playlist_id;
+                    }
                 }
                 $this->select_vod_playlist($playlist_id);
                 break;
             }
         }
 
-        return User_Input_Handler_Registry::get_instance()->handle_user_input($user_input, $plugin_cookies);
+        $result = User_Input_Handler_Registry::get_instance()->handle_user_input($user_input, $plugin_cookies);
+
+        if (!is_null($epf_playlist_id)) {
+            // after the reply is built: only the file is written, the shown pane is not replaced while the user is in it
+            Starnet_Epfs_Handler::refresh_vod_epf_catalog($epf_playlist_id, $plugin_cookies);
+        }
+
+        return $result;
     }
 
     /**
@@ -275,8 +293,19 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     public function get_folder_rows($media_url_str, $row_ids)
     {
         hd_debug_print(null, true);
-        $media_url = MediaURL::decode($media_url_str);
-        $screen = $this->get_screen_by_url($media_url);
+
+        $epf_playlist_id = self::get_vod_epf_playlist_id($media_url_str);
+        if (!is_null($epf_playlist_id)) {
+            // lazy rows of the media library epfs of the TV section: the catalog screen and the VOD context
+            // of the playlist this epfs shows
+            $this->select_vod_playlist($epf_playlist_id);
+            $media_url = MediaURL::decode(Starnet_Vod_Category_List_Screen::make_group_media_url_str(VOD_GROUP_ID));
+            $screen = $this->get_screen_by_id(Starnet_Vod_Catalog_Screen::ID);
+        } else {
+            $media_url = MediaURL::decode($media_url_str);
+            $screen = $this->get_screen_by_url($media_url);
+        }
+
         if (method_exists($screen, 'get_folder_rows')) {
             return $screen->get_folder_rows($media_url, $row_ids);
         }
@@ -2011,6 +2040,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         hd_debug_print(null, true);
 
         $curl_wrapper->reset();
+
         $curl_wrapper->set_connect_timeout($this->get_parameter(PARAM_CURL_CONNECT_TIMEOUT, 30));
         $curl_wrapper->set_download_timeout($this->get_parameter(PARAM_CURL_DOWNLOAD_TIMEOUT, 120));
         $curl_wrapper->set_file_cache_time($this->get_parameter(PARAM_CURL_FILE_CACHE_TIME, 4));
@@ -5000,14 +5030,91 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     }
 
     /**
-     * The rows view (catalog, rows of movies) instead of the classic VOD screens:
-     * r25+ and enabled in the NewUI settings of the plugin
+     * The rows view (catalog, rows of movies) instead of the classic VOD screens: r25+ and the media library
+     * is opened from the strip of the TV section (see Starnet_Vod_Libraries_Screen::open_epf_library()).
+     * The classic entries (the VOD group of the TV list, the media libraries entry point, the searches) turn
+     * it off and keep the classic screens.
      *
      * @return bool
      */
     public function is_vod_rows_enabled()
     {
-        return is_r25_or_higher() && $this->get_bool_parameter(PARAM_VOD_NEWUI_VIEW, false);
+        return is_r25_or_higher() && $this->get_bool_parameter(PARAM_VOD_ROWS_MODE, false);
+    }
+
+    /**
+     * Whether the VOD screens use the rows view, see is_vod_rows_enabled()
+     *
+     * @param bool $enabled
+     * @return void
+     */
+    public function set_vod_rows_mode($enabled)
+    {
+        hd_debug_print('VOD rows mode: ' . SwitchOnOff::to_def($enabled), true);
+        $this->set_bool_parameter(PARAM_VOD_ROWS_MODE, $enabled);
+    }
+
+    /**
+     * Id of the epfs file of the media library: the TV section shows every media library by its own file,
+     * the top menu strip of the shell (rows_menu_config.json) switches the section to it
+     *
+     * @param string $playlist_id
+     * @return string
+     */
+    public static function make_vod_epf_id($playlist_id)
+    {
+        return self::VOD_EPF_PREFIX . $playlist_id;
+    }
+
+    /**
+     * @param string $epf_id
+     * @return string|null playlist id of the media library epfs, null for any other epfs or media url
+     */
+    public static function get_vod_epf_playlist_id($epf_id)
+    {
+        if (!is_string($epf_id) || strncmp($epf_id, self::VOD_EPF_PREFIX, strlen(self::VOD_EPF_PREFIX)) !== 0) {
+            return null;
+        }
+
+        $playlist_id = substr($epf_id, strlen(self::VOD_EPF_PREFIX));
+        return $playlist_id === '' ? null : $playlist_id;
+    }
+
+    /**
+     * Media libraries in the shown order: playlist id => 1 shown, 0 hidden.
+     * The saved order first, a media library that is not saved yet (a new playlist) is shown at the end;
+     * the saved ones that have no VOD anymore are dropped
+     *
+     * @return array
+     */
+    public function get_vod_libraries_view_config()
+    {
+        $vod_ids = array();
+        foreach ($this->get_all_playlists_ids() as $playlist_id) {
+            if ($this->has_playlist_vod($playlist_id)) {
+                $vod_ids[] = $playlist_id;
+            }
+        }
+        $has_vod = array_flip($vod_ids);
+
+        $cfg = array();
+        $saved = json_decode($this->get_parameter(PARAM_VOD_LIBRARIES_VIEW, ''), true);
+        if (is_array($saved)) {
+            foreach ($saved as $playlist_id => $shown) {
+                $playlist_id = (string)$playlist_id;
+                if (isset($has_vod[$playlist_id])) {
+                    $cfg[$playlist_id] = $shown ? 1 : 0;
+                }
+            }
+        }
+
+        foreach ($vod_ids as $playlist_id) {
+            if (!isset($cfg[$playlist_id])) {
+                $cfg[$playlist_id] = 1;
+            }
+        }
+
+        return $cfg;
     }
 
     /**

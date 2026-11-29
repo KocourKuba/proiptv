@@ -86,7 +86,7 @@ class Starnet_Tv implements User_Input_Handler
         $actions[GUI_EVENT_PLAYBACK_STOP] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_PLAYBACK_STOP);
         $actions[GUI_EVENT_TIMER] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_TIMER);
         // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE);
+        $actions[EVENT_INDEXING_DONE_PLAYBACK] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE_PLAYBACK);
         if (!is_limited_apk() && $this->plugin->get_bool_parameter(PARAM_SLEEP_TIMER_ENABLED)) {
             $actions[GUI_EVENT_KEY_A_RED] = User_Input_Handler_Registry::create_action($this, ACTION_SLEEP_TIMER_CLEAR);
             $actions[GUI_EVENT_KEY_B_GREEN] = User_Input_Handler_Registry::create_action($this, ACTION_SLEEP_TIMER_ADD);
@@ -143,7 +143,7 @@ class Starnet_Tv implements User_Input_Handler
                 $post_action = $sleep_timer ? Action_Factory::change_behaviour($this->do_get_action_map(), 1000) : null;
                 return Action_Factory::update_osd($comps, $post_action);
 
-            case EVENT_INDEXING_DONE:
+            case EVENT_INDEXING_DONE_PLAYBACK:
                 return $this->plugin->get_import_xmltv_logs_actions($plugin_cookies);
 
             case GUI_EVENT_PLAYBACK_STOP:

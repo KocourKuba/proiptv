@@ -127,6 +127,9 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
                         return Action_Factory::show_title_dialog(TR::t('err_load_any'), TR::t('err_vod_not_available'));
                     }
 
+                    // the VOD group of the TV list is a classic entry: its media library is shown by the classic screens
+                    $this->plugin->set_vod_rows_mode(false);
+
                     if ($this->plugin->vod->fetchVodCategories()) {
                         return Action_Factory::open_folder();
                     }

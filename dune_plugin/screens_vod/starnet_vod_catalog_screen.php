@@ -26,7 +26,7 @@
 require_once 'starnet_vod_movie_list_screen.php';
 
 /**
- * The media library as a catalog (r25+, the rows view is on in the NewUI settings of the plugin), it replaces the
+ * The media library as a catalog (r25+, it opens from the media library epfs of the TV strip), it replaces the
  * category list on the same media url, see Default_Dune_Plugin::get_screen_by_url(). The list of the row titles on the
  * left is made by the firmware, every row is a category or a local group (favorites, history, play list) with
  * its first movies and the "show all" tile. Under the rows there is the info of the focused movie, as in the movie list.
@@ -88,6 +88,15 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
      * @var string|null
      */
     protected $catalog_key;
+
+    /**
+     * Playlist of $catalog_rows and $catalog_movies. Every VOD context registers its own catalog screen under the same
+     * id, so one instance serves the strip panes of all media libraries: their rows must not be answered from the
+     * rows of another library (the local groups even have the same row ids)
+     *
+     * @var string|null
+     */
+    protected $catalog_playlist_id;
 
     /**
      * A local group was cut by the time limit
@@ -455,6 +464,10 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
 
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, self::ACTION_OPEN_GROUP, TR::t($params[0]), $params[1],
                 array(LIST_IDX => $group_id));
+
+            if ($group_id === VOD_SEARCH_GROUP_ID) {
+                $this->add_search_all_libraries_item($menu_items);
+            }
         }
 
         $menu_items[] = Control_Factory::menu_separator();
@@ -463,6 +476,33 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_RELOAD, $title, 'refresh.png');
 
         return Action_Factory::show_popup_menu($menu_items);
+    }
+
+    /**
+     * "Search in all media libraries" after the search of this library: the search of 'Медиатеки ProIPTV' (the
+     * standard search dialog, the media libraries selected in the show settings, one list of the found movies).
+     * Only when more than one library is selected, the search of this one is the item above
+     *
+     * @param array $menu_items
+     * @return void
+     */
+    protected function add_search_all_libraries_item(&$menu_items)
+    {
+        $shown = 0;
+        foreach ($this->plugin->get_vod_libraries_view_config() as $is_shown) {
+            if ($is_shown) {
+                $shown++;
+            }
+        }
+        if ($shown < 2) {
+            return;
+        }
+
+        $action = User_Input_Handler_Registry::create_screen_action(Starnet_Vod_Libraries_Screen::ID,
+            ACTION_SHOW_SEARCH_DLG, TR::t('vod_search_all_libraries'));
+        if (!is_null($action)) {
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($action, TR::t('vod_search_all_libraries'), 'search.png');
+        }
     }
 
     ///////////////////////////////////////////////////////////////////////
@@ -476,6 +516,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         hd_debug_print(null, true);
 
         $this->rows_last_viewed = null;
+        $this->drop_other_library();
         $key = $media_url->get_raw_string();
         if ($this->catalog_key !== $key) {
             $this->catalog_key = $key;
@@ -515,10 +556,11 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         }
 
         if ($is_first) {
+            // the message stands in the middle of the screen, its size is the same as the firmware hints use
             $rows[] = Rows_Factory::gcomps_row('empty',
-                array(GComps_Factory::label(GComp_Geom::place_top_left(1500, 60, 125, 0), null,
-                    TR::t('tv_screen_not_found'), 1, '#808080FF', 36)),
-                '', 1920, 230);
+                array(GComps_Factory::label_v2(GComp_Geom::place_center(), null,
+                    TR::load('tv_screen_not_found'), 1, '#808080FF', 48)),
+                '', 1920, 820);
         }
         $rows[] = Rows_Factory::vgap_row(80, 80);
 
@@ -555,9 +597,12 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             $row = $this->make_catalog_row($row_id,
                 array_flip($this->plugin->get_channels_order(VOD_FAV_GROUP_ID)), $this->get_list_ids());
         } else {
+            // a row of a saved pane that the provider does not have anymore. The reply keeps the ids of the stub it
+            // replaces: the group of its title row on the left and the item ids of the row. A row in an unknown group
+            // crashes the shell (SIGSEGV in string_set_remove)
             hd_debug_print("Unknown row: $id");
-            $row = $this->make_row_from_items($id, '', self::GROUP_PREFIX . $id,
-                array(Rows_Factory::add_regular_item($this->make_item_id($id, self::ITEM_NOTE), self::ROWS_FAILED_URL, TR::load('vod_catalog_row_failed'))));
+            $row = $this->make_row_from_items($id, '', self::GROUP_PREFIX . $row_id,
+                array(Rows_Factory::add_regular_item($this->make_item_id($row_id, self::ITEM_NOTE), self::ROWS_FAILED_URL, TR::load('vod_catalog_row_failed'))));
         }
 
         return array(PluginFolderRows::rows => array($row));
@@ -571,6 +616,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     protected function build_catalog_rows()
     {
         $this->catalog_rows = array();
+        $this->catalog_playlist_id = Vod_Context::$selected_playlist_id;
 
         foreach ($this->plugin->vod->get_special_groups() as $group) {
             if (empty($group) || $group[ACTION_DISABLED]) continue;
@@ -640,15 +686,36 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     }
 
     /**
-     * A fresh php process has no rows, also a screen can be asked without its view
+     * A fresh php process has no rows, also a screen can be asked without its view. The rows and the movies of
+     * another media library are dropped: the strip shows the panes of all libraries by this one screen, see
+     * $catalog_playlist_id
      *
      * @return void
      */
     protected function ensure_catalog_rows()
     {
+        $this->drop_other_library();
         if (empty($this->catalog_rows)) {
             $this->build_catalog_rows();
         }
+    }
+
+    /**
+     * The rows and the movies of another media library are dropped, see $catalog_playlist_id
+     *
+     * @return void
+     */
+    protected function drop_other_library()
+    {
+        if ($this->catalog_playlist_id === Vod_Context::$selected_playlist_id) {
+            return;
+        }
+
+        hd_debug_print("the catalog of {$this->catalog_playlist_id} is dropped for " . Vod_Context::$selected_playlist_id, true);
+        $this->catalog_rows = array();
+        $this->catalog_movies = array();
+        $this->catalog_key = null;
+        $this->catalog_playlist_id = Vod_Context::$selected_playlist_id;
     }
 
     /**
@@ -928,6 +995,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
 
         list($row_id, $tail) = self::parse_item_id($user_input->item_id);
         if ($tail === self::ITEM_MORE) {
+            $this->ensure_catalog_rows();
             if (!isset($this->catalog_rows[$row_id])) {
                 return null;
             }

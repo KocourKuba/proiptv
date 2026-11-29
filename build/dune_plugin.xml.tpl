@@ -76,6 +76,7 @@
         <mapping>
             <tv>proiptv</tv>
         </mapping>
+        <topmenu_enabled>yes</topmenu_enabled>
     </embeddable_plugin_folders>
     <entry_points>
         <entry_point>

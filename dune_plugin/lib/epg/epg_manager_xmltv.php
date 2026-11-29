@@ -493,9 +493,10 @@ class Epg_Manager_Xmltv
             Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $ex->getMessage());
         }
 
-        if (self::check_active_plugin_folder()) {
-            hd_print('Rise finishing event: ' . DuneIrControl::$key_codes[EVENT_INDEXING_DONE]);
-            if (!send_ir_code_http(EVENT_INDEXING_DONE)) {
+        $event = self::get_indexing_done_event();
+        if (!is_null($event)) {
+            hd_print('Rise finishing event: ' . DuneIrControl::$key_codes[$event]);
+            if (!send_ir_code_http($event)) {
                 hd_print('Failed to send finishing event');
             }
         } else {
@@ -2240,9 +2241,13 @@ class Epg_Manager_Xmltv
     }
 
     /**
-     * @return bool
+     * The event key the indexing end is sent with: EVENT_INDEXING_DONE_PLAYBACK in playback (the TV playback screen
+     * maps it, the player ignores it), EVENT_INDEXING_DONE on a screen of the plugin or its TV pane, see
+     * EVENT_INDEXING_DONE. Null when the plugin is not shown
+     *
+     * @return string|null
      */
-    protected static function check_active_plugin_folder()
+    protected static function get_indexing_done_event()
     {
         $port = http_local_port();
         $status = json_decode(shell_exec('wget -q -O - "http://127.0.0.1:' . $port . '/cgi-bin/do?cmd=ui_state&result_syntax=json"'));
@@ -2267,6 +2272,10 @@ class Epg_Manager_Xmltv
         // Check if some channel is playing now. But need to be sure that is our channels
         $is_play = (isset($status->playback_state) && $status->playback_state === "playing");
 
-        return $is_play || $is_our_screen || $is_newui_top;
+        if ($is_play) {
+            return EVENT_INDEXING_DONE_PLAYBACK;
+        }
+
+        return ($is_our_screen || $is_newui_top) ? EVENT_INDEXING_DONE : null;
     }
 }

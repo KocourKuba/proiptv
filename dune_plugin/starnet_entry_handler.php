@@ -320,7 +320,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
                                 $this->open_playlist_screen()
                             );
                         }
-                        Starnet_Epfs_Handler::update_epfs_file($plugin_cookies);
+                        Starnet_Epfs_Handler::update_epfs_file($plugin_cookies, true);
                         return Action_Factory::refresh_entry_points();
 
                     case self::ACTION_UNINSTALL:

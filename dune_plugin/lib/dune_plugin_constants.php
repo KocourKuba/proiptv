@@ -259,6 +259,7 @@ const PARAM_CAPTION = 'caption';
 const PARAM_END_ACTION = 'end_action';
 const PARAM_EXTENSION = 'extension';
 const PARAM_FILEPATH = 'filepath';
+const PARAM_FROM_TV = 'from_tv';
 const PARAM_MANDATORY_PLAYBACK = 'mandatory_playback';
 const PARAM_RECENT_FOLDER = 'recent_folder';
 const PARAM_RECENT_IMAGE_FOLDER = 'last_image_folder';
@@ -328,7 +329,9 @@ const PARAM_SETTINGS_PASSWORD = 'settings_password';
 const PARAM_SHOW_TV = 'show_tv';
 const PARAM_SHOW_VOD_LIBRARIES_ICON = 'show_vod_libraries_icon';
 const PARAM_VOD_LIBRARIES_VIEW = 'vod_libraries_view';
+const PARAM_VOD_ROWS_MODE = 'vod_rows_mode';
 const PARAM_VOD_SEARCH_LIBRARIES = 'vod_search_libraries';
+const PARAM_VOD_SHOW_ALL_LIBRARIES = 'vod_show_all_libraries';
 const PARAM_SLEEP_TIMER_COUNTDOWN = 'sleep_timer_countdown';
 const PARAM_SLEEP_TIMER_ENABLED = 'sleep_timer_enabled';
 const PARAM_SLEEP_TIMER_POS = 'sleep_timer_pos';
@@ -449,7 +452,6 @@ const PARAM_VOD_IDX = 'vod_idx';
 const PARAM_VOD_LAST = 'vod_last';
 const PARAM_VOD_CATALOG_COMPACT = 'vod_catalog_compact';
 const PARAM_VOD_NEWUI_FULL_INFO = 'vod_newui_full_info';
-const PARAM_VOD_NEWUI_VIEW = 'vod_newui_view';
 const PARAM_VOD_SAVE_RECENT = 'vod_save_recent';
 const PARAM_VOD_SELECTED_AUDIO = 'audio';
 const PARAM_VOD_SELECTED_QUALITY = 'quality';
@@ -632,4 +634,9 @@ const API_ACTION_FILTERS = 'filters';
 const API_ACTION_SEARCH = 'search';
 const API_ACTION_FILTER = 'filter';
 
-const EVENT_INDEXING_DONE = GUI_EVENT_KEY_REPEAT;
+// The background xmltv indexing script notifies the plugin by an IR key sent over HTTP (send_ir_code_http()).
+// Not ANGLE (key_repeat) in folders: on the main screen the r25 shell takes it as "reread plugins" (deep refresh,
+// all plugins stopped), and a strip reload close to it aborts the shell. ZOOM (key_zoom) is ignored by the main
+// screen (DUNE8K 2026-11-29). In playback ZOOM would change the zoom, there ANGLE is harmless and is kept
+const EVENT_INDEXING_DONE = GUI_EVENT_KEY_ZOOM;
+const EVENT_INDEXING_DONE_PLAYBACK = GUI_EVENT_KEY_REPEAT;

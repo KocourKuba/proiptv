@@ -558,7 +558,12 @@ class Action_Factory
     }
 
     /**
-     * Used to invalidate only NewUI
+     * Used to invalidate only NewUI. The strip of the media libraries is rebuilt too: it depends on the active
+     * playlist (its own library) and on the media libraries settings.
+     *
+     * A changed strip (or one left for later by a playlist switch): the TV pane is invalidated as before and the
+     * shell reads the strip again (plugin_update_rows_menu, as globaltv does), see
+     * Starnet_Epfs_Handler::take_vod_strip_reload_action()
      *
      * @param object $plugin_cookies
      * @param array|null $post_action
@@ -566,12 +571,14 @@ class Action_Factory
      */
     public static function invalidate_epfs_folders($plugin_cookies, $post_action = null)
     {
+        Starnet_Epfs_Handler::refresh_epfs_file($plugin_cookies);
+        $post_action = Starnet_Epfs_Handler::take_vod_strip_reload_action($plugin_cookies, $post_action);
+
         if (Starnet_Epfs_Handler::$enabled) {
             hd_debug_print(null, true);
             $post_action = self::invalidate_folders(array(Starnet_Epfs_Handler::$epf_id), $post_action);
         }
 
-        Starnet_Epfs_Handler::update_epfs_file($plugin_cookies);
         return $post_action;
     }
 
@@ -825,6 +832,46 @@ class Action_Factory
                 ChangeSettingsActionData::reboot => $reboot,
                 ChangeSettingsActionData::restart_gui => $restart_gui,
                 ChangeSettingsActionData::post_action => $post_action
+            )
+        );
+    }
+
+    /**
+     * The shell reads again the top menu strips (rows_menu_config.json) and the epfs files of all plugins in the
+     * current session, no restart. The same action globaltv returns after its sections are changed (r25 device)
+     *
+     * @param bool $sync_epfs
+     * @param array|null $post_action
+     * @return array
+     */
+    public static function reread_all_epfs($sync_epfs = true, $post_action = null)
+    {
+        return array(
+            GuiAction::handler_string_id => PLUGIN_UPDATE_EPF_MAPPING_ACTION_ID,
+            GuiAction::data => array(
+                PluginUpdateEpfMappingActionData::epf_id => null,
+                PluginUpdateEpfMappingActionData::mapped_plugin_name => null,
+                PluginUpdateEpfMappingActionData::sync_epfs => $sync_epfs,
+                PluginUpdateEpfMappingActionData::post_action => $post_action,
+            )
+        );
+    }
+
+    /**
+     * The shell reads the top menu strips (rows_menu_config.json) again, the epfs files are not touched. globaltv
+     * returns it after its favorites pane is invalidated (r25 device). reload_topmenu is r24+, older firmware
+     * ignores the field
+     *
+     * @param array|null $post_action
+     * @return array
+     */
+    public static function update_rows_menu($post_action = null)
+    {
+        return array(
+            GuiAction::handler_string_id => PLUGIN_UPDATE_ROWS_MENU_ACTION_ID,
+            GuiAction::data => array(
+                'reload_topmenu' => true,
+                PluginUpdateRowsMenuActionData::post_action => $post_action,
             )
         );
     }

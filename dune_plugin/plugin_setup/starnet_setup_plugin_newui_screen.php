@@ -29,11 +29,19 @@ require_once 'lib/user_input_handler.php';
 ///////////////////////////////////////////////////////////////////////////
 
 /**
- * NewUI settings of the plugin, the same for all playlists: the support of NewUI and on r25+ the rows view of VOD
+ * NewUI settings of the plugin, the same for all playlists: the support of NewUI and on r25+ the media libraries
+ * in the top row of the TV pane and the full movie info of the rows view
  */
 class Starnet_Setup_Plugin_NewUI_Screen extends Abstract_Controls_Screen
 {
     const ID = 'plugin_newui_setup';
+
+    /**
+     * The top row of the TV pane is built from these settings: the epfs file has to be rebuilt on returning
+     *
+     * @var bool
+     */
+    protected $force_epfs_reload = false;
 
     ///////////////////////////////////////////////////////////////////////
 
@@ -60,18 +68,16 @@ class Starnet_Setup_Plugin_NewUI_Screen extends Abstract_Controls_Screen
 
         if (is_r25_or_higher()) {
             //////////////////////////////////////
-            // Rows view of VOD
-            $newui_view = $this->plugin->get_parameter(PARAM_VOD_NEWUI_VIEW, SwitchOnOff::off);
-            Control_Factory::add_image_button($defs, $this, PARAM_VOD_NEWUI_VIEW,
-                TR::t('setup_vod_newui_view'), SwitchOnOff::translate($newui_view), SwitchOnOff::to_image($newui_view));
+            // The media libraries of all playlists in the top row of the TV pane
+            $show_all = $this->plugin->get_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, SwitchOnOff::off);
+            Control_Factory::add_image_button($defs, $this, PARAM_VOD_SHOW_ALL_LIBRARIES,
+                TR::t('setup_vod_show_all_libraries'), SwitchOnOff::translate($show_all), SwitchOnOff::to_image($show_all));
 
             //////////////////////////////////////
             // Full movie info in the rows view, M3U VOD has no more info than its movie list and does not use it
-            if (SwitchOnOff::to_bool($newui_view)) {
-                $full_info = $this->plugin->get_parameter(PARAM_VOD_NEWUI_FULL_INFO, SwitchOnOff::off);
-                Control_Factory::add_image_button($defs, $this, PARAM_VOD_NEWUI_FULL_INFO,
-                    TR::t('setup_vod_full_info'), SwitchOnOff::translate($full_info), SwitchOnOff::to_image($full_info));
-            }
+            $full_info = $this->plugin->get_parameter(PARAM_VOD_NEWUI_FULL_INFO, SwitchOnOff::off);
+            Control_Factory::add_image_button($defs, $this, PARAM_VOD_NEWUI_FULL_INFO,
+                TR::t('setup_vod_full_info'), SwitchOnOff::translate($full_info), SwitchOnOff::to_image($full_info));
         }
 
         return $defs;
@@ -82,13 +88,26 @@ class Starnet_Setup_Plugin_NewUI_Screen extends Abstract_Controls_Screen
      */
     public function handle_user_input(&$user_input, &$plugin_cookies)
     {
+        // the options are plugin parameters: a fresh php process needs the plugin db
+        $this->plugin->init_plugin();
+
         $control_id = $user_input->control_id;
         switch ($control_id) {
             case GUI_EVENT_KEY_TOP_MENU:
             case GUI_EVENT_KEY_RETURN:
                 $reload = $this->force_parent_reload;
+                $epfs_reload = $this->force_epfs_reload;
                 $this->force_parent_reload = false;
+                $this->force_epfs_reload = false;
                 $post_action = self::make_return_action(MediaURL::decode($user_input->parent_media_url));
+                if ($epfs_reload) {
+                    // the strip of the media libraries is built from these settings, invalidate_epfs_folders()
+                    // rebuilds it and the shell reads it again at once
+                    if ($reload) {
+                        $post_action = Action_Factory::invalidate_folders(array(), $post_action, true);
+                    }
+                    return Action_Factory::invalidate_epfs_folders($plugin_cookies, $post_action);
+                }
                 if ($reload) {
                     // the opened VOD folders are built again, the TV pane of NewUI (epfs) does not depend on these settings
                     return Action_Factory::invalidate_folders(array(), $post_action, true);
@@ -102,7 +121,11 @@ class Starnet_Setup_Plugin_NewUI_Screen extends Abstract_Controls_Screen
                 $actions[] = Action_Factory::restart();
                 return Action_Factory::composite($actions);
 
-            case PARAM_VOD_NEWUI_VIEW:
+            case PARAM_VOD_SHOW_ALL_LIBRARIES:
+                $this->force_epfs_reload = true;
+                $this->plugin->toggle_parameter($control_id, false);
+                break;
+
             case PARAM_VOD_NEWUI_FULL_INFO:
                 $this->force_parent_reload = true;
                 $this->plugin->toggle_parameter($control_id, false);
