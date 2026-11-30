@@ -71,9 +71,6 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
             );
         }
 
-        // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE);
-
         if (!$this->plugin->is_plugin_inited()) {
             $this->plugin->init_plugin();
         }
@@ -109,10 +106,8 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
                 return User_Input_Handler_Registry::create_action($this, ACTION_CONFIRM_EXIT_DLG_APPLY);
 
             case GUI_EVENT_TIMER:
-                return self::get_playlist_error_action();
-
-            case EVENT_INDEXING_DONE:
-                return $this->plugin->get_import_xmltv_logs_actions($plugin_cookies);
+                return $this->plugin->get_indexing_poll_actions($plugin_cookies, $this->do_get_action_map(),
+                    self::get_playlist_error_action());
 
             case ACTION_OPEN_FOLDER:
             case ACTION_PLAY_FOLDER:

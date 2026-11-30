@@ -49,6 +49,16 @@ class Epg_Manager_Xmltv
     const CREATE_STAT_TABLE = 'CREATE TABLE IF NOT EXISTS epg_stat (name TEXT PRIMARY KEY, value REAL);';
 
     /**
+     * Done marker of the background indexing in the plugin temp dir, see notify_indexing_done()
+     */
+    const INDEXING_DONE_FILE = 'xmltv_indexing_done';
+
+    /**
+     * The shell runs the update_action of the manifest when this file appears in the plugin temp dir
+     */
+    const EPFS_UPDATE_FLAG = 'update_epfs_if_needed_flag';
+
+    /**
      * Size of the chunk read at once while scanning the xmltv file for <programme> open tags.
      * Big enough that one fread() covers many elements, small enough to stay well inside the
      * device memory budget (the block is held as a single PHP string).
@@ -493,15 +503,64 @@ class Epg_Manager_Xmltv
             Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $ex->getMessage());
         }
 
-        $event = self::get_indexing_done_event();
-        if (!is_null($event)) {
-            hd_print('Rise finishing event: ' . DuneIrControl::$key_codes[$event]);
-            if (!send_ir_code_http($event)) {
-                hd_print('Failed to send finishing event');
-            }
-        } else {
+        self::notify_indexing_done(isset($config[PARAM_XMLTV][PARAM_HASH]) ? $config[PARAM_XMLTV][PARAM_HASH] : '');
+    }
+
+    /**
+     * Tell the plugin that indexing of a source is finished. Called by the background indexing script.
+     *
+     * The hash goes to the done marker, then the script asks the shell for the update_action of the manifest
+     * (embeddable_plugin_folders) by update_epfs_if_needed_flag: the shell takes the flag within ~1 s on the main
+     * screen and in the plugin folders and runs the action the plugin returns (Starnet_Entry_Handler
+     * ACTION_UPDATE_EPFS -> get_indexing_done_actions()). It does so only for the plugin of the TV section and
+     * not in playback (the flag waits for the playback end): the TV screens and the playback take the marker
+     * by their timers while a source is indexed (Default_Dune_Plugin::is_indexing_poll_needed()). Not asked
+     * when the plugin is not shown: the marker waits for the next call (DUNE8K r25, Whale TV r25 2026-11-30)
+     *
+     * @param string $hash empty if the config could not be read: the plugin imports its selected sources then
+     * @return void
+     */
+    protected static function notify_indexing_done($hash)
+    {
+        file_put_contents(get_temp_path(self::INDEXING_DONE_FILE), $hash . PHP_EOL, FILE_APPEND | LOCK_EX);
+
+        if (!self::is_plugin_shown()) {
             hd_print('Plugin not active. Do not notify them');
+            return;
         }
+
+        // the shell runs update actions only for the plugin of the TV section (epf_mapping.txt), the flag of
+        // another plugin is ignored (Whale TV r25 2026-11-30): the TV screens take the marker by their timers then
+        if (Starnet_Epfs_Handler::get_current_epfs_plugin() !== get_plugin_name()) {
+            hd_print('Not the TV section plugin, the screens take the done marker');
+            return;
+        }
+
+        hd_print('Ask the shell to call the plugin');
+        if (file_put_contents(get_temp_path(self::EPFS_UPDATE_FLAG), time() + 1) === false) {
+            hd_print('Failed to write ' . self::EPFS_UPDATE_FLAG);
+        }
+    }
+
+    /**
+     * Take the hashes of the sources whose indexing finished since the last call (see notify_indexing_done())
+     *
+     * @return array|null null if nothing finished, empty array if only a run without a source config finished
+     */
+    public static function take_indexing_done()
+    {
+        $path = get_temp_path(self::INDEXING_DONE_FILE);
+        $taken = "$path.taken";
+        // polled by the timers: no warning when there is nothing (PHP does not cache a missing file),
+        // rename is atomic, a script that finishes now writes a new marker
+        if (!is_file($path) || !@rename($path, $taken)) {
+            return null;
+        }
+
+        $lines = file($taken, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        safe_unlink($taken);
+
+        return empty($lines) ? array() : array_values(array_unique($lines));
     }
 
     /**
@@ -2241,13 +2300,11 @@ class Epg_Manager_Xmltv
     }
 
     /**
-     * The event key the indexing end is sent with: EVENT_INDEXING_DONE_PLAYBACK in playback (the TV playback screen
-     * maps it, the player ignores it), EVENT_INDEXING_DONE on a screen of the plugin or its TV pane, see
-     * EVENT_INDEXING_DONE. Null when the plugin is not shown
+     * Whether the plugin is shown: one of its screens, its TV pane of the main screen or playback
      *
-     * @return string|null
+     * @return bool
      */
-    protected static function get_indexing_done_event()
+    protected static function is_plugin_shown()
     {
         $port = http_local_port();
         $status = json_decode(shell_exec('wget -q -O - "http://127.0.0.1:' . $port . '/cgi-bin/do?cmd=ui_state&result_syntax=json"'));
@@ -2272,10 +2329,6 @@ class Epg_Manager_Xmltv
         // Check if some channel is playing now. But need to be sure that is our channels
         $is_play = (isset($status->playback_state) && $status->playback_state === "playing");
 
-        if ($is_play) {
-            return EVENT_INDEXING_DONE_PLAYBACK;
-        }
-
-        return ($is_our_screen || $is_newui_top) ? EVENT_INDEXING_DONE : null;
+        return $is_play || $is_our_screen || $is_newui_top;
     }
 }

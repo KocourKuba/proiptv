@@ -56,6 +56,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     const STREAMS_CHECK_FILE = 'streams_check.log';
     // id prefix of the epfs file that shows a media library in the TV section, see make_vod_epf_id()
     const VOD_EPF_PREFIX = 'vod_lib_';
+    // period of a screen timer while an xmltv source is indexed, see is_indexing_poll_needed()
+    const INDEXING_POLL_MS = 3000;
 
     /**
      * @var Starnet_Tv
@@ -71,6 +73,20 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      * @var Vod_Context[] playlist id => VOD context, see get_vod_context()
      */
     protected $vod_contexts = array();
+
+    /**
+     * Timer ticks left after the last indexing lock is gone, see is_indexing_poll_needed()
+     *
+     * @var int
+     */
+    protected $indexing_poll_grace = 0;
+
+    /**
+     * When the done marker of background indexing was taken last, see is_indexing_done_taken_recently()
+     *
+     * @var int
+     */
+    protected $indexing_done_taken_at = 0;
 
     /**
      * Selected VOD context, $vod is its VOD class
@@ -4521,6 +4537,93 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         return null;
+    }
+
+    /**
+     * Actions for the end of background xmltv indexing: takes the done marker written by the indexing script
+     * (Epg_Manager_Xmltv::notify_indexing_done()) and imports the logs of the finished sources
+     *
+     * @param object $plugin_cookies
+     * @return array|null null if no indexing finished since the last call
+     */
+    public function get_indexing_done_actions($plugin_cookies)
+    {
+        $hashes = Epg_Manager_Xmltv::take_indexing_done();
+        if ($hashes === null) {
+            return null;
+        }
+
+        $this->indexing_done_taken_at = time();
+        hd_debug_print('Indexing finished: ' . implode(', ', $hashes));
+        return $this->get_import_xmltv_logs_actions($plugin_cookies, null, empty($hashes) ? null : $hashes);
+    }
+
+    /**
+     * Whether the done marker of background indexing was taken a short time ago. The shell handles the flag
+     * written with the marker some seconds late (DUNE8K r25: 2 - 15 s), a screen timer often takes the marker
+     * first: the late update_epfs call then has nothing to do, the import has refreshed the folders and epfs
+     *
+     * @return bool
+     */
+    public function is_indexing_done_taken_recently()
+    {
+        return $this->indexing_done_taken_at !== 0 && time() - $this->indexing_done_taken_at < 60;
+    }
+
+    /**
+     * Whether a screen timer has to keep running to take the end of background xmltv indexing itself. The shell
+     * calls the plugin at the indexing end (Epg_Manager_Xmltv::notify_indexing_done()) only if ProIPTV is the
+     * plugin of the TV section and not in playback, so the TV screens and the playback poll while a source is
+     * indexed. A few ticks more after the last lock is gone: the script writes the done marker after its locks
+     * are removed
+     *
+     * @return bool
+     */
+    public function is_indexing_poll_needed()
+    {
+        if (Epg_Manager_Xmltv::get_any_index_locked() !== false) {
+            $this->indexing_poll_grace = 2;
+            return true;
+        }
+
+        if ($this->indexing_poll_grace > 0) {
+            $this->indexing_poll_grace--;
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * GUI_EVENT_TIMER of a TV folder screen: the end of background indexing, if any, and the timer re-armed
+     * while a source is indexed (see is_indexing_poll_needed())
+     *
+     * @param object $plugin_cookies
+     * @param array $action_map action map of the screen, the timer is set with it
+     * @param array|null $action own action of the screen for the timer
+     * @return array|null
+     */
+    public function get_indexing_poll_actions($plugin_cookies, $action_map, $action = null)
+    {
+        $actions = array();
+        if ($this->is_indexing_poll_needed()) {
+            $actions[] = Action_Factory::change_behaviour($action_map, self::INDEXING_POLL_MS);
+        }
+
+        $done_action = $this->get_indexing_done_actions($plugin_cookies);
+        if ($done_action !== null) {
+            $actions[] = $done_action;
+        }
+
+        if ($action !== null) {
+            $actions[] = $action;
+        }
+
+        if (empty($actions)) {
+            return null;
+        }
+
+        return count($actions) === 1 ? $actions[0] : Action_Factory::composite($actions);
     }
 
     /**

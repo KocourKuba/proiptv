@@ -175,6 +175,11 @@ class Starnet_Epfs_Handler
     {
         hd_debug_print(null, true);
 
+        if (!self::is_vod_strip_supported()) {
+            self::remove_vod_strip();
+            return;
+        }
+
         self::$plugin->init_plugin();
         $own_id = self::$plugin->get_active_playlist_id();
         if (!is_null($own_id) && in_array($own_id, self::get_vod_epf_libraries(), true)
@@ -197,7 +202,7 @@ class Starnet_Epfs_Handler
      */
     public static function store_vod_epf_catalog($playlist_id, &$plugin_cookies)
     {
-        if (!self::$enabled || self::$plugin === null) {
+        if (!self::is_vod_strip_supported() || self::$plugin === null) {
             return false;
         }
 
@@ -227,7 +232,7 @@ class Starnet_Epfs_Handler
      */
     public static function switch_vod_epf_views($screen)
     {
-        if (!self::$enabled) {
+        if (!self::is_vod_strip_supported()) {
             return false;
         }
 
@@ -272,7 +277,7 @@ class Starnet_Epfs_Handler
     /**
      * A strip rebuilt now: the shell is asked to read it (plugin_update_rows_menu) after the post action. A reading
      * of the strip close to a deep refresh of the main screen (the ANGLE key) aborts the r25 shell: the EPG indexer
-     * does not send ANGLE to the main screen anymore, see EVENT_INDEXING_DONE
+     * does not send IR keys anymore, see Epg_Manager_Xmltv::notify_indexing_done()
      *
      * @param object $plugin_cookies
      * @param array|null $post_action
@@ -303,6 +308,10 @@ class Starnet_Epfs_Handler
     {
         if (!self::$enabled || self::$plugin === null) {
             return false;
+        }
+
+        if (!is_r25_or_higher()) {
+            return self::remove_vod_strip();
         }
 
         hd_debug_print(null, true);
@@ -557,6 +566,36 @@ class Starnet_Epfs_Handler
         }
 
         return array(PARAM_NAME => $title, 'icon' => $provider->getLogo());
+    }
+
+    /**
+     * The strip of the media libraries in the TV section and their catalogs are r25+: the catalog is built with the
+     * rows API of r25 (PLUGIN_ROW_OPT_LOADING and others are not defined on r22/r24)
+     *
+     * @return bool
+     */
+    public static function is_vod_strip_supported()
+    {
+        return self::$enabled && is_r25_or_higher();
+    }
+
+    /**
+     * Older firmware: the strip file and the media library epfs are removed, the ones written by the versions
+     * that built them there too (r22 2026-11-30)
+     *
+     * @return bool true when a file has been removed
+     */
+    private static function remove_vod_strip()
+    {
+        $removed = self::remove_stale_vod_epfs(array());
+        $config = self::$dir_path . '/' . self::VOD_MENU_CONFIG;
+        if (is_file($config)) {
+            hd_debug_print("remove the strip of the media libraries: $config", true);
+            safe_unlink($config);
+            $removed = true;
+        }
+
+        return $removed;
     }
 
     /**

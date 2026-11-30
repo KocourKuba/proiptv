@@ -85,8 +85,6 @@ class Starnet_Tv implements User_Input_Handler
 
         $actions[GUI_EVENT_PLAYBACK_STOP] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_PLAYBACK_STOP);
         $actions[GUI_EVENT_TIMER] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_TIMER);
-        // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE_PLAYBACK] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE_PLAYBACK);
         if (!is_limited_apk() && $this->plugin->get_bool_parameter(PARAM_SLEEP_TIMER_ENABLED)) {
             $actions[GUI_EVENT_KEY_A_RED] = User_Input_Handler_Registry::create_action($this, ACTION_SLEEP_TIMER_CLEAR);
             $actions[GUI_EVENT_KEY_B_GREEN] = User_Input_Handler_Registry::create_action($this, ACTION_SLEEP_TIMER_ADD);
@@ -140,11 +138,21 @@ class Starnet_Tv implements User_Input_Handler
 
                 $comps = array();
                 Sleep_Timer::create_estimated_timer_box($sleep_timer, $comps, $user_input);
-                $post_action = $sleep_timer ? Action_Factory::change_behaviour($this->do_get_action_map(), 1000) : null;
-                return Action_Factory::update_osd($comps, $post_action);
 
-            case EVENT_INDEXING_DONE_PLAYBACK:
-                return $this->plugin->get_import_xmltv_logs_actions($plugin_cookies);
+                // the shell does not call the plugin at the end of xmltv indexing in playback
+                // (Epg_Manager_Xmltv::notify_indexing_done()), the timer takes the done marker itself
+                $poll = $this->plugin->is_indexing_poll_needed();
+                if ($sleep_timer) {
+                    $post_action = Action_Factory::change_behaviour($this->do_get_action_map(), 1000);
+                } else if ($poll) {
+                    $post_action = Action_Factory::change_behaviour($this->do_get_action_map(), Default_Dune_Plugin::INDEXING_POLL_MS);
+                } else {
+                    $post_action = null;
+                }
+
+                $action = Action_Factory::update_osd($comps, $post_action);
+                $done_action = $this->plugin->get_indexing_done_actions($plugin_cookies);
+                return $done_action === null ? $action : Action_Factory::composite(array($action, $done_action));
 
             case GUI_EVENT_PLAYBACK_STOP:
                 $this->plugin->update_tv_history($user_input->plugin_tv_channel_id);

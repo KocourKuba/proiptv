@@ -332,6 +332,22 @@ class Starnet_Entry_Handler implements User_Input_Handler
                                 $this->open_playlist_screen()
                             );
                         }
+                        // the background xmltv indexing asks for this call at its end (update_epfs_if_needed_flag,
+                        // see Epg_Manager_Xmltv::notify_indexing_done()): importing the logs invalidates the
+                        // folders and the epfs, the whole update is not needed then
+                        if (!$first_run) {
+                            $indexing_action = $this->plugin->get_indexing_done_actions($plugin_cookies);
+                            if ($indexing_action !== null) {
+                                return $indexing_action;
+                            }
+
+                            // a screen timer has taken the marker before the shell came with the flag
+                            if ($this->plugin->is_indexing_done_taken_recently()) {
+                                hd_debug_print('Indexing end already handled, epfs are up to date');
+                                return null;
+                            }
+                        }
+
                         Starnet_Epfs_Handler::update_epfs_file($plugin_cookies, true);
                         return Action_Factory::refresh_entry_points();
 

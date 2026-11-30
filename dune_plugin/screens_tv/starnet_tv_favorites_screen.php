@@ -69,9 +69,6 @@ class Starnet_Tv_Favorites_Screen extends Abstract_Preloaded_Regular_Screen
         $actions[GUI_EVENT_KEY_SUBTITLE] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_SUBTITLE);
         $actions[GUI_EVENT_KEY_INFO] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_INFO);
 
-        // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE);
-
         $fav_id = $this->plugin->get_fav_id();
         if ($this->plugin->get_order_count($fav_id)) {
             if ($this->toggle_move) {
@@ -121,9 +118,6 @@ class Starnet_Tv_Favorites_Screen extends Abstract_Preloaded_Regular_Screen
                     $actions[] = User_Input_Handler_Registry::create_screen_action(Starnet_Tv_Groups_Screen::ID, ACTION_INVALIDATE);
                 }
                 return Action_Factory::composite($actions);
-
-            case EVENT_INDEXING_DONE:
-                return $this->plugin->get_import_xmltv_logs_actions($plugin_cookies);
 
             case GUI_EVENT_KEY_INFO:
                 return $this->plugin->do_show_channel_info($this, $channel_id, true);

@@ -66,9 +66,6 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
         $actions[GUI_EVENT_KEY_RETURN] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_RETURN);
         $actions[GUI_EVENT_KEY_TOP_MENU] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_TOP_MENU);
 
-        // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE);
-
         if ($this->plugin->get_tv_history_count() !== 0) {
             $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV, TR::t('add_to_favorite'));
             $remove = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DELETE, TR::t('delete'));
@@ -110,9 +107,6 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
                     $actions[] = User_Input_Handler_Registry::create_screen_action(Starnet_Tv_Groups_Screen::ID, ACTION_INVALIDATE);
                 }
                 return Action_Factory::composite($actions);
-
-            case EVENT_INDEXING_DONE:
-                return $this->plugin->get_import_xmltv_logs_actions($plugin_cookies);
 
             case ACTION_PLAY_ITEM:
                 return $this->play_tv_channel($selected_media_url, $plugin_cookies);

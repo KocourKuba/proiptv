@@ -633,10 +633,3 @@ const API_ACTION_SERIAL = 'serial';
 const API_ACTION_FILTERS = 'filters';
 const API_ACTION_SEARCH = 'search';
 const API_ACTION_FILTER = 'filter';
-
-// The background xmltv indexing script notifies the plugin by an IR key sent over HTTP (send_ir_code_http()).
-// Not ANGLE (key_repeat) in folders: on the main screen the r25 shell takes it as "reread plugins" (deep refresh,
-// all plugins stopped), and a strip reload close to it aborts the shell. ZOOM (key_zoom) is ignored by the main
-// screen (DUNE8K 2026-11-29). In playback ZOOM would change the zoom, there ANGLE is harmless and is kept
-const EVENT_INDEXING_DONE = GUI_EVENT_KEY_ZOOM;
-const EVENT_INDEXING_DONE_PLAYBACK = GUI_EVENT_KEY_REPEAT;

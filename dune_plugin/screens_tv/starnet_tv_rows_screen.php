@@ -140,9 +140,6 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             )
         );
 
-        // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE);
-
         if ($this->plugin->is_plugin_inited()) {
             $this->plugin->init_plugin();
             $this->plugin->add_shortcuts_handlers($this, $actions);
@@ -204,15 +201,13 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 }
 
                 $error_msg = Dune_Last_Error::get_last_error(LAST_ERROR_PLAYLIST);
+                $error_action = null;
                 if (!empty($error_msg)) {
                     hd_debug_print("Playlist loading error: $error_msg");
-                    return Action_Factory::show_title_dialog(TR::t('err_load_playlist'), $error_msg);
+                    $error_action = Action_Factory::show_title_dialog(TR::t('err_load_playlist'), $error_msg);
                 }
 
-                return null;
-
-            case EVENT_INDEXING_DONE:
-                return $this->plugin->get_import_xmltv_logs_actions($plugin_cookies);
+                return $this->plugin->get_indexing_poll_actions($plugin_cookies, $this->do_get_action_map(), $error_action);
 
             case GUI_EVENT_KEY_PLAY:
             case GUI_EVENT_KEY_ENTER:

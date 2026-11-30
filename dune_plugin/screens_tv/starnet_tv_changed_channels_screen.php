@@ -73,9 +73,6 @@ class Starnet_Tv_Changed_Channels_Screen extends Abstract_Preloaded_Regular_Scre
         $actions[GUI_EVENT_KEY_D_BLUE] = $remove;
 
 
-        // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE);
-
         $this->plugin->add_shortcuts_handlers($this, $actions);
 
         return $actions;
@@ -108,9 +105,6 @@ class Starnet_Tv_Changed_Channels_Screen extends Abstract_Preloaded_Regular_Scre
             case ACTION_PLAY_ITEM:
                 $selected_media_url = MediaURL::decode($user_input->selected_media_url);
                 return $this->play_tv_channel($selected_media_url, $plugin_cookies);
-
-            case EVENT_INDEXING_DONE:
-                return $this->plugin->get_import_xmltv_logs_actions($plugin_cookies);
 
             case ACTION_ITEM_DELETE:
                 $this->force_parent_reload = true;

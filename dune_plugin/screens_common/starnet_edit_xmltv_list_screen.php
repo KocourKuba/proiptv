@@ -74,8 +74,6 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
         $actions[GUI_EVENT_KEY_CLEAR] = User_Input_Handler_Registry::create_action($this, ACTION_CLEAR_CACHE);
         $actions[GUI_EVENT_TIMER] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_TIMER);
         $actions[GUI_EVENT_KEY_INFO] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_INFO);
-        // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE);
         return $actions;
     }
 
@@ -123,20 +121,23 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
                 $cached_xmltv_file = $this->plugin->get_parameter(PARAM_EPG_CACHE_PATH) . "$selected_id.xmltv";
                 if (file_exists($cached_xmltv_file)) break;
 
-                return User_Input_Handler_Registry::create_action($this, ACTION_INDEX_EPG);
-
-            case EVENT_INDEXING_DONE:
-                $xmltv_ids = $this->plugin->get_xmltv_sources_hashes(XMLTV_SOURCE_ALL);
-                $actions[] = $this->plugin->get_import_xmltv_logs_actions($plugin_cookies, null, $xmltv_ids);
-                $actions[] = Action_Factory::update_regular_folder($this->get_folder_range($parent_media_url, 0, $plugin_cookies), true);
-                return Action_Factory::composite($actions);
+                return User_Input_Handler_Registry::create_action($this, ACTION_INDEX_EPG, null, array(PARAM_HASH => $selected_id));
 
             case GUI_EVENT_TIMER:
-                if (isset($plugin_cookies->ticker)) {
+                // is_indexing_poll_needed() keeps the timer a few ticks after the last lock: the indexing
+                // script writes its done marker after the locks are removed
+                $poll = $this->plugin->is_indexing_poll_needed();
+                if ($poll || isset($plugin_cookies->ticker)) {
                     $actions[] = Action_Factory::change_behaviour($this->do_get_action_map(), self::REFRESH_TIMER);
                 }
 
                 $actions[] = Action_Factory::update_regular_folder($this->get_folder_range($parent_media_url, 0, $plugin_cookies), true);
+
+                // the end of background indexing, see Epg_Manager_Xmltv::notify_indexing_done()
+                $done_action = $this->plugin->get_indexing_done_actions($plugin_cookies);
+                if ($done_action !== null) {
+                    $actions[] = $done_action;
+                }
 
                 return Action_Factory::composite($actions);
 
@@ -167,13 +168,16 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
                 return Action_Factory::change_behaviour($this->do_get_action_map());
 
             case ACTION_INDEX_EPG:
-                Epg_Manager_Xmltv::clear_epg_files($selected_id);
+                // an action posted after a change of the list brings its source: the cursor may stand on
+                // another one by then (the list is reloaded and can be reordered)
+                $index_id = isset($user_input->{PARAM_HASH}) ? $user_input->{PARAM_HASH} : $selected_id;
+                Epg_Manager_Xmltv::clear_epg_files($index_id);
                 $selected_sources = $this->plugin->get_selected_xmltv_ids();
-                if (in_array_id($selected_id, $selected_sources)) {
+                if (in_array_id($index_id, $selected_sources)) {
                     $this->force_parent_reload = true;
                 }
 
-                $bg_indexing_runs = $this->plugin->run_bg_epg_indexing($selected_id, INDEXING_ALL, true);
+                $bg_indexing_runs = $this->plugin->run_bg_epg_indexing($index_id, INDEXING_ALL, true);
                 if ($bg_indexing_runs || isset($plugin_cookies->ticker)) {
                     hd_debug_print('Run timer', true);
                     $plugin_cookies->ticker = 1;
@@ -464,11 +468,16 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
 
         hd_debug_print("Save source ID: $new_id, old ID: $id, params: " . json_format_unescaped($item), true);
 
+        // the cache belongs to the url (its hash): only a new source or a new url is downloaded again.
+        // A new name keeps it, a new cache time is applied by the next check of the source
+        $new_source = empty($id) || $id !== $new_id;
         if (empty($id)) {
             Epg_Manager_Xmltv::clear_epg_files($new_id);
             $this->plugin->set_xmltv_source_parameters($item, false);
         } else {
-            Epg_Manager_Xmltv::clear_epg_files($id);
+            if ($new_source) {
+                Epg_Manager_Xmltv::clear_epg_files($id);
+            }
             // the source stays in the table it was edited in
             if ($id !== $new_id && ($source & XMLTV_SOURCE_EXTERNAL)) {
                 $this->plugin->remove_xmltv_source($id, $is_playlist);
@@ -478,11 +487,12 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
             }
         }
 
-        $all_sources = $this->plugin->get_xmltv_sources(XMLTV_SOURCE_ALL);
-        $idx = $all_sources->get_idx($item[PARAM_HASH]);
+        $idx = $this->get_item_index($new_id);
         $actions[] = Action_Factory::change_behaviour($this->do_get_action_map());
         $actions[] = $this->invalidate_current_folder(MediaURL::decode($user_input->parent_media_url), $plugin_cookies, $idx);
-        $actions[] = User_Input_Handler_Registry::create_action($this, ACTION_INDEX_EPG);
+        if ($new_source) {
+            $actions[] = User_Input_Handler_Registry::create_action($this, ACTION_INDEX_EPG, null, array(PARAM_HASH => $new_id));
+        }
         return Action_Factory::composite($actions);
     }
 
@@ -506,7 +516,7 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
         $item[PARAM_CACHE] = $user_input->{self::CONTROL_CACHE_TIME};
 
         $this->plugin->set_xmltv_source_parameters($item, false);
-        $idx = $this->plugin->get_xmltv_sources(XMLTV_SOURCE_ALL)->get_idx($id);
+        $idx = $this->get_item_index($id);
 
         $actions[] = Action_Factory::change_behaviour($this->do_get_action_map());
         $actions[] = $this->invalidate_current_folder(MediaURL::decode($user_input->parent_media_url), $plugin_cookies, $idx);
@@ -606,6 +616,54 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
+     * Ids of the sources in the order of the list rows (selected first if set), see get_all_folder_items()
+     *
+     * @param Hashed_Array $all_sources
+     * @param array $selected_sources
+     * @return array
+     */
+    protected function get_items_order($all_sources, $selected_sources)
+    {
+        $order_items = array();
+        if ($this->plugin->get_bool_parameter(PARAM_SELECTED_XMLTV_FIRST, false)) {
+            foreach ($selected_sources as $id) {
+                $order_items[] = $id;
+            }
+        }
+
+        foreach ($all_sources as $id => $item) {
+            if (!in_array_id($id, $order_items)) {
+                $order_items[] = $id;
+            }
+        }
+
+        // a selected source can be missing from the list, a row is made only for an existing one
+        $rows = array();
+        foreach ($order_items as $id) {
+            $item = $all_sources->get($id);
+            if (!empty($item)) {
+                $rows[] = $id;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Row of a source in the list, to put the cursor on it
+     *
+     * @param string $id
+     * @return int -1 if not in the list
+     */
+    protected function get_item_index($id)
+    {
+        $order = $this->get_items_order($this->plugin->get_xmltv_sources(XMLTV_SOURCE_ALL), $this->plugin->get_selected_xmltv_ids());
+        // keys of numeric-looking hashes come back as int: compare as strings
+        $idx = array_search((string)$id, array_map('strval', $order), true);
+        return $idx === false ? -1 : $idx;
+    }
+
+    /**
      * @inheritDoc
      */
     public function get_all_folder_items(MediaURL $media_url, &$plugin_cookies)
@@ -624,25 +682,10 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
 
         $selected_sources = $this->plugin->get_selected_xmltv_ids();
         hd_debug_print('Selected sources: ' . implode(',', $selected_sources), true);
-        $order_items = array();
-        if ($this->plugin->get_bool_parameter(PARAM_SELECTED_XMLTV_FIRST, false)) {
-            foreach ($selected_sources as $id) {
-                $order_items[] = $id;
-            }
-            foreach ($all_sources as $id => $item) {
-                if (in_array_id($id, $order_items)) continue;
-                $order_items[] = $id;
-            }
-        } else {
-            foreach ($all_sources as $id => $item) {
-                $order_items[] = $id;
-            }
-        }
 
         $has_locks = false;
-        foreach ($order_items as $key) {
+        foreach ($this->get_items_order($all_sources, $selected_sources) as $key) {
             $item = $all_sources->get($key);
-            if (empty($item)) continue;
 
             $detailed_info = '';
             $order_key = false;

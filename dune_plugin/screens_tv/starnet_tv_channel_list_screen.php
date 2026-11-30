@@ -83,9 +83,6 @@ class Starnet_Tv_Channel_List_Screen extends Abstract_Preloaded_Regular_Screen
         $actions[GUI_EVENT_KEY_D_BLUE] = $add_to_favorite;
         $actions[GUI_EVENT_KEY_DUNE] = $add_to_favorite;
 
-        // this key used to fire event from background xmltv indexing script
-        $actions[EVENT_INDEXING_DONE] = User_Input_Handler_Registry::create_action($this, EVENT_INDEXING_DONE);
-
         $this->plugin->add_shortcuts_handlers($this, $actions);
 
         return $actions;
@@ -119,15 +116,8 @@ class Starnet_Tv_Channel_List_Screen extends Abstract_Preloaded_Regular_Screen
                 return Action_Factory::composite($actions);
 
             case GUI_EVENT_TIMER:
-                $error_action = self::get_playlist_error_action();
-                if ($error_action !== null) {
-                    return $error_action;
-                }
-
-                break;
-
-            case EVENT_INDEXING_DONE:
-                return $this->plugin->get_import_xmltv_logs_actions($plugin_cookies);
+                return $this->plugin->get_indexing_poll_actions($plugin_cookies, $this->do_get_action_map($parent_media_url),
+                    self::get_playlist_error_action());
 
             case GUI_EVENT_KEY_INFO:
                 return $this->plugin->do_show_channel_info($this, $channel_id, true);
