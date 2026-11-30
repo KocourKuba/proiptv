@@ -48,6 +48,11 @@ class api_cbilling extends api_default
     protected $keep_error_account_info = true;
 
     /**
+     * @var bool the account info has been asked for the default server in this process, see ensure_default_server()
+     */
+    protected $default_server_requested = false;
+
+    /**
      * @inheritDoc
      */
     protected function add_account_info_defs(&$defs, $handler)
@@ -112,10 +117,13 @@ class api_cbilling extends api_default
     protected function ensure_default_server()
     {
         $cur_server = $this->GetProviderParameter(MACRO_SERVER_ID);
-        if (!empty($cur_server)) {
+        if (!empty($cur_server) || $this->default_server_requested) {
             return;
         }
 
+        // asked once per process: an account without the server or a failed request is not asked again on every
+        // token request (playlist load, VOD, stream url)
+        $this->default_server_requested = true;
         $this->request_provider_info();
         $server = safe_get_value($this->account_info, array('data', 'server'));
         if (!empty($server)) {

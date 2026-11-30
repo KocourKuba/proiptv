@@ -367,7 +367,9 @@ class Curl_Wrapper
 
     /**
      * Why the last request failed, for a message to the user: the curl error when the transfer
-     * itself failed, otherwise the HTTP code (curl errno is 0 for a 404 or 421).
+     * itself failed, otherwise the HTTP code (curl errno is 0 for a 404 or 421). A request that got
+     * a good answer was rejected by the plugin (postExecAction(), the file is not written), a request
+     * without an HTTP code did not run at all (no API command): neither is an HTTP error
      *
      * @return string
      */
@@ -377,7 +379,16 @@ class Curl_Wrapper
             return 'Error code: ' . self::$error_no . "\n" . self::$error_desc;
         }
 
-        return 'HTTP error: ' . self::$http_code;
+        $http_code = (int)self::$http_code;
+        if ($http_code >= 400) {
+            return "HTTP error: $http_code";
+        }
+
+        if ($http_code === 0) {
+            return 'The request was not sent';
+        }
+
+        return "The server response is not accepted (HTTP $http_code)";
     }
 
     /**

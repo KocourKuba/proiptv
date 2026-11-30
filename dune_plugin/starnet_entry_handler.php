@@ -235,7 +235,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
                 return $this->plugin->do_edit_list_screen(static::ID, $user_input->{CONTROL_ACTION_EDIT});
 
             case ACTION_RELOAD:
-                $first_run =isset($user_input->first_run_after_boot) || isset($user_input->restore_from_sleep);
+                $first_run = isset($user_input->first_run_after_boot) || isset($user_input->restore_from_sleep);
                 if ($first_run) {
                     file_put_contents(Starnet_Epfs_Handler::first_run_path(), '');
                 }
@@ -324,8 +324,20 @@ class Starnet_Entry_Handler implements User_Input_Handler
                             file_put_contents(Starnet_Epfs_Handler::first_run_path(), '');
                         }
 
+                        // the end of background indexing with a playlist that has failed to load in this process: the
+                        // playlist is not downloaded again, the error has been shown already
+                        if (!$first_run && $this->plugin->is_channels_load_failed() && $this->take_indexing_done_marker()) {
+                            hd_debug_print('Indexing end with a failed playlist, epfs are not updated');
+                            return null;
+                        }
+
                         if (!$this->plugin->load_channels($plugin_cookies)) {
                             hd_debug_print('Failed to load channels!');
+                            // no error dialog over the screen of the user for the call at the end of indexing
+                            if (!$first_run && $this->take_indexing_done_marker()) {
+                                return null;
+                            }
+
                             return Action_Factory::show_title_dialog(
                                 TR::t('err_load_playlist'),
                                 Dune_Last_Error::get_last_error(LAST_ERROR_PLAYLIST),
@@ -374,6 +386,18 @@ class Starnet_Entry_Handler implements User_Input_Handler
     }
 
     ///////////////////////////////////////////////////////////////////////
+
+    /**
+     * The update_epfs call came at the end of background indexing (update_epfs_if_needed_flag, see
+     * Epg_Manager_Xmltv::notify_indexing_done()): its done marker is taken now or was taken by a screen timer a
+     * short time ago. Without the channels the logs are not imported
+     *
+     * @return bool
+     */
+    private function take_indexing_done_marker()
+    {
+        return Epg_Manager_Xmltv::take_indexing_done() !== null || $this->plugin->is_indexing_done_taken_recently();
+    }
 
     /**
      * r25 NewUI: items of the plugin for the popup menu of the top menu strip (MENU on an icon of the strip).
@@ -659,13 +683,16 @@ class Starnet_Entry_Handler implements User_Input_Handler
     }
 
     /**
+     * The found movies open in the NewUI view (rows) when NewUI is on (r25+), otherwise in the classic one
+     *
      * @param string $search_string
      * @param string[] $playlist_ids
      * @return array
      */
     private function run_external_search($search_string, $playlist_ids)
     {
-        return Starnet_Vod_Libraries_Screen::make_search_action($this->plugin, $search_string, $playlist_ids);
+        return Starnet_Vod_Libraries_Screen::make_search_action($this->plugin, $search_string, $playlist_ids,
+            Starnet_Epfs_Handler::is_vod_strip_supported());
     }
 
     /**

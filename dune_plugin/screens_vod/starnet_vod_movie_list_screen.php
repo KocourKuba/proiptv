@@ -223,12 +223,20 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
 
         if ($control_id === self::ACTION_CHANGE_VIEW) {
             $this->plugin->toggle_parameter(PARAM_VOD_CATALOG_COMPACT, false);
+            // the saved catalogs of the strip get the pane of the new view and the shell reads the epfs files
+            // again, as the red key of the catalog does: an invalidation keeps the geometry of an epfs pane
+            $post_action = null;
+            $catalog = User_Input_Handler_Registry::get_instance()->get_registered_handler(Starnet_Vod_Catalog_Screen::ID);
+            if ($catalog instanceof Starnet_Vod_Catalog_Screen && Starnet_Epfs_Handler::switch_vod_epf_views($catalog)) {
+                $post_action = Action_Factory::reread_all_epfs(true);
+            }
+
             // BACK shows the catalog again, but the shell keeps the pane it built: the catalog is
             // rebuilt in the new view too, as its own red key does
             return Action_Factory::invalidate_folders(array(
                 $user_input->parent_media_url,
                 Default_Dune_Plugin::get_group_media_url_str(VOD_GROUP_ID)
-            ));
+            ), $post_action);
         }
 
         if ($control_id === GUI_EVENT_TIMER) {
@@ -929,18 +937,16 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      */
     protected static function get_item_id_compact($item_id)
     {
-        $prefix_len = strlen(self::ITEM_ID_PREFIX);
-        if (strncmp($item_id, self::ITEM_ID_PREFIX, $prefix_len) === 0) {
-            // a poster of the movie list: the mode follows the prefix
-            $pos = $prefix_len;
-        } else {
-            // a tile of the catalog: <row id>: + the mode + the tail
-            $pos = strrpos($item_id, ':');
-            if ($pos === false) {
-                return null;
-            }
-
+        // a tile of the catalog: <row id>: + the mode + the tail. It is checked first: a row id is a category id
+        // of the provider and can start with the prefix of the movie list, whose ids have no ':'
+        $pos = strrpos($item_id, ':');
+        if ($pos !== false) {
             $pos++;
+        } else if (strncmp($item_id, self::ITEM_ID_PREFIX, strlen(self::ITEM_ID_PREFIX)) === 0) {
+            // a poster of the movie list: the mode follows the prefix
+            $pos = strlen(self::ITEM_ID_PREFIX);
+        } else {
+            return null;
         }
 
         $mode = (string)substr($item_id, $pos, 1);

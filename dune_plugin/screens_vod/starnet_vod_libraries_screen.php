@@ -490,12 +490,13 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      * @param Default_Dune_Plugin $plugin
      * @param string $search_string plain string or json encoded array with title and original_title
      * @param string[] $playlist_ids
-     * @param bool $rows the search is started from the catalog of the TV section: the rows view is kept
+     * @param bool $rows the search is started from the catalog of the TV section or by Play in apps with NewUI on:
+     *                   the found movies are shown in the rows view
      * @return array
      */
     public static function make_search_action($plugin, $search_string, $playlist_ids, $rows = false)
     {
-        // a classic entry (the media libraries screen, Play in apps): its movie lists keep the classic view
+        // a classic entry (the menu of the media libraries screen): its movie lists keep the classic view
         $plugin->set_vod_rows_mode($rows && is_r25_or_higher());
 
         return Starnet_Vod_Merged_Search_Screen::make_search_action($plugin, $search_string, $playlist_ids);

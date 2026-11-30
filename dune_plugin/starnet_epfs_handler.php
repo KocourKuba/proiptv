@@ -44,6 +44,8 @@ class Starnet_Epfs_Handler
     const VOD_EPF_STUB_SUFFIX = '.stub';
     // the media library epfs (hint stubs) opened by their timer or ENTER in this plugin process
     const VOD_EPF_OPENED = 'vod_epf_opened';
+    // the saved catalogs shown by the strip, rebuilt by the next update of the strip, see queue_vod_epf_refresh()
+    const VOD_EPF_REFRESH = 'vod_epf_refresh';
 
     /**
      * @var string
@@ -81,7 +83,7 @@ class Starnet_Epfs_Handler
     protected static $no_internet_epfs_created = false;
 
     /**
-     * Playlists whose media library epfs has been built (or tried) by this plugin process, see refresh_vod_epf_catalog()
+     * Playlists whose media library epfs has been built (or tried) by this plugin process, see queue_vod_epf_refresh()
      *
      * @var array playlist id => true
      */
@@ -139,8 +141,10 @@ class Starnet_Epfs_Handler
         self::ensure_no_internet_epfs_created($plugin_cookies);
 
         // the pane is built from the TV playlist. A screen that did not load it - the setup of the plugin,
-        // the list of the media libraries - would write the empty pane over the real one
-        if (self::$plugin === null || !self::$plugin->is_channels_loaded()) {
+        // the list of the media libraries - would write the empty pane over the real one. A playlist that failed
+        // to load gets the empty pane: the file may have been removed and the TV section must still have its pane
+        if (self::$plugin === null
+            || (!self::$plugin->is_channels_loaded() && !self::$plugin->is_channels_load_failed())) {
             hd_debug_print('channels are not loaded, the epfs file is not rebuilt', true);
             return null;
         }
@@ -185,6 +189,17 @@ class Starnet_Epfs_Handler
         if (!is_null($own_id) && in_array($own_id, self::get_vod_epf_libraries(), true)
             && !self::store_vod_epf_catalog($own_id, $plugin_cookies)) {
             hd_debug_print("the catalog of $own_id is not available, its epfs is kept", true);
+        }
+
+        // the saved catalogs shown by the strip since the last update
+        $libraries = self::get_vod_epf_libraries();
+        foreach (self::take_vod_epf_refresh() as $playlist_id) {
+            if (isset(self::$vod_epf_built[$playlist_id]) || !in_array($playlist_id, $libraries, true)) continue;
+
+            hd_debug_print("refresh the saved catalog of the media library $playlist_id", true);
+            if (!self::store_vod_epf_catalog($playlist_id, $plugin_cookies)) {
+                hd_debug_print("the catalog of $playlist_id is not available, its epfs is kept", true);
+            }
         }
 
         // the strip, the hint stub of every library without its catalog, the removal of the libraries that left it
@@ -254,24 +269,52 @@ class Starnet_Epfs_Handler
     }
 
     /**
-     * The saved catalog of a media library is shown by the strip: it is built again once per plugin process (once
-     * per session of the shell), so the next reading of the epfs files shows the fresh categories and the first row.
-     * The shown pane is not replaced at once: the user is inside it. The
-     * catalog built in this process already (the active playlist at the start, a library opened from its hint) is
-     * not built again, and a provider that did not answer is not asked again
+     * The saved catalog of a media library is shown by the strip: it is queued to be built again by the next update
+     * of the strip (update_epfs with the media libraries, the start of the shell), so the next reading of the epfs
+     * files shows the fresh categories and the first row. It is not built here: the shell waits for the reply of
+     * the info request, the provider would hold the pane up to its timeouts. The catalog built in this process
+     * already (the active playlist at the start, a library opened from its hint) is not queued
      *
      * @param string $playlist_id
-     * @param object $plugin_cookies
      * @return void
      */
-    public static function refresh_vod_epf_catalog($playlist_id, &$plugin_cookies)
+    public static function queue_vod_epf_refresh($playlist_id)
     {
         if (empty($playlist_id) || isset(self::$vod_epf_built[$playlist_id])) {
             return;
         }
 
-        hd_debug_print("refresh the saved catalog of the media library $playlist_id", true);
-        self::store_vod_epf_catalog($playlist_id, $plugin_cookies);
+        $playlist_id = (string)$playlist_id;
+        $queued = self::read_vod_epf_refresh();
+        if (in_array($playlist_id, $queued, true)) {
+            return;
+        }
+
+        hd_debug_print("the saved catalog of the media library $playlist_id is queued for the refresh", true);
+        $queued[] = $playlist_id;
+        if (file_put_contents(get_temp_path(self::VOD_EPF_REFRESH), json_encode($queued)) === false) {
+            hd_debug_print('failed to write the media library refresh queue', true);
+        }
+    }
+
+    /**
+     * @return string[] the queued playlist ids, the queue is emptied
+     */
+    private static function take_vod_epf_refresh()
+    {
+        $queued = self::read_vod_epf_refresh();
+        safe_unlink(get_temp_path(self::VOD_EPF_REFRESH));
+        return $queued;
+    }
+
+    /**
+     * @return string[]
+     */
+    private static function read_vod_epf_refresh()
+    {
+        $path = get_temp_path(self::VOD_EPF_REFRESH);
+        $queued = is_file($path) ? json_decode((string)file_get_contents($path), true) : null;
+        return is_array($queued) ? $queued : array();
     }
 
     /**
@@ -830,7 +873,8 @@ class Starnet_Epfs_Handler
             return;
         }
 
-        if (!self::$plugin->is_channels_loaded()) {
+        // a playlist that has just failed to load is not downloaded again, update_epfs_file() writes the empty pane
+        if (!self::$plugin->is_channels_loaded() && !self::$plugin->is_channels_load_failed()) {
             hd_debug_print('channels are not loaded, they are loaded for the epfs rebuild', true);
             self::$plugin->load_channels($plugin_cookies);
         }
@@ -850,6 +894,7 @@ class Starnet_Epfs_Handler
         // the strip of the TV section and the media libraries it switches to
         safe_unlink(self::$dir_path . '/' . self::VOD_MENU_CONFIG);
         self::clear_vod_epf_opened();
+        safe_unlink(get_temp_path(self::VOD_EPF_REFRESH));
         foreach (glob_dir(self::$dir_path, '/^' . Default_Dune_Plugin::VOD_EPF_PREFIX . '.*\.json(\.stub)?$/') as $path) {
             safe_unlink($path);
         }

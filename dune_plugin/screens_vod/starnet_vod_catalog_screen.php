@@ -616,15 +616,40 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             $row = $this->make_catalog_row($row_id,
                 array_flip($this->plugin->get_channels_order(VOD_FAV_GROUP_ID)), $this->get_list_ids());
         } else {
-            // a row of a saved pane that the provider does not have anymore. The reply keeps the ids of the stub it
-            // replaces: the group of its title row on the left and the item ids of the row. A row in an unknown group
-            // crashes the shell (SIGSEGV in string_set_remove)
+            // a row of a saved pane that the provider does not have anymore
             hd_debug_print("Unknown row: $id");
-            $row = $this->make_row_from_items($id, '', self::GROUP_PREFIX . $row_id,
-                array(Rows_Factory::add_regular_item($this->make_item_id($row_id, self::ITEM_NOTE), self::ROWS_FAILED_URL, TR::load('vod_catalog_row_failed'))));
+            $row = $this->make_failed_row($id);
         }
 
         return array(PluginFolderRows::rows => array($row));
+    }
+
+    /**
+     * The reply for the lazy rows of a saved pane whose media library can not be selected (a removed playlist,
+     * a VOD that is not available): the failed row, not the rows of the library selected before
+     *
+     * @param array $row_ids
+     * @return array
+     */
+    public function get_failed_folder_rows($row_ids)
+    {
+        $id = isset($row_ids[0]) ? (string)$row_ids[0] : '';
+        hd_debug_print("Media library is not available, failed row: $id");
+        return array(PluginFolderRows::rows => array($this->make_failed_row($id)));
+    }
+
+    /**
+     * The failed row keeps the ids of the stub it replaces: the group of its title row on the left and the item ids
+     * of the row. A row in an unknown group crashes the shell (SIGSEGV in string_set_remove)
+     *
+     * @param string $id
+     * @return array
+     */
+    protected function make_failed_row($id)
+    {
+        $row_id = (string)substr($id, strlen(self::ITEMS_ROW_PREFIX));
+        return $this->make_row_from_items($id, '', self::GROUP_PREFIX . $row_id,
+            array(Rows_Factory::add_regular_item($this->make_item_id($row_id, self::ITEM_NOTE), self::ROWS_FAILED_URL, TR::load('vod_catalog_row_failed'))));
     }
 
     /**

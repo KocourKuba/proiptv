@@ -156,6 +156,11 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     protected $channels_loaded = false;
 
     /**
+     * @var bool the last load_channels() of this process has failed
+     */
+    protected $channels_load_failed = false;
+
+    /**
      * @var string
      */
     private $default_channel_icon_classic = DEFAULT_CHANNEL_ICON_PATH;
@@ -254,8 +259,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $result = User_Input_Handler_Registry::get_instance()->handle_user_input($user_input, $plugin_cookies);
 
         if (!is_null($epf_playlist_id)) {
-            // after the reply is built: only the file is written, the shown pane is not replaced while the user is in it
-            Starnet_Epfs_Handler::refresh_vod_epf_catalog($epf_playlist_id, $plugin_cookies);
+            // only queued: the provider is not asked while the shell waits for this reply
+            Starnet_Epfs_Handler::queue_vod_epf_refresh($epf_playlist_id);
         }
 
         return $result;
@@ -314,9 +319,14 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         if (!is_null($epf_playlist_id)) {
             // lazy rows of the media library epfs of the TV section: the catalog screen and the VOD context
             // of the playlist this epfs shows
-            $this->select_vod_playlist($epf_playlist_id);
+            $selected = $this->select_vod_playlist($epf_playlist_id);
             $media_url = MediaURL::decode(Starnet_Vod_Category_List_Screen::make_group_media_url_str(VOD_GROUP_ID));
+            /** @var Starnet_Vod_Catalog_Screen $screen */
             $screen = $this->get_screen_by_id(Starnet_Vod_Catalog_Screen::ID);
+            if (!$selected) {
+                // the VOD context selected before would answer with the rows of another library
+                return $screen->get_failed_folder_rows($row_ids);
+            }
         } else {
             $media_url = MediaURL::decode($media_url_str);
             $screen = $this->get_screen_by_url($media_url);
@@ -733,6 +743,16 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     public function is_channels_loaded()
     {
         return $this->channels_loaded;
+    }
+
+    /**
+     * The last load_channels() of this process has failed: the playlist is not loaded again for the epfs rebuild
+     *
+     * @return bool
+     */
+    public function is_channels_load_failed()
+    {
+        return $this->channels_load_failed;
     }
 
     /**
@@ -1646,6 +1666,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             return true;
         }
 
+        $this->channels_load_failed = false;
         $this->init_plugin();
 
         $playlist_id = $this->get_active_playlist_id();
@@ -1657,11 +1678,13 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         // Init playlist db
         if (!$this->init_playlist_settings_db()) {
+            $this->channels_load_failed = true;
             return false;
         }
 
         $playlist_state = $this->init_playlist_db($reload_playlist);
         if ($playlist_state === 0) {
+            $this->channels_load_failed = true;
             return false;
         }
 
@@ -5174,9 +5197,10 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
     /**
      * The rows view (catalog, rows of movies) instead of the classic VOD screens: r25+ and the media library
-     * is opened from the strip of the TV section (see Starnet_Vod_Libraries_Screen::open_epf_library()).
-     * The classic entries (the VOD group of the TV list, the media libraries entry point, the searches) turn
-     * it off and keep the classic screens.
+     * is opened from the strip of the TV section (see Starnet_Vod_Libraries_Screen::open_epf_library()), or the
+     * search is started from its catalog or by Play in apps with NewUI on. The classic entries (the VOD group of
+     * the TV list, the media libraries entry point and the search from its menu) turn it off and keep the
+     * classic screens.
      *
      * @return bool
      */

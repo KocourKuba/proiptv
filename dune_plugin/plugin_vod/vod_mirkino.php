@@ -47,6 +47,11 @@ class vod_mirkino extends vod_standard
     protected $jfc;
 
     /**
+     * @var bool a request for the category list has failed, the list is read again on the next request
+     */
+    protected $categories_incomplete = false;
+
+    /**
      * @inheritDoc
      */
     public function init_vod($provider)
@@ -250,14 +255,24 @@ class vod_mirkino extends vod_standard
     {
         hd_debug_print(null, true);
 
-        // categories are requested on every VOD screen build, they are read once per the VOD context
-        if (isset($this->category_index)) {
+        // categories are requested on every VOD screen build, they are read once per the VOD context.
+        // A list with a failed request is read again
+        if (isset($this->category_index) && !$this->categories_incomplete) {
             return true;
         }
 
-        $collections = safe_get_value($this->jfc->getUserViews(), 'Items', array());
+        // the server always answers with Items, an empty answer is a failed request
+        $views = $this->jfc->getUserViews();
+        if (!isset($views['Items']) || !is_array($views['Items'])) {
+            $this->category_index = null;
+            Dune_Last_Error::set_last_error(LAST_ERROR_VOD_LIST, "Can't get the collections of the server");
+            hd_debug_print("Can't get the collections of the server");
+            return false;
+        }
+
+        $this->categories_incomplete = false;
         $this->category_index = array();
-        foreach ($collections as $collection) {
+        foreach ($views['Items'] as $collection) {
             if (safe_get_value($collection, 'Type') != "CollectionFolder") continue;
 
             // The collection type is checked before the count request: collections are counted
@@ -285,7 +300,13 @@ class vod_mirkino extends vod_standard
             );
 
             $items = $this->jfc->getItems($query_params);
-            $movie_count = safe_get_value($items, 'TotalRecordCount');
+            if (!isset($items['TotalRecordCount'])) {
+                // failed request: the collection is left out for now, the list is read again next time
+                $this->categories_incomplete = true;
+                continue;
+            }
+
+            $movie_count = $items['TotalRecordCount'];
             if (empty($movie_count)) continue;
 
             $sid .= '_' . $category_type;
