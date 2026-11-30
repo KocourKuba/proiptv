@@ -164,6 +164,13 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     {
         $control_id = $user_input->control_id;
 
+        // the catalog is the rows view only: the screens opened from it (a row, a movie) must use it too. A classic
+        // entry (the media libraries screen, the search in several libraries) turns the mode off, and a catalog
+        // saved in the epfs is shown again without open_epf_library() that turns it on
+        if ($this->plugin->is_plugin_inited() && !$this->plugin->get_bool_parameter(PARAM_VOD_ROWS_MODE, false)) {
+            $this->plugin->set_vod_rows_mode(true);
+        }
+
         switch ($control_id) {
             case GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE:
                 return $this->update_rows_info($user_input);
@@ -176,6 +183,13 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
 
             case self::ACTION_CHANGE_VIEW:
                 $this->plugin->toggle_parameter(PARAM_VOD_CATALOG_COMPACT, false);
+                if (Default_Dune_Plugin::get_vod_epf_playlist_id($user_input->parent_media_url) !== null
+                    && Starnet_Epfs_Handler::switch_vod_epf_views($this)) {
+                    // the catalog of the strip is the pane of its epfs file: an invalidation asks only its rows, the
+                    // geometry of the view (the art) stays. The saved catalogs get the pane of the new view and the
+                    // shell reads the epfs files again
+                    return Action_Factory::reread_all_epfs(true);
+                }
                 return Action_Factory::invalidate_folders(array($user_input->parent_media_url));
 
             case self::ACTION_GREEN_KEY:
@@ -504,7 +518,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         }
 
         $action = User_Input_Handler_Registry::create_screen_action(Starnet_Vod_Libraries_Screen::ID,
-            ACTION_SHOW_SEARCH_DLG, TR::t('vod_search_all_libraries'));
+            ACTION_SHOW_SEARCH_DLG, TR::t('vod_search_all_libraries'), array(PARAM_FROM_TV => 1));
         if (!is_null($action)) {
             $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($action, TR::t('vod_search_all_libraries'), 'search.png');
         }
@@ -940,6 +954,45 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         Rows_Factory::set_item_params_template($pane, self::PARAMS_ID, $params);
 
         return $pane;
+    }
+
+    /**
+     * A saved catalog (the epfs file of a media library) in the current view: the pane of the view and the view
+     * mode in the tile ids, see make_item_id(). The rows are kept, no provider is asked
+     *
+     * @param array $view folder view decoded from the epfs file
+     * @return array|null null - not a catalog
+     */
+    public function convert_epf_view($view)
+    {
+        if (!isset($view[PluginFolderView::data][PluginRowsFolderView::pane][PluginRowsPane::rows])) {
+            return null;
+        }
+
+        $pane = $view[PluginFolderView::data][PluginRowsFolderView::pane];
+        $mode = $this->is_compact_view() ? self::ITEM_ID_MODE_COMPACT : self::ITEM_ID_MODE_FULL;
+        $rows = $pane[PluginRowsPane::rows];
+        foreach ($rows as &$row) {
+            if (!isset($row[PluginRow::data][PluginRegularRow::items])) continue;
+
+            foreach ($row[PluginRow::data][PluginRegularRow::items] as &$item) {
+                $id = (string)safe_get_value($item, PluginRegularItem::id, '');
+                $pos = strrpos($id, ':');
+                if ($pos === false || !isset($id[$pos + 1])) continue;
+
+                $old_mode = $id[$pos + 1];
+                if ($old_mode === self::ITEM_ID_MODE_COMPACT || $old_mode === self::ITEM_ID_MODE_FULL) {
+                    $id[$pos + 1] = $mode;
+                    $item[PluginRegularItem::id] = $id;
+                }
+            }
+            unset($item);
+        }
+        unset($row);
+
+        $view[PluginFolderView::data][PluginRowsFolderView::pane] =
+            $this->get_catalog_pane($rows, empty($pane[PluginRowsPane::header_enabled]));
+        return $view;
     }
 
     ///////////////////////////////////////////////////////////////////////

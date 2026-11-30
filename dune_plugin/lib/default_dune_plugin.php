@@ -3545,6 +3545,27 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      */
     public function playlist_menu_items($handler, &$menu_items, $is_classic)
     {
+        $menu_items[] = $this->playlist_reload_menu_item($handler);
+
+        if (!$is_classic || $this->get_parameter(PARAM_PLAYLIST_FIRST, SwitchOnOff::off) === SwitchOnOff::off) {
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
+                ACTION_ITEMS_EDIT,
+                TR::t('select_edit_playlists'),
+                'm3u_file.png',
+                array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
+        }
+        $menu_items[] = Control_Factory::menu_separator();
+    }
+
+    /**
+     * "Playlist: <name>" with the provider logo: reloads the active playlist (ACTION_RELOAD with PARAM_CLEAR_PLAYLIST
+     * of the handler)
+     *
+     * @param User_Input_Handler $handler
+     * @return array
+     */
+    public function playlist_reload_menu_item($handler)
+    {
         $icon_file = 'refresh.png';
         $playlist_parameters = $this->get_playlist_parameters($this->get_active_playlist_id());
         $title = safe_get_value($playlist_parameters, PARAM_NAME);
@@ -3566,19 +3587,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             }
         }
 
-        $title = TR::t('playlist_name_msg__1', $title);
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
-            ACTION_RELOAD, $title, $icon_file,
+        return User_Input_Handler_Registry::create_popup_item($handler,
+            ACTION_RELOAD, TR::t('playlist_name_msg__1', $title), $icon_file,
             array(PARAM_CLEAR_PLAYLIST => true));
-
-        if (!$is_classic || $this->get_parameter(PARAM_PLAYLIST_FIRST, SwitchOnOff::off) === SwitchOnOff::off) {
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
-                ACTION_ITEMS_EDIT,
-                TR::t('select_edit_playlists'),
-                'm3u_file.png',
-                array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
-        }
-        $menu_items[] = Control_Factory::menu_separator();
     }
 
     ///////////////////////////////////////////////////////////////////////

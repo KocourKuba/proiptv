@@ -50,6 +50,14 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     // the loading window is shown for this time before the catalog is built inside its next tick
     const LOAD_TICK_MS = 300;
 
+    /**
+     * The search dialog is opened from the catalog of the TV section (NewUI): the found movies keep the rows view.
+     * The text field of the dialog sends no params, so the origin is kept here until the search runs
+     *
+     * @var bool
+     */
+    protected $search_from_rows = false;
+
     ///////////////////////////////////////////////////////////////////////
 
     /**
@@ -99,6 +107,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         if ($user_input->control_id === ACTION_SHOW_SEARCH_DLG) {
+            $this->search_from_rows = (bool)safe_get_value($user_input, PARAM_FROM_TV, 0);
             return $this->show_search_dlg();
         }
 
@@ -471,7 +480,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         return Action_Factory::close_dialog_and_run(
-            self::make_search_action($this->plugin, $search_string, $playlist_ids));
+            self::make_search_action($this->plugin, $search_string, $playlist_ids, $this->search_from_rows));
     }
 
     /**
@@ -481,12 +490,13 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      * @param Default_Dune_Plugin $plugin
      * @param string $search_string plain string or json encoded array with title and original_title
      * @param string[] $playlist_ids
+     * @param bool $rows the search is started from the catalog of the TV section: the rows view is kept
      * @return array
      */
-    public static function make_search_action($plugin, $search_string, $playlist_ids)
+    public static function make_search_action($plugin, $search_string, $playlist_ids, $rows = false)
     {
-        // the search is not the TV pane: its movie lists keep the classic view
-        $plugin->set_vod_rows_mode(false);
+        // a classic entry (the media libraries screen, Play in apps): its movie lists keep the classic view
+        $plugin->set_vod_rows_mode($rows && is_r25_or_higher());
 
         return Starnet_Vod_Merged_Search_Screen::make_search_action($plugin, $search_string, $playlist_ids);
     }

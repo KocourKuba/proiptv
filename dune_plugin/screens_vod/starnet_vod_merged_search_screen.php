@@ -355,7 +355,7 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         }
 
         if ($next >= $total) {
-            return self::finish_search($search_string, $playlist_ids, $count, $movie, $failed);
+            return self::finish_search($this->plugin, $search_string, $playlist_ids, $count, $movie, $failed);
         }
 
         // json_encode() returns null on invalid UTF-8 of the provider strings: do not lose the movie this way
@@ -378,8 +378,10 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     /**
      * All selected media libraries are asked: the merged result opens, or the only movie found. When nothing
      * is collected, the 'err_load_vod' dialog is shown if every library failed, the 'Nothing found' dialog
-     * otherwise
+     * otherwise. In the rows view (the search is started from the catalog of the TV section) the result opens as
+     * a catalog with a row per media library, see Starnet_Vod_Merged_Rows_Screen
      *
+     * @param Default_Dune_Plugin $plugin
      * @param string $search_string
      * @param string[] $playlist_ids
      * @param int $count
@@ -387,7 +389,7 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
      * @param int $failed
      * @return array
      */
-    private static function finish_search($search_string, $playlist_ids, $count, $movie, $failed)
+    private static function finish_search($plugin, $search_string, $playlist_ids, $count, $movie, $failed)
     {
         $caption = self::make_caption($search_string);
         hd_debug_print("Search finished, movies found: $count, failed libraries: $failed");
@@ -417,8 +419,63 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         // reached with two or more libraries, or with a single found movie whose fields could not be
         // carried in the params (json_encode failed): the cache already holds that page, so it opens
         self::complete_search_cache($search_string, $playlist_ids);
-        return Action_Factory::close_dialog_and_run(
-            Action_Factory::open_folder(self::make_media_url_str($search_string, $playlist_ids), $caption));
+        $media_url_str = $plugin->is_vod_rows_enabled()
+            ? Starnet_Vod_Merged_Rows_Screen::make_media_url_str($search_string, $playlist_ids)
+            : self::make_media_url_str($search_string, $playlist_ids);
+
+        return Action_Factory::close_dialog_and_run(Action_Factory::open_folder($media_url_str, $caption));
+    }
+
+    /**
+     * Collected result of the search by media library, in the order of the playlists: playlist id =>
+     * array('name' => name of the media library, 'movies' => Short_Movie[]). The libraries without movies are left out.
+     * Only the collected first pages: the rest of a library is paged by its own search list
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param string $search_string
+     * @param string[] $playlist_ids
+     * @return array
+     */
+    public static function get_collected_libraries($plugin, $search_string, $playlist_ids)
+    {
+        if (is_null(self::$search) || self::$search['key'] !== self::make_key($search_string, $playlist_ids)) {
+            if (!self::load_search_cache($search_string, $playlist_ids)) {
+                self::start_search($plugin, $search_string, $playlist_ids);
+            }
+        }
+
+        $libraries = array();
+        foreach ($playlist_ids as $playlist_id) {
+            if (isset(self::$search['libraries'][$playlist_id])) {
+                $libraries[$playlist_id] = array('name' => self::$search['libraries'][$playlist_id]['name'], 'movies' => array());
+            }
+        }
+
+        foreach (self::$search['movies'] as $entry) {
+            list($playlist_id, $movie) = $entry;
+            if (isset($libraries[$playlist_id])) {
+                $libraries[$playlist_id]['movies'][] = $movie;
+            }
+        }
+
+        foreach ($libraries as $playlist_id => $library) {
+            if (empty($library['movies'])) {
+                unset($libraries[$playlist_id]);
+            }
+        }
+
+        return $libraries;
+    }
+
+    /**
+     * Caption of the search result
+     *
+     * @param string $search_string
+     * @return string
+     */
+    public static function get_search_caption($search_string)
+    {
+        return self::make_caption($search_string);
     }
 
     /**

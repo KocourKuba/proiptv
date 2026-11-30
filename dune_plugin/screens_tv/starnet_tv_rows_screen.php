@@ -1780,7 +1780,8 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             // popup menu for left side list
             hd_debug_print('in menu side', true);
 
-            $this->plugin->playlist_menu_items($this, $menu_items, false);
+            // the reload and the choice of the playlist are in the popup menu of the strip (user's request), see
+            // Starnet_Entry_Handler::get_topmenu_popup_action()
 
             $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($this->plugin->new_search($this),
                 TR::t('search'), 'search.png');

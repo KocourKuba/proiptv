@@ -219,6 +219,36 @@ class Starnet_Epfs_Handler
     }
 
     /**
+     * The view of the catalogs is switched (the red key): every saved catalog gets the pane of the new view, the hint
+     * stubs are kept. Only the files are rewritten, the shell has to read them again
+     *
+     * @param Starnet_Vod_Catalog_Screen $screen
+     * @return bool true when a catalog file has been rewritten
+     */
+    public static function switch_vod_epf_views($screen)
+    {
+        if (!self::$enabled) {
+            return false;
+        }
+
+        $changed = false;
+        $files = glob(self::$dir_path . '/' . Default_Dune_Plugin::VOD_EPF_PREFIX . '*.json');
+        foreach (is_array($files) ? $files : array() as $path) {
+            if (self::is_vod_epf_stub_file($path)) continue;
+
+            $view = json_decode((string)@file_get_contents($path), true);
+            $view = is_array($view) ? $screen->convert_epf_view($view) : null;
+            if (is_null($view)) continue;
+
+            self::write_epfs_view(basename($path, '.json'), $view);
+            $changed = true;
+        }
+
+        hd_debug_print('the saved catalogs are switched to the ' . ($changed ? 'new view' : 'new view: nothing to switch'), true);
+        return $changed;
+    }
+
+    /**
      * The saved catalog of a media library is shown by the strip: it is built again once per plugin process (once
      * per session of the shell), so the next reading of the epfs files shows the fresh categories and the first row.
      * The shown pane is not replaced at once: the user is inside it. The
@@ -571,12 +601,19 @@ class Starnet_Epfs_Handler
     private static function write_rows_menu_config($libraries)
     {
         // text items (no small_icon_url), like the DUNE HD / ANDROID tabs of the shell's Applications section
+        // the TV item is named after the active playlist, "TV" when it has no name (user's request)
+        $tv_caption = (string)safe_get_value(
+            self::$plugin->get_playlist_parameters(self::$plugin->get_active_playlist_id()), PARAM_NAME, '');
+        if (trim($tv_caption) === '') {
+            $tv_caption = TR::load('tv_rows_top_tv');
+        }
+
         $items = array();
         $items[] = array(
             'type' => 'plugin',
             'name' => self::$epf_id,
             'epf_id' => self::$epf_id,
-            'caption' => TR::load('tv_rows_top_tv'),
+            'caption' => $tv_caption,
             'left' => 50,
         );
 

@@ -240,7 +240,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
                     file_put_contents(Starnet_Epfs_Handler::first_run_path(), '');
                 }
 
-                if (!$this->plugin->load_channels($plugin_cookies)) {
+                // PARAM_CLEAR_PLAYLIST: "Playlist: <name>" of the popup menu of the strip loads the playlist again
+                if (!$this->plugin->load_channels($plugin_cookies, isset($user_input->{PARAM_CLEAR_PLAYLIST}))) {
                     hd_debug_print('Failed to load channels!');
                     return Action_Factory::show_title_dialog(
                         TR::t('err_load_playlist'),
@@ -377,6 +378,12 @@ class Starnet_Entry_Handler implements User_Input_Handler
             return null;
         }
 
+        // the reload and the choice of the playlist, moved here from the popup menu of the TV pane
+        $this->plugin->init_plugin();
+        if ($this->plugin->get_active_playlist_id() !== null) {
+            $menu_items[] = $this->plugin->playlist_reload_menu_item($this);
+        }
+
         $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
             ACTION_ITEMS_EDIT,
             TR::t('topmenu_select_edit_playlists'),
@@ -385,7 +392,6 @@ class Starnet_Entry_Handler implements User_Input_Handler
 
         // all media libraries in the strip: their show settings (which ones and in what order),
         // only on the items of the strip, not on the TV tab of the shell
-        $this->plugin->init_plugin();
         if (strpos($item_id, $prefix) === 0 && $this->plugin->get_bool_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, false)) {
             $action = User_Input_Handler_Registry::create_screen_action(Starnet_Vod_Libraries_Screen::ID,
                 Starnet_Vod_Libraries_Screen::ACTION_SHOW_SETUP, TR::t('vod_libraries_setup'), array(PARAM_FROM_TV => 1));
