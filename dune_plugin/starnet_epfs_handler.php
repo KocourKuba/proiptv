@@ -703,15 +703,7 @@ class Starnet_Epfs_Handler
         // of their playlists
         $own_id = (string)self::$plugin->get_active_playlist_id();
         foreach ($libraries as $playlist_id) {
-            if ($playlist_id === $own_id) {
-                $caption = TR::load('tv_rows_top_vod');
-            } else {
-                $caption = safe_get_value(self::$plugin->get_playlist_parameters($playlist_id), PARAM_NAME, '');
-                if (empty($caption)) {
-                    $library = self::get_vod_library_info($playlist_id);
-                    $caption = $library[PARAM_NAME];
-                }
-            }
+            $caption = $playlist_id === $own_id ? TR::load('tv_rows_top_vod') : self::get_vod_library_caption($playlist_id);
 
             $items[] = array(
                 'type' => 'plugin',
@@ -733,6 +725,24 @@ class Starnet_Epfs_Handler
             ),
             'rows_menu_items' => $items));
         return self::write_file_if_changed(self::$dir_path . '/' . self::VOD_MENU_CONFIG, $config);
+    }
+
+    /**
+     * Caption of a media library of another playlist in the strip: the name of its playlist, the name of the
+     * library (playlist and provider) when the playlist has no name
+     *
+     * @param string $playlist_id
+     * @return string
+     */
+    public static function get_vod_library_caption($playlist_id)
+    {
+        $caption = safe_get_value(self::$plugin->get_playlist_parameters($playlist_id), PARAM_NAME, '');
+        if (empty($caption)) {
+            $library = self::get_vod_library_info($playlist_id);
+            $caption = $library[PARAM_NAME];
+        }
+
+        return $caption;
     }
 
     /**

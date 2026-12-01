@@ -384,7 +384,7 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
      */
     protected function create_popup_menu($group_id)
     {
-        $title = TR::t('playlist_name_msg__1', TR::t(VOD_GROUP_CAPTION));
+        $title = TR::t('playlist_vod_reload');
         $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_RELOAD, $title, 'refresh.png');
 
         $menu_items[] = Control_Factory::menu_separator();

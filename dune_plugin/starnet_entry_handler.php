@@ -54,6 +54,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
     const ACTION_EXTERNAL_SEARCH_SELECTED = 'external_search_selected';
     const ACTION_PLAY_RECENT = 'play_recent'; // an item of the watch history of the box, see Movie::get_movie_play_info()
     const ACTION_TOPMENU_POPUP = 'topmenu_popup'; // r25 NewUI, this action coded in manifest (global_actions/topmenu_popup_menu)
+    const ACTION_RELOAD_VOD_LIBRARY = 'reload_vod_library'; // r25 NewUI, the popup menu of a media library in the strip
     const VOD_SEARCH_CONFIG_ID = 'proiptv_vod_search';
     const OLD_LINK = "aHR0cHM6Ly9naXRodWIuY29tL0tvY291ckt1YmEvcHJvaXB0dg==";
 
@@ -254,6 +255,9 @@ class Starnet_Entry_Handler implements User_Input_Handler
                 Action_Factory::invalidate_epfs_folders($plugin_cookies);
                 return Action_Factory::composite($actions);
 
+            case self::ACTION_RELOAD_VOD_LIBRARY:
+                return $this->reload_vod_library($user_input, $plugin_cookies);
+
             case self::ACTION_CONTINUE_UNINSTALL:
                 $action = HD::color_palette_restore();
                 if ($action === null) break;
@@ -418,17 +422,22 @@ class Starnet_Entry_Handler implements User_Input_Handler
             return null;
         }
 
-        // the reload and the choice of the playlist, moved here from the popup menu of the TV pane
-        $this->plugin->init_plugin();
-        if ($this->plugin->get_active_playlist_id() !== null) {
-            $menu_items[] = $this->plugin->playlist_reload_menu_item($this);
-        }
+        // a media library of the strip: its reload, moved here from the popup menu of its catalog
+        $vod_playlist_id = strpos($item_id, $prefix) === 0
+            ? Default_Dune_Plugin::get_vod_epf_playlist_id(substr($item_id, strlen($prefix))) : null;
 
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-            ACTION_ITEMS_EDIT,
-            TR::t('topmenu_select_edit_playlists'),
-            'm3u_file.png',
-            array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
+        // the choice and the reload of the playlist, moved here from the popup menu of the TV pane. The choice is
+        // not shown on a media library of another playlist (user's choice)
+        $this->plugin->init_plugin();
+        $active_id = $this->plugin->get_active_playlist_id();
+        $menu_items = array();
+        if (is_null($vod_playlist_id) || $vod_playlist_id === (string)$active_id) {
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                ACTION_ITEMS_EDIT,
+                TR::t('topmenu_select_edit_playlists'),
+                'm3u_file.png',
+                array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
+        }
 
         // all media libraries in the strip: their show settings (which ones and in what order),
         // only on the items of the strip, not on the TV tab of the shell
@@ -441,7 +450,70 @@ class Starnet_Entry_Handler implements User_Input_Handler
             }
         }
 
+        // the reload is the last item of the plugin (user's choice). A media library has only its own reload,
+        // not the reload of the IPTV playlist
+        if (!is_null($vod_playlist_id)) {
+            $menu_items[] = $this->vod_library_reload_menu_item($vod_playlist_id);
+        } else if ($active_id !== null) {
+            $menu_items[] = $this->plugin->playlist_reload_menu_item($this);
+        }
+
         return Action_Factory::add_menu_items($menu_items);
+    }
+
+    /**
+     * "Refresh media library playlist" for the own media library of the strip, the name of the media library
+     * (as in the strip) for a library of another playlist
+     *
+     * @param string $playlist_id
+     * @return array
+     */
+    private function vod_library_reload_menu_item($playlist_id)
+    {
+        if ($playlist_id === (string)$this->plugin->get_active_playlist_id()) {
+            $title = TR::t('playlist_vod_reload');
+        } else {
+            $title = TR::t('playlist_vod_name_msg__1', Starnet_Epfs_Handler::get_vod_library_caption($playlist_id));
+        }
+
+        return User_Input_Handler_Registry::create_popup_item($this, self::ACTION_RELOAD_VOD_LIBRARY, $title,
+            'refresh.png', array(PARAM_PLAYLIST_ID => $playlist_id));
+    }
+
+    /**
+     * The media library of the strip is loaded again (the query cache of the playlist is cleared), its catalog is
+     * saved as its epfs and the shell reads the epfs files again: the pane shows the fresh catalog
+     *
+     * @param object $user_input
+     * @param object $plugin_cookies
+     * @return array
+     */
+    private function reload_vod_library($user_input, &$plugin_cookies)
+    {
+        $playlist_id = (string)safe_get_value($user_input, PARAM_PLAYLIST_ID, '');
+        hd_debug_print("reload the media library of the strip: $playlist_id");
+
+        $this->plugin->init_plugin();
+        if ($playlist_id === '') {
+            $enabled = false;
+        } else if ($playlist_id === (string)$this->plugin->get_active_playlist_id()) {
+            $enabled = $this->plugin->init_vod_context(true);
+        } else {
+            $context = $this->plugin->get_vod_context($playlist_id, true);
+            $enabled = !is_null($context) && $context->enabled;
+        }
+
+        if (!$enabled) {
+            return Action_Factory::show_title_dialog(TR::t('err_load_vod'), TR::t('err_vod_not_available'));
+        }
+
+        if (!Starnet_Epfs_Handler::store_vod_epf_catalog($playlist_id, $plugin_cookies)) {
+            $error = Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST);
+            return Action_Factory::show_title_dialog(TR::t('err_load_vod'),
+                empty($error) ? TR::t('err_vod_not_available') : $error);
+        }
+
+        return Action_Factory::reread_all_epfs(true);
     }
 
     /**

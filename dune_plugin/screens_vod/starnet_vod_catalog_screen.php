@@ -484,12 +484,16 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             }
         }
 
-        $menu_items[] = Control_Factory::menu_separator();
+        // the catalog of the strip is reloaded from the popup menu of its item in the strip (see
+        // Starnet_Entry_Handler::get_topmenu_popup_action()), the catalog opened as a folder keeps the item
+        $url_str = (string)safe_get_value($user_input, 'parent_media_url', '');
+        if (is_null(Default_Dune_Plugin::get_vod_epf_playlist_id($url_str))) {
+            $menu_items[] = Control_Factory::menu_separator();
+            $title = TR::t('playlist_vod_reload');
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_RELOAD, $title, 'refresh.png');
+        }
 
-        $title = TR::t('playlist_name_msg__1', TR::t(VOD_GROUP_CAPTION));
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_RELOAD, $title, 'refresh.png');
-
-        return Action_Factory::show_popup_menu($menu_items);
+        return empty($menu_items) ? null : Action_Factory::show_popup_menu($menu_items);
     }
 
     /**
