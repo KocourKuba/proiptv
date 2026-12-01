@@ -3597,37 +3597,16 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     }
 
     /**
-     * "Playlist: <name>" with the provider logo: reloads the active playlist (ACTION_RELOAD with PARAM_CLEAR_PLAYLIST
-     * of the handler)
+     * "Refresh IPTV playlist" with the refresh icon, as the reload of a media library: reloads the active playlist
+     * (ACTION_RELOAD with PARAM_CLEAR_PLAYLIST of the handler)
      *
      * @param User_Input_Handler $handler
      * @return array
      */
     public function playlist_reload_menu_item($handler)
     {
-        $icon_file = 'refresh.png';
-        $playlist_parameters = $this->get_playlist_parameters($this->get_active_playlist_id());
-        $title = safe_get_value($playlist_parameters, PARAM_NAME);
-        if (safe_get_value($playlist_parameters, PARAM_TYPE) === PARAM_PROVIDER) {
-            $provider = $this->create_provider_class(safe_get_value($playlist_parameters, PARAM_PROVIDER));
-            if (!is_null($provider)) {
-                if ($title !== $provider->getName()) {
-                    $title .= " ({$provider->getName()})";
-                }
-                $icon_file = $provider->getLogo();
-
-                $playlists = $provider->GetPlaylistsIptv();
-                $provider_playlist_id = safe_get_value($playlist_parameters, PARAM_PLAYLIST_IPTV_ID);
-                // a provider without iptv playlists (e.g. VOD only) has no playlist id
-                if (!empty($provider_playlist_id) && $provider_playlist_id !== PARAM_DEFAULT_CONFIG_PLAYLIST_ID
-                    && isset($playlists[$provider_playlist_id][COLUMN_NAME])) {
-                    $title .= " - {$playlists[$provider_playlist_id][COLUMN_NAME]}";
-                }
-            }
-        }
-
         return User_Input_Handler_Registry::create_popup_item($handler,
-            ACTION_RELOAD, TR::t('playlist_name_msg__1', $title), $icon_file,
+            ACTION_RELOAD, TR::t('playlist_iptv_reload'), 'refresh.png',
             array(PARAM_CLEAR_PLAYLIST => true));
     }
 
