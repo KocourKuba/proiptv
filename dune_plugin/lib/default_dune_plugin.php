@@ -1407,12 +1407,20 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $db_file = get_data_path($plugin_orders_name);
         hd_debug_print("Playlist DB: $plugin_orders_name");
 
+        // set when the check below has already downloaded and parsed a changed playlist
+        $playlist_reloaded = false;
         if ($this->sql_playlist && $db_file === $this->sql_playlist->get_db_path()) {
             // attach to playlist db. if db not exist it will be created
-            if (!$force_reload_playlist && $this->load_and_parse_m3u_iptv_playlist() === 1) {
-                hd_debug_print("Database '$plugin_orders_name' up to date!", true);
-                hd_print_separator();
-                return 2;
+            if (!$force_reload_playlist) {
+                $parse_state = $this->load_and_parse_m3u_iptv_playlist();
+                if ($parse_state === 1) {
+                    hd_debug_print("Database '$plugin_orders_name' up to date!", true);
+                    hd_print_separator();
+                    return 2;
+                }
+                // the second load below only reattaches the fresh cache and reports it as up to date,
+                // the channels still have to be rebuilt from the new playlist
+                $playlist_reloaded = $parse_state === 2;
             }
 
             hd_debug_print("Resetting playlist db", true);
@@ -1518,7 +1526,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 return 0;
             }
 
-            if ($parse_state === 1) {
+            if ($parse_state === 1 && !$playlist_reloaded) {
                 // cached playlist is not changed, its database is attached as is
                 $state = 2;
             }
