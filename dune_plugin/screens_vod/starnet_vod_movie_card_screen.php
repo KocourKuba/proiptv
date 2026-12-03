@@ -39,11 +39,13 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     const ID = 'vod_movie_card';
 
     const ACTION_QUALITY_SELECTED = 'card_quality_selected';
+    const ACTION_AUDIO_SELECTED = 'card_audio_selected';
 
     const MENU_WATCH = 0;
     const MENU_FAVORITE = 1;
     const MENU_EPISODES = 2;
-    const MENU_MAX_ITEMS = 3;
+    const MENU_SELECT = 3;
+    const MENU_MAX_ITEMS = 4;
 
     const FOCUS_MENU = 0;
     const FOCUS_LIST = 1;
@@ -313,7 +315,8 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
                     return $this->move_list($movie_id, $direction * self::LIST_VISIBLE);
                 }
 
-                return $this->menu_sel === self::MENU_WATCH ? $this->scroll_description($direction) : null;
+                return $this->menu_sel === self::MENU_WATCH || $this->menu_sel === self::MENU_SELECT
+                    ? $this->scroll_description($direction) : null;
 
             case GUI_EVENT_KEY_PLAY:
                 if ($in_list && $this->list_level === self::LEVEL_SERIES) {
@@ -338,15 +341,19 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
                     return $this->make_change_menu_action($movie_id);
                 }
 
+                if ($this->menu_sel === self::MENU_SELECT) {
+                    return $this->make_select_menu($movie_id, safe_get_value($user_input, PARAM_PLAYLIST_ID));
+                }
+
                 return $this->watch($movie_id, $user_input, $plugin_cookies);
 
             case self::ACTION_QUALITY_SELECTED:
                 $this->plugin->set_vod_setting(PARAM_VOD_SELECTED_QUALITY, $user_input->quality);
-                if (isset($user_input->series_id)) {
-                    return Starnet_Vod_Movie_List_Screen::play_series($this->plugin, $movie_id, $user_input->series_id, $user_input, $plugin_cookies);
-                }
+                return $this->make_change_menu_action($movie_id);
 
-                return $this->play($movie_id, $user_input, $plugin_cookies);
+            case self::ACTION_AUDIO_SELECTED:
+                $this->plugin->set_vod_setting(PARAM_VOD_SELECTED_AUDIO, $user_input->audio);
+                return $this->make_change_menu_action($movie_id);
         }
 
         return null;
@@ -365,6 +372,12 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     {
         $ids = array(self::MENU_WATCH);
         $movie = $this->plugin->vod->get_loaded_movie($movie_id);
+        if (!is_null($movie)) {
+            list($qualities, $audios) = $this->get_choices($movie);
+            if (count($qualities) > 1 || count($audios) > 1) {
+                $ids[] = self::MENU_SELECT;
+            }
+        }
         if (!is_null($movie) && ($movie->has_seasons() || count($movie->get_series_list()) > 1)) {
             $ids[] = self::MENU_EPISODES;
         }
@@ -455,7 +468,7 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     }
 
     /**
-     * The quality if there is a choice, then the playback of the series
+     * The playback of the series with the chosen quality and audio
      *
      * @param string $movie_id
      * @param object $user_input
@@ -474,18 +487,12 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
             return null;
         }
 
-        $series_id = $items[$this->list_sel]['id'];
-        $qualities = $movie->get_qualities($series_id);
-        unset($qualities['auto']);
-        if (count($qualities) < 2) {
-            return Starnet_Vod_Movie_List_Screen::play_series($this->plugin, $movie_id, $series_id, $user_input, $plugin_cookies);
-        }
-
-        return $this->make_quality_menu($movie_id, safe_get_value($user_input, PARAM_PLAYLIST_ID), $qualities, $series_id);
+        return Starnet_Vod_Movie_List_Screen::play_series($this->plugin, $movie_id, $items[$this->list_sel]['id'], $user_input, $plugin_cookies);
     }
 
     /**
-     * "Watch": a series continues from the last viewing, a single movie plays at once or after the choice of the quality
+     * "Watch": a series continues from the last viewing, a single movie plays at once. The quality and the audio are
+     * the chosen ones ("Select"), the default ones when nothing is chosen
      *
      * @param string $movie_id
      * @param object $user_input
@@ -494,52 +501,115 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
      */
     protected function watch($movie_id, $user_input, &$plugin_cookies)
     {
-        $movie = $this->plugin->vod->get_loaded_movie($movie_id);
-        if (is_null($movie)) {
+        if (is_null($this->plugin->vod->get_loaded_movie($movie_id))) {
             return Action_Factory::show_title_dialog(TR::t('err_load_vod'), TR::t('warn_msg5'));
         }
 
-        if ($movie->has_seasons() || count($movie->get_series_list()) > 1) {
-            return $this->play($movie_id, $user_input, $plugin_cookies);
-        }
-
-        $series_ids = array_keys($movie->get_series_list());
-        $qualities = empty($series_ids) ? array() : $movie->get_qualities($series_ids[0]);
-        unset($qualities['auto']);
-        if (count($qualities) < 2) {
-            return $this->play($movie_id, $user_input, $plugin_cookies);
-        }
-
-        return $this->make_quality_menu($movie_id, safe_get_value($user_input, PARAM_PLAYLIST_ID), $qualities);
+        return $this->play($movie_id, $user_input, $plugin_cookies);
     }
 
     /**
+     * Qualities and audios of the movie the user can choose from, without 'auto'. The audios are those of the chosen
+     * quality. The series of a movie have the same variants, the first series that has them is taken
+     *
+     * @param Movie $movie
+     * @return array array(quality id => name, audio id => name)
+     */
+    protected function get_choices($movie)
+    {
+        $qualities = array();
+        $audios = array();
+        foreach ($movie->get_series_list() as $series_id => $series) {
+            $qualities = $movie->get_qualities($series_id);
+            unset($qualities['auto']);
+            if (empty($qualities)) continue;
+
+            $current = $this->get_current_choice(PARAM_VOD_SELECTED_QUALITY, $qualities);
+            if ($current !== 'auto') {
+                $audios = $movie->get_audios($series_id, $current);
+                $audios = is_array($audios) ? $audios : array();
+                unset($audios['auto']);
+            }
+            break;
+        }
+
+        return array($qualities, $audios);
+    }
+
+    /**
+     * @param string $param PARAM_VOD_SELECTED_QUALITY or PARAM_VOD_SELECTED_AUDIO
+     * @param array $choices id => name
+     * @return string the saved choice, 'auto' if it is not one of the choices
+     */
+    protected function get_current_choice($param, $choices)
+    {
+        $current = (string)$this->plugin->get_vod_setting($param, 'auto');
+        return isset($choices[$current]) ? $current : 'auto';
+    }
+
+    /**
+     * Caption of the "Select" item: the chosen quality and audio
+     *
+     * @param string $movie_id
+     * @return string
+     */
+    protected function get_select_caption($movie_id)
+    {
+        $movie = $this->plugin->vod->get_loaded_movie($movie_id);
+        $parts = array();
+        if (!is_null($movie)) {
+            list($qualities, $audios) = $this->get_choices($movie);
+            foreach (array(PARAM_VOD_SELECTED_QUALITY => $qualities, PARAM_VOD_SELECTED_AUDIO => $audios) as $param => $choices) {
+                if (count($choices) < 2) continue;
+
+                $current = $this->get_current_choice($param, $choices);
+                $parts[] = $current === 'auto' ? TR::load('by_default') : $choices[$current];
+            }
+        }
+
+        return TR::load('vod_card_select__1', implode(', ', $parts));
+    }
+
+    /**
+     * Popup menu of the "Select" item: the qualities, then the audios of the chosen quality. A choice only changes
+     * the caption of the item, the playback starts from "Watch"
+     *
      * @param string $movie_id
      * @param string|null $playlist_id
-     * @param array $qualities id => name, without 'auto'
-     * @param string|null $series_id series to play after the choice, null - the last viewed one
-     * @return array
+     * @return array|null
      */
-    protected function make_quality_menu($movie_id, $playlist_id, $qualities, $series_id = null)
+    protected function make_select_menu($movie_id, $playlist_id)
     {
-        $params = self::make_action_params($movie_id, $playlist_id);
-        if (!is_null($series_id)) {
-            $params['series_id'] = $series_id;
+        $movie = $this->plugin->vod->get_loaded_movie($movie_id);
+        if (is_null($movie)) {
+            return null;
         }
 
-        $current = $this->plugin->get_vod_setting(PARAM_VOD_SELECTED_QUALITY, 'auto');
-        if ($current !== 'auto' && !isset($qualities[$current])) {
-            $current = 'auto';
-        }
+        $params = self::make_action_params($movie_id, $playlist_id);
+        list($qualities, $audios) = $this->get_choices($movie);
+        $lists = array(
+            array(PARAM_VOD_SELECTED_QUALITY, self::ACTION_QUALITY_SELECTED, 'quality', $qualities),
+            array(PARAM_VOD_SELECTED_AUDIO, self::ACTION_AUDIO_SELECTED, 'audio', $audios),
+        );
 
         $menu_items = array();
-        foreach (safe_merge_array(array('auto' => TR::t('by_default')), $qualities) as $key => $name) {
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, self::ACTION_QUALITY_SELECTED, $name,
-                (string)$key === (string)$current ? 'check.png' : null,
-                safe_merge_array($params, array('quality' => (string)$key)));
+        foreach ($lists as $list) {
+            list($param, $action, $key_name, $choices) = $list;
+            if (count($choices) < 2) continue;
+
+            if (!empty($menu_items)) {
+                $menu_items[] = Control_Factory::menu_separator();
+            }
+
+            $current = $this->get_current_choice($param, $choices);
+            foreach (safe_merge_array(array('auto' => TR::t('by_default')), $choices) as $key => $name) {
+                $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, $action, $name,
+                    (string)$key === $current ? 'check.png' : null,
+                    safe_merge_array($params, array($key_name => (string)$key)));
+            }
         }
 
-        return Action_Factory::show_popup_menu($menu_items);
+        return empty($menu_items) ? null : Action_Factory::show_popup_menu($menu_items);
     }
 
     /**
@@ -657,6 +727,7 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         $movie = $this->plugin->vod->get_loaded_movie($movie_id);
         $captions = array(
             self::MENU_WATCH => TR::load('vod_card_watch'),
+            self::MENU_SELECT => $this->get_select_caption($movie_id),
             self::MENU_EPISODES => TR::load(!is_null($movie) && $movie->has_seasons() ? 'vod_card_episodes' : 'vod_card_series'),
             self::MENU_FAVORITE => TR::load(VOD_FAV_GROUP_CAPTION),
         );

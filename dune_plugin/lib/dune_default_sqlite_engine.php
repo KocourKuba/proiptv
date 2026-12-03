@@ -157,6 +157,14 @@ class Dune_Default_Sqlite_Engine
     public $plugin_cookies;
 
     /**
+     * The VOD favorites or history have changed by the current user input: the catalog of the media library in the
+     * strip has to load its local rows again, see Default_Dune_Plugin::handle_user_input()
+     *
+     * @var bool
+     */
+    public $vod_local_changed = false;
+
+    /**
      * @return Sql_Wrapper|null
      */
     public function get_sql_playlist()
@@ -2630,6 +2638,7 @@ class Dune_Default_Sqlite_Engine
      */
     public function set_vod_history($movie_id, $series_id, $values)
     {
+        $this->vod_local_changed = true;
         $query = sprintf(Sql_Wrapper::INSERT_OR_REPLACE_INTO_3,
             self::VOD_HISTORY_TABLE, COLUMN_MOVIE_ID, COLUMN_SERIES_ID, Sql_Wrapper::sql_make_list_from_keys($values),
             Sql_Wrapper::sql_quote($movie_id), Sql_Wrapper::sql_quote($series_id), Sql_Wrapper::sql_make_list_from_values($values));
@@ -2679,6 +2688,7 @@ class Dune_Default_Sqlite_Engine
      */
     public function remove_vod_history($movie_id)
     {
+        $this->vod_local_changed = true;
         $query = sprintf(Sql_Wrapper::DELETE_FROM_WHERE, self::VOD_HISTORY_TABLE, COLUMN_MOVIE_ID, Sql_Wrapper::sql_quote($movie_id));
         $this->safe_sql_vod_history(SQL_EXEC, $query);
     }
@@ -2692,6 +2702,7 @@ class Dune_Default_Sqlite_Engine
      */
     public function remove_vod_history_part($movie_id, $series_id)
     {
+        $this->vod_local_changed = true;
         $query = sprintf('DELETE FROM %s WHERE %s=%s AND %s=%s;',
             self::VOD_HISTORY_TABLE, COLUMN_MOVIE_ID, Sql_Wrapper::sql_quote($movie_id),
             COLUMN_SERIES_ID, Sql_Wrapper::sql_quote($series_id));
@@ -2705,6 +2716,7 @@ class Dune_Default_Sqlite_Engine
      */
     public function clear_all_vod_history()
     {
+        $this->vod_local_changed = true;
         $query = sprintf(Sql_Wrapper::DROP_TABLE_IF_EXISTS, self::VOD_HISTORY_TABLE);
         $query .= sprintf(self::CREATE_VOD_HISTORY_TABLE, self::VOD_HISTORY_TABLE);
         $this->safe_sql_vod_history(SQL_EXEC_TRANSACTION, $query);

@@ -388,14 +388,14 @@ class Starnet_Epfs_Handler
      * @param string $path
      * @return bool
      */
-    private static function is_vod_epf_stub_file($path)
+    public static function is_vod_epf_stub_file($path)
     {
         $content = @file_get_contents($path);
         return $content !== false && strpos($content, Starnet_Vod_Libraries_Screen::ACTION_LOAD_EPF_LIBRARY) !== false;
     }
 
     /**
-     * Pane of the media library epfs: the catalog of the playlist as the catalog screen builds it, with its first row
+     * Pane of the media library epfs: the catalog of the playlist as the catalog screen builds it, all rows are stubs
      * of movies and the action map of the catalog
      *
      * @param string $playlist_id

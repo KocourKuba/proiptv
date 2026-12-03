@@ -57,6 +57,9 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     const ITEM_MORE = 'more';
     const ITEM_NOTE = 'note';
     const ITEM_STUB = 'stub';
+    // a movie tile: <index>.<hash of the movie id>. The shell keeps the info of a tile by its id, a favorites or
+    // history row that has changed gives its tiles new ids, see make_movie_item_tail()
+    const ITEM_MOVIE_SEP = '.';
 
     // a local group can ask the provider for every movie it has not loaded yet: one call takes this many seconds,
     // the timer builds the view again and the row goes on, the loaded movies stay in the movie cache
@@ -195,20 +198,23 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             case self::ACTION_GREEN_KEY:
                 // on a movie of the history row: delete it, as on the history screen. Otherwise the filter
                 if (isset($user_input->selected_item_id) && $this->get_selected_row_group($user_input) === VOD_HISTORY_GROUP_ID) {
-                    return $this->delete_selected_movie($user_input);
+                    return $this->delete_selected_movie($user_input, $plugin_cookies);
                 }
 
                 return $this->is_filter_supported() ? self::make_open_filter_action() : null;
 
             case ACTION_ITEM_DELETE:
-                return $this->delete_selected_movie($user_input);
+                return $this->delete_selected_movie($user_input, $plugin_cookies);
 
             case ACTION_CONFIRM_CLEAR_DLG_APPLY:
                 $this->plugin->clear_all_vod_history();
-                return Action_Factory::invalidate_folders(array(
-                    $user_input->parent_media_url,
-                    Default_Dune_Plugin::get_group_media_url_str(VOD_HISTORY_GROUP_ID)
-                ));
+                return $this->update_local_groups($user_input, $plugin_cookies);
+
+            case ACTION_ADD_FAV:
+            case ACTION_ADD_TO_LIST:
+                // the parent changes the favorites or the play list of the selected movie
+                $action = parent::handle_user_input($user_input, $plugin_cookies);
+                return is_null($action) ? null : $this->update_local_groups($user_input, $plugin_cookies);
 
             case ACTION_OPEN_FOLDER:
                 $action = $this->open_special_item($user_input);
@@ -232,7 +238,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
 
                 hd_debug_print("select vod playlist: " . $user_input->{LIST_IDX});
                 $provider->SetProviderParameter(PARAM_PLAYLIST_VOD_ID, $user_input->{LIST_IDX});
-                return $this->reload_catalog($user_input);
+                return $this->reload_catalog($user_input, $plugin_cookies);
 
             case Starnet_Vod_Category_List_Screen::ACTION_VOD_CATEGORY_MODE_SELECTED:
                 if (!isset($user_input->{LIST_IDX})
@@ -243,10 +249,10 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
                 hd_debug_print("select vod category mode: " . $user_input->{LIST_IDX});
                 $this->plugin->vod->set_category_mode($user_input->{LIST_IDX});
                 $this->catalog_key = null;
-                return Action_Factory::invalidate_folders(array($user_input->parent_media_url));
+                return $this->refresh_catalog($user_input, $plugin_cookies);
 
             case ACTION_RELOAD:
-                return $this->reload_catalog($user_input);
+                return $this->reload_catalog($user_input, $plugin_cookies);
         }
 
         // actions with the selected movie, it is found by get_rows_movie()
@@ -280,7 +286,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
      * @param object $user_input
      * @return array|null
      */
-    protected function delete_selected_movie($user_input)
+    protected function delete_selected_movie($user_input, &$plugin_cookies)
     {
         $group = $this->get_selected_row_group($user_input);
         if (!isset($user_input->selected_item_id)) {
@@ -303,10 +309,121 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             return null;
         }
 
-        return Action_Factory::invalidate_folders(array(
-            $user_input->parent_media_url,
-            Default_Dune_Plugin::get_group_media_url_str($group)
+        return $this->update_local_groups($user_input, $plugin_cookies);
+    }
+
+    /**
+     * @param object $user_input
+     * @param object $plugin_cookies
+     * @return array
+     */
+    protected function update_local_groups($user_input, &$plugin_cookies)
+    {
+        return $this->make_local_rows_action($user_input->parent_media_url, $plugin_cookies);
+    }
+
+    /**
+     * The favorites, the history or the play list of the selected media library have changed (on any screen or by the
+     * end of a playback): the cached movies of the local rows are dropped. The catalog of the strip is the pane of its
+     * epfs file: an invalidation asks only its stub rows again, all its rows are stubs (see
+     * get_folder_view_v2()). Only a local row that appears or disappears changes the row list of the saved pane: the
+     * catalog is saved as its epfs again and the shell reads the epfs files again. No info update follows the reading:
+     * an update of the rows info after it crashed the shell (r25, SIGSEGV in strdup)
+     *
+     * @param string $folder_url the catalog: the epfs id of the strip catalog or the url of the catalog folder
+     * @param object $plugin_cookies
+     * @param string[] $other_urls other folders to invalidate
+     * @param array|null $post_action runs after the update
+     * @return array
+     */
+    public function make_local_rows_action($folder_url, &$plugin_cookies, $other_urls = array(), $post_action = null)
+    {
+        // done here, Default_Dune_Plugin::handle_user_input() does not do it again
+        $this->plugin->vod_local_changed = false;
+
+        // only the rows of the selected media library are cached, nothing is loaded here
+        $this->drop_other_library();
+        $cached = array();
+        foreach ($this->catalog_rows as $row_id => $row) {
+            if (!is_null($row['group'])) {
+                unset($this->catalog_movies[$row_id]);
+                $cached[] = $row['group'];
+            }
+        }
+
+        $shown = $this->get_shown_local_groups();
+        if (!empty($this->catalog_rows) && $cached !== $shown) {
+            $this->catalog_rows = array();
+            $this->catalog_key = null;
+        }
+
+        $urls = array_merge($other_urls, array(
+            Default_Dune_Plugin::get_group_media_url_str(VOD_FAV_GROUP_ID),
+            Default_Dune_Plugin::get_group_media_url_str(VOD_HISTORY_GROUP_ID),
+            Default_Dune_Plugin::get_group_media_url_str(VOD_LIST_GROUP_ID),
+            Default_Dune_Plugin::get_group_media_url_str(VOD_GROUP_ID)
         ));
+
+        $playlist_id = Default_Dune_Plugin::get_vod_epf_playlist_id($folder_url);
+        $saved = is_null($playlist_id) ? null : $this->get_saved_local_groups($folder_url);
+        if (!is_null($saved) && $saved !== $shown) {
+            hd_debug_print("the local rows of the saved catalog of $playlist_id have changed", true);
+            if (Starnet_Epfs_Handler::store_vod_epf_catalog($playlist_id, $plugin_cookies)) {
+                return Action_Factory::invalidate_folders($urls, Action_Factory::reread_all_epfs(true, $post_action));
+            }
+        }
+
+        $urls[] = $folder_url;
+        return Action_Factory::invalidate_folders($urls, $post_action);
+    }
+
+    /**
+     * Local groups that have their row in the saved catalog of the strip, in the order of the rows
+     *
+     * @param string $epf_id
+     * @return string[]|null null - no saved catalog (no file or the hint stub)
+     */
+    protected function get_saved_local_groups($epf_id)
+    {
+        $path = Starnet_Epfs_Handler::get_epfs_path($epf_id);
+        if (!file_exists($path) || Starnet_Epfs_Handler::is_vod_epf_stub_file($path)) {
+            return null;
+        }
+
+        $content = (string)@file_get_contents($path);
+        $saved = array();
+        foreach ($this->plugin->vod->get_special_groups() as $group) {
+            if (empty($group)) continue;
+
+            $group_id = $group[COLUMN_GROUP_ID];
+            if (strpos($content, '"' . self::GROUP_PREFIX . substr(md5($group_id), 0, 8) . '"') !== false) {
+                $saved[] = $group_id;
+            }
+        }
+
+        // a catalog saved before all rows became stubs holds a row whole ("<row id>:f0"): an invalidation does not
+        // ask it again, the catalog has to be saved again
+        if (preg_match('/"[0-9a-f]{8}:[' . self::ITEM_ID_MODE_FULL . self::ITEM_ID_MODE_COMPACT . ']\d/', $content)) {
+            $saved[] = 'whole';
+        }
+
+        return $saved;
+    }
+
+    /**
+     * @return string[] ids of the local groups shown as rows, in the order of the rows
+     */
+    protected function get_shown_local_groups()
+    {
+        $shown = array();
+        foreach ($this->plugin->vod->get_special_groups() as $group) {
+            if (empty($group) || $group[ACTION_DISABLED]) continue;
+
+            if ($this->is_local_group_shown($group[COLUMN_GROUP_ID])) {
+                $shown[] = $group[COLUMN_GROUP_ID];
+            }
+        }
+        return $shown;
     }
 
     /**
@@ -418,12 +535,17 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
      * VOD of the playlist is loaded again, it creates the VOD screens anew
      *
      * @param object $user_input
+     * @param object $plugin_cookies
      * @return array
      */
-    protected function reload_catalog($user_input)
+    protected function reload_catalog($user_input, &$plugin_cookies)
     {
         hd_debug_print('reload catalog');
-        $playlist_id = safe_get_value(MediaURL::decode($user_input->parent_media_url), PARAM_PLAYLIST_ID);
+        // the catalog of the strip: the url is the id of its epfs
+        $playlist_id = Default_Dune_Plugin::get_vod_epf_playlist_id($user_input->parent_media_url);
+        if (is_null($playlist_id)) {
+            $playlist_id = safe_get_value(MediaURL::decode($user_input->parent_media_url), PARAM_PLAYLIST_ID);
+        }
         if (empty($playlist_id) || $playlist_id === $this->plugin->get_active_playlist_id()) {
             $enabled = $this->plugin->init_vod_context(true);
         } else {
@@ -433,6 +555,28 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
 
         if (!$enabled) {
             return Action_Factory::show_title_dialog(TR::t('err_load_vod'), TR::t('err_vod_not_available'));
+        }
+
+        return $this->refresh_catalog($user_input, $plugin_cookies);
+    }
+
+    /**
+     * The categories of the catalog have changed (a reload, another VOD playlist or category mode of the provider).
+     * The catalog of the strip is the pane of its epfs file: an invalidation asks only the rows of that pane, its
+     * row list (the titles on the left) stays. So the catalog is saved as its epfs again and the shell reads the
+     * epfs files again. A catalog that is not built (the provider did not answer) keeps its file, the folder
+     * is only invalidated
+     *
+     * @param object $user_input
+     * @param object $plugin_cookies
+     * @return array
+     */
+    protected function refresh_catalog($user_input, &$plugin_cookies)
+    {
+        $playlist_id = Default_Dune_Plugin::get_vod_epf_playlist_id($user_input->parent_media_url);
+        if (!is_null($playlist_id) && Starnet_Epfs_Handler::store_vod_epf_catalog($playlist_id, $plugin_cookies)) {
+            hd_debug_print("the saved catalog of $playlist_id is rebuilt", true);
+            return Action_Factory::reread_all_epfs(true);
         }
 
         return Action_Factory::invalidate_folders(array($user_input->parent_media_url));
@@ -561,20 +705,16 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             }
         }
 
-        $fav_ids = array_flip($this->plugin->get_channels_order(VOD_FAV_GROUP_ID));
-        $list_ids = $this->get_list_ids();
-
         $rows = array(Rows_Factory::vgap_row(10, 10));
         $is_first = true;
         foreach ($this->catalog_rows as $row_id => $row) {
             $rows[] = Rows_Factory::title_row(self::TITLE_ROW_PREFIX . $row_id, $row['title'], self::GROUP_PREFIX . $row_id,
                 null, null, TitleRowsParams::width, self::TITLE_ROW_HEIGHT, 30, 100, 9);
 
-            if ($is_first || isset($this->catalog_movies[$row_id])) {
-                $rows[] = $this->make_catalog_row($row_id, $fav_ids, $list_ids);
-            } else {
-                $rows[] = $this->make_stub_row($row_id);
-            }
+            // every row is a stub, the shell asks for it: the saved catalog of the strip keeps a whole row as it was
+            // saved, an invalidation asks only the stubs again (see make_local_rows_action()). So the favorites,
+            // the history and the favorite stars of the categories are up to date after an invalidation
+            $rows[] = $this->make_stub_row($row_id);
             $is_first = false;
         }
 
@@ -666,13 +806,15 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         $this->catalog_rows = array();
         $this->catalog_playlist_id = Vod_Context::$selected_playlist_id;
 
+        $titles = array();
         foreach ($this->plugin->vod->get_special_groups() as $group) {
-            if (empty($group) || $group[ACTION_DISABLED]) continue;
+            if (!empty($group)) {
+                $titles[$group[COLUMN_GROUP_ID]] = $group[COLUMN_TITLE];
+            }
+        }
 
-            $group_id = $group[COLUMN_GROUP_ID];
-            if (!$this->is_local_group_shown($group_id)) continue;
-
-            $this->add_catalog_row($group_id, TR::load($group[COLUMN_TITLE]), null, $group_id,
+        foreach ($this->get_shown_local_groups() as $group_id) {
+            $this->add_catalog_row($group_id, TR::load($titles[$group_id]), null, $group_id,
                 Default_Dune_Plugin::get_group_media_url_str($group_id));
         }
 
@@ -858,8 +1000,8 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
 
         $items = array();
         foreach ($this->get_row_movies($row_id) as $i => $movie) {
-            $items[] = Rows_Factory::add_regular_item($this->make_item_id($row_id, $i), self::get_rows_poster($movie), null,
-                $this->get_rows_movie_stickers($movie, $fav_ids, $list_ids));
+            $items[] = Rows_Factory::add_regular_item($this->make_item_id($row_id, self::make_movie_item_tail($i, $movie)),
+                self::get_rows_poster($movie), null, $this->get_rows_movie_stickers($movie, $fav_ids, $list_ids));
         }
 
         $show_all = null;
@@ -1041,6 +1183,19 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     }
 
     /**
+     * Tail of a movie tile id: its index in the row and a hash of the movie id. The shell keeps the info pane of a
+     * tile by its id: the same index with another movie (a favorite added or removed) must be another tile
+     *
+     * @param int $index
+     * @param Short_Movie $movie
+     * @return string
+     */
+    protected static function make_movie_item_tail($index, $movie)
+    {
+        return $index . self::ITEM_MOVIE_SEP . substr(md5($movie->id), 0, 6);
+    }
+
+    /**
      * @param string $item_id
      * @return array row id, tail of the item id without the view mode
      */
@@ -1067,6 +1222,12 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     protected function get_rows_movie($item_id)
     {
         list($row_id, $tail) = self::parse_item_id($item_id);
+        $hash = null;
+        $pos = strpos($tail, self::ITEM_MOVIE_SEP);
+        if ($pos !== false) {
+            $hash = (string)substr($tail, $pos + 1);
+            $tail = (string)substr($tail, 0, $pos);
+        }
         if ($tail === '' || strspn($tail, '0123456789') !== strlen($tail)) {
             return null;
         }
@@ -1074,8 +1235,13 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         // the movies are lost in a fresh php process
         $this->ensure_catalog_rows();
         $movies = $this->get_row_movies($row_id);
+        if (!isset($movies[(int)$tail])) {
+            return null;
+        }
 
-        return isset($movies[(int)$tail]) ? $movies[(int)$tail] : null;
+        // a tile of a row that has changed since: another movie is at its place now
+        $movie = $movies[(int)$tail];
+        return is_null($hash) || $hash === substr(md5($movie->id), 0, 6) ? $movie : null;
     }
 
     /**

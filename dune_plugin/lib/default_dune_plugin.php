@@ -256,7 +256,21 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             }
         }
 
+        $this->vod_local_changed = false;
         $result = User_Input_Handler_Registry::get_instance()->handle_user_input($user_input, $plugin_cookies);
+
+        if ($this->vod_local_changed) {
+            // the favorites or the history have changed on any screen (the card, a list, the search): the catalog of
+            // the media library in the strip loads its local rows again, the reply of the screen runs after it.
+            // The catalog screen clears the flag when it has done it itself
+            $this->vod_local_changed = false;
+            $catalog = Starnet_Epfs_Handler::is_vod_strip_supported() && !empty(Vod_Context::$selected_playlist_id)
+                ? User_Input_Handler_Registry::get_instance()->get_registered_handler(Starnet_Vod_Catalog_Screen::ID) : null;
+            if ($catalog instanceof Starnet_Vod_Catalog_Screen) {
+                $result = $catalog->make_local_rows_action(self::make_vod_epf_id(Vod_Context::$selected_playlist_id),
+                    $plugin_cookies, array(), $result);
+            }
+        }
 
         if (!is_null($epf_playlist_id)) {
             // only queued: the provider is not asked while the shell waits for this reply
@@ -2655,6 +2669,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     {
         hd_debug_print(null, true);
         hd_debug_print("action: $fav_op_type, moive id: $movie_id", true);
+        $this->vod_local_changed = true;
 
         switch ($fav_op_type) {
             case PLUGIN_FAVORITES_OP_ADD:

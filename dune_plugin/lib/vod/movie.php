@@ -192,6 +192,7 @@ class Movie extends Json_Serializer implements User_Input_Handler
                     )
                 );
 
+                // the catalog of the media library in the strip is updated by Default_Dune_Plugin::handle_user_input()
                 return Action_Factory::invalidate_folders($invalidate);
 
             case GUI_EVENT_TIMER:
