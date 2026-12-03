@@ -129,7 +129,6 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      * @var array|null
      */
     protected $rows_last_viewed;
-
     /**
      * @inheritDoc
      */
@@ -225,10 +224,14 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $this->plugin->toggle_parameter(PARAM_VOD_CATALOG_COMPACT, false);
             // the saved catalogs of the strip get the pane of the new view and the shell reads the epfs files
             // again, as the red key of the catalog does: an invalidation keeps the geometry of an epfs pane
-            $post_action = null;
             $catalog = User_Input_Handler_Registry::get_instance()->get_registered_handler(Starnet_Vod_Catalog_Screen::ID);
             if ($catalog instanceof Starnet_Vod_Catalog_Screen && Starnet_Epfs_Handler::switch_vod_epf_views($catalog)) {
-                $post_action = Action_Factory::reread_all_epfs(true);
+                // the shell rereads the epfs files only for the pane it shows: the catalog of the strip under the
+                // list kept the old view, and BACK (handled by the shell itself in a rows view) showed it again
+                // (device, r25). The list is closed, the files are read with the catalog shown and the list is
+                // opened again in the new view, the focus stays (the loaded list is kept, see get_rows_folder_view())
+                return Action_Factory::close_and_run(
+                    Action_Factory::reread_all_epfs(true, Action_Factory::open_folder($user_input->parent_media_url)));
             }
 
             // BACK shows the catalog again, but the shell keeps the pane it built: the catalog is
@@ -236,7 +239,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             return Action_Factory::invalidate_folders(array(
                 $user_input->parent_media_url,
                 Default_Dune_Plugin::get_group_media_url_str(VOD_GROUP_ID)
-            ), $post_action);
+            ));
         }
 
         if ($control_id === GUI_EVENT_TIMER) {

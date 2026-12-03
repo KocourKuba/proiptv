@@ -106,6 +106,13 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
 
             case self::ACTION_CHANGE_VIEW:
                 $this->plugin->toggle_parameter(PARAM_VOD_CATALOG_COMPACT, false);
+                // the catalogs of the strip follow the view, as with the red key of a movie list: the shell rereads
+                // the epfs files only for the pane it shows, so this screen is closed for the reread and opened again
+                $catalog = User_Input_Handler_Registry::get_instance()->get_registered_handler(Starnet_Vod_Catalog_Screen::ID);
+                if ($catalog instanceof Starnet_Vod_Catalog_Screen && Starnet_Epfs_Handler::switch_vod_epf_views($catalog)) {
+                    return Action_Factory::close_and_run(
+                        Action_Factory::reread_all_epfs(true, Action_Factory::open_folder($user_input->parent_media_url)));
+                }
                 return Action_Factory::invalidate_folders(array($user_input->parent_media_url));
 
             case self::ACTION_SHOW_ALL:
