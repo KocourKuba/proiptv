@@ -54,6 +54,16 @@ class Epg_Manager_Xmltv
     const INDEXING_DONE_FILE = 'xmltv_indexing_done';
 
     /**
+     * Marker of the update flag asked by the background indexing, see take_epfs_flag_pending()
+     */
+    const EPFS_FLAG_PENDING_FILE = 'xmltv_indexing_flag_pending';
+
+    /**
+     * How long the shell may answer the update flag, seconds (DUNE8K r25: 2 - 15 s)
+     */
+    const EPFS_FLAG_PENDING_TIMEOUT = 60;
+
+    /**
      * The shell runs the update_action of the manifest when this file appears in the plugin temp dir
      */
     const EPFS_UPDATE_FLAG = 'update_epfs_if_needed_flag';
@@ -537,15 +547,37 @@ class Epg_Manager_Xmltv
         }
 
         hd_print('Ask the shell to call the plugin');
+        file_put_contents(get_temp_path(self::EPFS_FLAG_PENDING_FILE), '');
         if (file_put_contents(get_temp_path(self::EPFS_UPDATE_FLAG), time() + 1) === false) {
             hd_print('Failed to write ' . self::EPFS_UPDATE_FLAG);
         }
     }
 
     /**
+     * Whether the background indexing has asked the shell for an update_epfs call a short time ago (see
+     * notify_indexing_done()). The marker is taken once: only the update_epfs call that follows the flag is told
+     * apart, a screen timer often takes the done marker before the shell comes with the flag (DUNE8K r25: 2 - 15 s
+     * late). A marker older than EPFS_FLAG_PENDING_TIMEOUT is dropped: the epfs are updated as usual then
+     *
+     * @return bool
+     */
+    public static function take_epfs_flag_pending()
+    {
+        $path = get_temp_path(self::EPFS_FLAG_PENDING_FILE);
+        if (!is_file($path)) {
+            return false;
+        }
+
+        $mtime = filemtime($path);
+        safe_unlink($path);
+        return $mtime !== false && time() - $mtime < self::EPFS_FLAG_PENDING_TIMEOUT;
+    }
+
+    /**
      * Take the hashes of the sources whose indexing finished since the last call (see notify_indexing_done())
      *
-     * @return array|null null if nothing finished, empty array if only a run without a source config finished
+     * @return array|null null if nothing finished, empty array if a run without a source config finished
+     *                    (all selected sources are imported then)
      */
     public static function take_indexing_done()
     {
@@ -557,10 +589,15 @@ class Epg_Manager_Xmltv
             return null;
         }
 
-        $lines = file($taken, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        // an empty line is a run without a source config: it is kept, all selected sources are imported then
+        $lines = file($taken, FILE_IGNORE_NEW_LINES);
         safe_unlink($taken);
 
-        return empty($lines) ? array() : array_values(array_unique($lines));
+        if (empty($lines) || in_array('', $lines, true)) {
+            return array();
+        }
+
+        return array_values(array_unique($lines));
     }
 
     /**

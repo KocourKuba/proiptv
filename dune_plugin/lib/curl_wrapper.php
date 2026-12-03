@@ -99,12 +99,12 @@ class Curl_Wrapper
     /**
      * @var int
      */
-    private static $http_code;
+    private static $http_code = 0;
 
     /**
      * @var int
      */
-    private static $error_no;
+    private static $error_no = 0;
 
     /**
      * @var string
@@ -126,6 +126,12 @@ class Curl_Wrapper
      * @var string
      */
     private static $last_cached_path = '';
+
+    /**
+     * the last request was answered from the response cache, nothing was sent
+     * @var bool
+     */
+    private static $last_from_cache = false;
 
     /**
      * @param string $cache_subdir
@@ -192,6 +198,7 @@ class Curl_Wrapper
         self::$error_no = 0;
         self::$error_desc = '';
         self::$http_code = 0;
+        self::$last_from_cache = false;
         $this->send_headers = array();
         $this->is_post = false;
         $this->post_data = null;
@@ -369,7 +376,8 @@ class Curl_Wrapper
      * Why the last request failed, for a message to the user: the curl error when the transfer
      * itself failed, otherwise the HTTP code (curl errno is 0 for a 404 or 421). A request that got
      * a good answer was rejected by the plugin (postExecAction(), the file is not written), a request
-     * without an HTTP code did not run at all (no API command): neither is an HTTP error
+     * without an HTTP code did not run at all (no API command): neither is an HTTP error. A response
+     * from the response cache has no HTTP code either, it was rejected by the plugin
      *
      * @return string
      */
@@ -382,6 +390,10 @@ class Curl_Wrapper
         $http_code = (int)self::$http_code;
         if ($http_code >= 400) {
             return "HTTP error: $http_code";
+        }
+
+        if (self::$last_from_cache) {
+            return 'The cached server response is not accepted';
         }
 
         if ($http_code === 0) {
@@ -546,6 +558,7 @@ class Curl_Wrapper
         self::$error_no = 0;
         self::$error_desc = '';
         self::$http_response_headers = null;
+        self::$last_from_cache = false;
 
         $opts[CURLOPT_URL] = $url;
         $opts[CURLOPT_SSL_VERIFYPEER] = 0;
@@ -635,6 +648,7 @@ class Curl_Wrapper
                 if ($now < $cache_expired_in) {
                     hd_debug_print("Response read from cache $cached_path", true);
                     self::$last_cached_path = $cached_path;
+                    self::$last_from_cache = true;
                     return file_get_contents($cached_path);
                 }
                 hd_debug_print("Cache expired: $cached_path", true);

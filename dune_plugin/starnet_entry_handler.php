@@ -61,6 +61,14 @@ class Starnet_Entry_Handler implements User_Input_Handler
     private $plugin;
 
     /**
+     * The current update_epfs call may answer the update flag of the background indexing end, see
+     * Epg_Manager_Xmltv::take_epfs_flag_pending()
+     *
+     * @var bool
+     */
+    private $epfs_flag_pending = false;
+
+    /**
      * @param Default_Dune_Plugin $plugin
      */
     public function __construct(Default_Dune_Plugin $plugin)
@@ -251,8 +259,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
                     );
                 }
                 $actions[] = Action_Factory::refresh_entry_points();
+                // invalidates the epfs folders and the media libraries strip too
                 $actions[] = Action_Factory::invalidate_all_folders($plugin_cookies);
-                Action_Factory::invalidate_epfs_folders($plugin_cookies);
                 return Action_Factory::composite($actions);
 
             case self::ACTION_RELOAD_VOD_LIBRARY:
@@ -328,6 +336,9 @@ class Starnet_Entry_Handler implements User_Input_Handler
                             file_put_contents(Starnet_Epfs_Handler::first_run_path(), '');
                         }
 
+                        // this call may answer the update flag of the background indexing end, taken only once
+                        $this->epfs_flag_pending = Epg_Manager_Xmltv::take_epfs_flag_pending();
+
                         // the end of background indexing with a playlist that has failed to load in this process: the
                         // playlist is not downloaded again, the error has been shown already
                         if (!$first_run && $this->plugin->is_channels_load_failed() && $this->take_indexing_done_marker()) {
@@ -358,7 +369,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
                             }
 
                             // a screen timer has taken the marker before the shell came with the flag
-                            if ($this->plugin->is_indexing_done_taken_recently()) {
+                            if ($this->epfs_flag_pending) {
                                 hd_debug_print('Indexing end already handled, epfs are up to date');
                                 return null;
                             }
@@ -393,14 +404,15 @@ class Starnet_Entry_Handler implements User_Input_Handler
 
     /**
      * The update_epfs call came at the end of background indexing (update_epfs_if_needed_flag, see
-     * Epg_Manager_Xmltv::notify_indexing_done()): its done marker is taken now or was taken by a screen timer a
-     * short time ago. Without the channels the logs are not imported
+     * Epg_Manager_Xmltv::notify_indexing_done()): its done marker is taken now, or the indexing has asked the
+     * shell for this call and a screen timer has taken the marker before. Without the channels the logs are not
+     * imported
      *
      * @return bool
      */
     private function take_indexing_done_marker()
     {
-        return Epg_Manager_Xmltv::take_indexing_done() !== null || $this->plugin->is_indexing_done_taken_recently();
+        return Epg_Manager_Xmltv::take_indexing_done() !== null || $this->epfs_flag_pending;
     }
 
     /**

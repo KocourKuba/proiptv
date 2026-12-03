@@ -104,7 +104,8 @@ class api_cbilling extends api_default
         hd_debug_print(null, true);
 
         $this->load_servers('data', 'name', 'country');
-        $this->ensure_default_server();
+        // the user opens the server list: a request that failed before is tried again
+        $this->ensure_default_server(true);
 
         return $this->servers;
     }
@@ -112,19 +113,21 @@ class api_cbilling extends api_default
     /**
      * Set the server of the account when no server is selected
      *
+     * @param bool $retry_failed ask again even if the account info request has failed in this process
      * @return void
      */
-    protected function ensure_default_server()
+    protected function ensure_default_server($retry_failed = false)
     {
         $cur_server = $this->GetProviderParameter(MACRO_SERVER_ID);
-        if (!empty($cur_server) || $this->default_server_requested) {
+        if (!empty($cur_server) || ($this->default_server_requested && !$retry_failed)) {
             return;
         }
 
         // asked once per process: an account without the server or a failed request is not asked again on every
-        // token request (playlist load, VOD, stream url)
+        // token request (playlist load, VOD, stream url), only when the server list is opened
         $this->default_server_requested = true;
-        $this->request_provider_info();
+        // keep_error_account_info: a failed answer is kept in account_info, a retry has to force the request
+        $this->request_provider_info($retry_failed);
         $server = safe_get_value($this->account_info, array('data', 'server'));
         if (!empty($server)) {
             hd_debug_print("Set default server: $server");

@@ -82,13 +82,6 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     protected $indexing_poll_grace = 0;
 
     /**
-     * When the done marker of background indexing was taken last, see is_indexing_done_taken_recently()
-     *
-     * @var int
-     */
-    protected $indexing_done_taken_at = 0;
-
-    /**
      * Selected VOD context, $vod is its VOD class
      *
      * @var Vod_Context|null
@@ -4578,21 +4571,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             return null;
         }
 
-        $this->indexing_done_taken_at = time();
         hd_debug_print('Indexing finished: ' . implode(', ', $hashes));
         return $this->get_import_xmltv_logs_actions($plugin_cookies, null, empty($hashes) ? null : $hashes);
-    }
-
-    /**
-     * Whether the done marker of background indexing was taken a short time ago. The shell handles the flag
-     * written with the marker some seconds late (DUNE8K r25: 2 - 15 s), a screen timer often takes the marker
-     * first: the late update_epfs call then has nothing to do, the import has refreshed the folders and epfs
-     *
-     * @return bool
-     */
-    public function is_indexing_done_taken_recently()
-    {
-        return $this->indexing_done_taken_at !== 0 && time() - $this->indexing_done_taken_at < 60;
     }
 
     /**
