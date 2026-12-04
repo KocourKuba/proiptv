@@ -1,4 +1,4 @@
-<?php
+    <?php
 /**
  * Test tool for the EPG description parser (dune_plugin/lib/desc_parser.php).
  *
