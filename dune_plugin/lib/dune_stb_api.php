@@ -2649,195 +2649,113 @@ function recursive_copy($source, $target)
 }
 
 /**
+ * Reason phrase of an HTTP status code, for error messages
+ *
  * @param int $code
- * @return string
+ * @return string empty for an unknown code
  */
 function http_status_code_to_string($code)
 {
-    // Source: http://en.wikipedia.org/wiki/List_of_HTTP_status_codes
-
-    switch ($code) {
+    static $phrases = array(
         // 1xx Informational
-        case 100:
-            $string = 'Continue';
-            break;
-        case 101:
-            $string = 'Switching Protocols';
-            break;
-        case 102:
-            $string = 'Processing';
-            break; // WebDAV
-        case 122:
-            $string = 'Request-URI too long';
-            break; // Microsoft
-
+        100 => 'Continue',
+        101 => 'Switching Protocols',
+        102 => 'Processing',
+        103 => 'Early Hints',
         // 2xx Success
-        case 200:
-            $string = 'OK';
-            break;
-        case 201:
-            $string = 'Created';
-            break;
-        case 202:
-            $string = 'Accepted';
-            break;
-        case 203:
-            $string = 'Non-Authoritative Information';
-            break; // HTTP/1.1
-        case 204:
-            $string = 'No Content';
-            break;
-        case 205:
-            $string = 'Reset Content';
-            break;
-        case 206:
-            $string = 'Partial Content';
-            break;
-        case 207:
-            $string = 'Multi-Status';
-            break; // WebDAV
-
+        200 => 'OK',
+        201 => 'Created',
+        202 => 'Accepted',
+        203 => 'Non-Authoritative Information',
+        204 => 'No Content',
+        205 => 'Reset Content',
+        206 => 'Partial Content',
+        207 => 'Multi-Status',
+        208 => 'Already Reported',
+        226 => 'IM Used',
         // 3xx Redirection
-        case 300:
-            $string = 'Multiple Choices';
-            break;
-        case 301:
-            $string = 'Moved Permanently';
-            break;
-        case 302:
-            $string = 'Found';
-            break;
-        case 303:
-            $string = 'See Other';
-            break; //HTTP/1.1
-        case 304:
-            $string = 'Not Modified';
-            break;
-        case 305:
-            $string = 'Use Proxy';
-            break; // HTTP/1.1
-        case 306:
-            $string = 'Switch Proxy';
-            break; // Depreciated
-        case 307:
-            $string = 'Temporary Redirect';
-            break; // HTTP/1.1
-
+        300 => 'Multiple Choices',
+        301 => 'Moved Permanently',
+        302 => 'Found',
+        303 => 'See Other',
+        304 => 'Not Modified',
+        305 => 'Use Proxy',
+        307 => 'Temporary Redirect',
+        308 => 'Permanent Redirect',
         // 4xx Client Error
-        case 400:
-            $string = 'Bad Request';
-            break;
-        case 401:
-            $string = 'Unauthorized';
-            break;
-        case 402:
-            $string = 'Payment Required';
-            break;
-        case 403:
-            $string = 'Forbidden';
-            break;
-        case 404:
-            $string = 'Not Found';
-            break;
-        case 405:
-            $string = 'Method Not Allowed';
-            break;
-        case 406:
-            $string = 'Not Acceptable';
-            break;
-        case 407:
-            $string = 'Proxy Authentication Required';
-            break;
-        case 408:
-            $string = 'Request Timeout';
-            break;
-        case 409:
-            $string = 'Conflict';
-            break;
-        case 410:
-            $string = 'Gone';
-            break;
-        case 411:
-            $string = 'Length Required';
-            break;
-        case 412:
-            $string = 'Precondition Failed';
-            break;
-        case 413:
-            $string = 'Request Entity Too Large';
-            break;
-        case 414:
-            $string = 'Request-URI Too Long';
-            break;
-        case 415:
-            $string = 'Unsupported Media Type';
-            break;
-        case 416:
-            $string = 'Requested Range Not Satisfiable';
-            break;
-        case 417:
-            $string = 'Expectation Failed';
-            break;
-        case 422:
-            $string = 'Unprocessable Entity';
-            break; // WebDAV
-        case 423:
-            $string = 'Locked';
-            break; // WebDAV
-        case 424:
-            $string = 'Failed Dependency';
-            break; // WebDAV
-        case 425:
-            $string = 'Unordered Collection';
-            break; // WebDAV
-        case 426:
-            $string = 'Upgrade Required';
-            break;
-        case 449:
-            $string = 'Retry With';
-            break; // Microsoft
-        case 450:
-            $string = 'Blocked';
-            break; // Microsoft
-
+        400 => 'Bad Request',
+        401 => 'Unauthorized',
+        402 => 'Payment Required',
+        403 => 'Forbidden',
+        404 => 'Not Found',
+        405 => 'Method Not Allowed',
+        406 => 'Not Acceptable',
+        407 => 'Proxy Authentication Required',
+        408 => 'Request Timeout',
+        409 => 'Conflict',
+        410 => 'Gone',
+        411 => 'Length Required',
+        412 => 'Precondition Failed',
+        413 => 'Content Too Large',
+        414 => 'URI Too Long',
+        415 => 'Unsupported Media Type',
+        416 => 'Range Not Satisfiable',
+        417 => 'Expectation Failed',
+        418 => "I'm a teapot",
+        421 => 'Misdirected Request',
+        422 => 'Unprocessable Content',
+        423 => 'Locked',
+        424 => 'Failed Dependency',
+        425 => 'Too Early',
+        426 => 'Upgrade Required',
+        428 => 'Precondition Required',
+        429 => 'Too Many Requests',
+        431 => 'Request Header Fields Too Large',
+        444 => 'No Response',
+        451 => 'Unavailable For Legal Reasons',
+        // nginx
+        494 => 'Request Header Too Large',
+        495 => 'SSL Certificate Error',
+        496 => 'SSL Certificate Required',
+        497 => 'HTTP Request Sent to HTTPS Port',
+        499 => 'Client Closed Request',
         // 5xx Server Error
-        case 500:
-            $string = 'Internal Server Error';
-            break;
-        case 501:
-            $string = 'Not Implemented';
-            break;
-        case 502:
-            $string = 'Bad Gateway';
-            break;
-        case 503:
-            $string = 'Service Unavailable';
-            break;
-        case 504:
-            $string = 'Gateway Timeout';
-            break;
-        case 505:
-            $string = 'HTTP Version Not Supported';
-            break;
-        case 506:
-            $string = 'Variant Also Negotiates';
-            break;
-        case 507:
-            $string = 'Insufficient Storage';
-            break; // WebDAV
-        case 509:
-            $string = 'Bandwidth Limit Exceeded';
-            break; // Apache
-        case 510:
-            $string = 'Not Extended';
-            break;
+        500 => 'Internal Server Error',
+        501 => 'Not Implemented',
+        502 => 'Bad Gateway',
+        503 => 'Service Unavailable',
+        504 => 'Gateway Timeout',
+        505 => 'HTTP Version Not Supported',
+        506 => 'Variant Also Negotiates',
+        507 => 'Insufficient Storage',
+        508 => 'Loop Detected',
+        509 => 'Bandwidth Limit Exceeded',
+        510 => 'Not Extended',
+        511 => 'Network Authentication Required',
+        // Cloudflare
+        520 => 'Web Server Returned an Unknown Error',
+        521 => 'Web Server Is Down',
+        522 => 'Connection Timed Out',
+        523 => 'Origin Is Unreachable',
+        524 => 'A Timeout Occurred',
+        525 => 'SSL Handshake Failed',
+        526 => 'Invalid SSL Certificate',
+    );
 
-        // Unknown code:
-        default:
-            $string = 'Unknown';
-            break;
-    }
-    return $string;
+    $code = (int)$code;
+    return isset($phrases[$code]) ? $phrases[$code] : '';
+}
+
+/**
+ * HTTP status code with its reason phrase: "404 Not Found"
+ *
+ * @param int $code
+ * @return string
+ */
+function http_status_code_with_text($code)
+{
+    $text = http_status_code_to_string($code);
+    return empty($text) ? (string)(int)$code : "$code $text";
 }
 
 /**

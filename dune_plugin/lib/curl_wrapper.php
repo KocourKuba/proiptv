@@ -389,7 +389,7 @@ class Curl_Wrapper
 
         $http_code = (int)self::$http_code;
         if ($http_code >= 400) {
-            return "HTTP error: $http_code";
+            return 'HTTP error: ' . http_status_code_with_text($http_code);
         }
 
         if (self::$last_from_cache) {
@@ -400,7 +400,7 @@ class Curl_Wrapper
             return 'The request was not sent';
         }
 
-        return "The server response is not accepted (HTTP $http_code)";
+        return 'The server response is not accepted (HTTP ' . http_status_code_with_text($http_code) . ')';
     }
 
     /**
@@ -734,13 +734,13 @@ class Curl_Wrapper
         // and only the curl error tells why the request failed
         if (self::$error_no !== 0) {
             hd_debug_print(sprintf('CURL errno: %s (%s); HTTP error: %s; time: %.3fs',
-                self::$error_no, self::$error_desc, self::$http_code, $execution_tm));
+                self::$error_no, self::$error_desc, http_status_code_with_text(self::$http_code), $execution_tm));
             safe_unlink($tmp_file);
             return false;
         }
 
         if (self::$http_code < 200 || (self::$http_code >= 300 && self::$http_code != 301 && self::$http_code != 304)) {
-            hd_debug_print('HTTP request failed (' . self::$http_code . ')');
+            hd_debug_print('HTTP request failed (' . http_status_code_with_text(self::$http_code) . ')');
             hd_debug_print('HTTP response: ' . $content);
             safe_unlink($tmp_file);
             return false;

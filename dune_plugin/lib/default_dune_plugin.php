@@ -4781,19 +4781,19 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 $result = $curl_wrapper->download_content($url);
 
                 $http_code = Curl_Wrapper::get_http_code();
+                $http_code_str = http_status_code_with_text($http_code);
                 if ($result === false) {
-                    $err_msg = "Fetch $url failed. HTTP error: $http_code (" . Curl_Wrapper::get_error_no() . ')';
+                    $err_msg = "Fetch $url failed. HTTP error: $http_code_str (" . Curl_Wrapper::get_error_no() . ')';
                     throw new Exception($err_msg);
                 }
 
-                $http_code_str = http_status_code_to_string($http_code);
                 if ($http_code >= 400) {
-                    $err_msg = "Fetch $url failed. HTTP request failed ($http_code): $http_code_str";
+                    $err_msg = "Fetch $url failed. HTTP request failed ($http_code_str)";
                     throw new Exception($err_msg);
                 }
 
                 if ($http_code >= 300) {
-                    $err_msg = "Fetch $url completed, but ignored. HTTP request ($http_code): $http_code_str";
+                    $err_msg = "Fetch $url completed, but ignored. HTTP request ($http_code_str)";
                     throw new Exception($err_msg);
                 }
 

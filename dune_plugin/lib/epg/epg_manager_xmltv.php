@@ -2156,7 +2156,7 @@ class Epg_Manager_Xmltv
         $curl_wrapper->set_connect_timeout($params[PARAM_CURL_CONNECT_TIMEOUT]);
         $curl_wrapper->set_download_timeout($params[PARAM_CURL_DOWNLOAD_TIMEOUT]);
         if (!$curl_wrapper->download_file($url, $tmp_filename, Curl_Wrapper::USE_ETAG)) {
-            $http_code = Curl_Wrapper::get_http_code();
+            $http_code = http_status_code_with_text(Curl_Wrapper::get_http_code());
             if (Curl_Wrapper::get_error_no() !== 0) {
                 $msg = "CURL errno: " . Curl_Wrapper::get_error_no() . "\n" . Curl_Wrapper::get_error_desc() . "\nHTTP code: $http_code";
             } else {
@@ -2170,7 +2170,8 @@ class Epg_Manager_Xmltv
         $http_code = Curl_Wrapper::get_http_code();
         if ($http_code !== 200) {
             safe_unlink($tmp_filename);
-            throw new Exception("Download error ($http_code) $url\n\n" . Curl_Wrapper::get_raw_response_headers());
+            throw new Exception('Download error (' . http_status_code_with_text($http_code) . ") $url\n\n"
+                . Curl_Wrapper::get_raw_response_headers());
         }
 
         $perf->setLabel('end_download');
