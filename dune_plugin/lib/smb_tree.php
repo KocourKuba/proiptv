@@ -71,6 +71,18 @@ class smb_tree
     }
 
     /**
+     * Single-quotes a value for the shell. Not escapeshellarg(): on php 5.3 under the C locale it drops
+     * non-ascii bytes (php bug #54391), which breaks cyrillic share names and passwords.
+     *
+     * @param string $value
+     * @return string
+     */
+    protected static function shell_quote($value)
+    {
+        return "'" . str_replace("'", "'\\''", (string)$value) . "'";
+    }
+
+    /**
      * Network shares mounted by the firmware network manager (it mounts the network folders, the shares opened
      * in the file chooser and the ones requested with write_request()).
      *
@@ -331,8 +343,14 @@ class smb_tree
                     if (!create_path($fn)) {
                         hd_debug_print("Directory '$fn' was not created");
                     }
-                    $exec_string = "mount -t cifs -o username=$username,password=$password,posixpaths,rsize=32768,wsize=130048 \"$k\" \"$fn\" 2>&1 &";
-                    hd_debug_print("Mount string: $exec_string", true);
+                    // the values come from the network folders config and the network, quote them for the shell;
+                    // the mount point is created by php (adds $FS_PREFIX itself), the shell needs the prefix explicitly
+                    $options = 'posixpaths,rsize=32768,wsize=130048';
+                    $exec_string = sprintf('mount -t cifs -o %s %s "$FS_PREFIX"%s 2>&1',
+                        self::shell_quote("username=$username,password=$password,$options"),
+                        self::shell_quote($k),
+                        self::shell_quote($fn));
+                    hd_debug_print("Mount string: mount -t cifs -o username=$username,password=***,$options '$k' '$fn'", true);
                     // mount prints nothing on success
                     $ret_code = trim(exec($exec_string));
                     if ($ret_code === '') {
@@ -412,7 +430,8 @@ class smb_tree
         }
 
         foreach ($params as $key => $value) {
-            fprintf($fp, "$key = $value\n");
+            // not fprintf: a '%' in a value (password) is not a format; a line break would start a new key
+            fwrite($fp, "$key = " . str_replace(array("\r", "\n"), '', $value) . "\n");
         }
 
         fclose($fp);
@@ -493,7 +512,8 @@ class smb_tree
                         hd_debug_print("Directory '$fn' was not created");
                     }
                     // mount prints nothing on success, shell_exec() returns null for no output
-                    $q = trim((string)shell_exec('mount -t nfs -o ' . $vel[self::PARAM_PROTOCOL] . " $k $fn 2>&1"));
+                    $q = trim((string)shell_exec(sprintf('mount -t nfs -o %s %s "$FS_PREFIX"%s 2>&1',
+                        self::shell_quote($vel[self::PARAM_PROTOCOL]), self::shell_quote($k), self::shell_quote($fn))));
                     if ($q === '') {
                         $q = false;
                     }
@@ -608,7 +628,7 @@ class smb_tree
         foreach ($network_folder_smb as $k => $v) {
             // anchored: unanchored, a host name such as 'nas192.168.1.5x' counted as an address
             if (!preg_match('/^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$/', $k)) {
-                $out = shell_exec(self::get_nmblookup_path() . ' "' . $k . '" -S');
+                $out = shell_exec(self::get_nmblookup_path() . ' ' . self::shell_quote($k) . ' -S');
                 /** @var array $m */
                 if (preg_match('/(.*) (.*)<00>/', $out, $m)) {
                     $ip = '//' . $m[1] . '/';
@@ -683,7 +703,8 @@ class smb_tree
         $server_shares_smb = $this->get_server_shares_smb();
         foreach ($server_shares_smb as $k => $v) {
             //hd_debug_print("server shares: $k");
-            $out = shell_exec(self::get_nmblookup_path() . ' "' . $k . '" -R');
+            // $k is a server name found on the network: never let it reach the shell unquoted
+            $out = shell_exec(self::get_nmblookup_path() . ' ' . self::shell_quote($k) . ' -R');
             /** @var array $m */
             if (preg_match('/(.*) (.*)<00>/', $out, $m)) {
                 if ($my_ip === $m[1]) {
@@ -816,7 +837,7 @@ class smb_tree
      */
     public function get_workgroup_servers($domain)
     {
-        return ($this->execute('-W ' . $domain) !== 0) ? array() : self::parse_smbtree_output($this->smb_tree_output);
+        return ($this->execute('-W ' . self::shell_quote($domain)) !== 0) ? array() : self::parse_smbtree_output($this->smb_tree_output);
     }
 
     /**
@@ -825,6 +846,6 @@ class smb_tree
      */
     public function get_server_shares($server)
     {
-        return ($this->execute('-E ' . $server) !== 0) ? array() : self::parse_smbtree_output($this->smb_tree_output);
+        return ($this->execute('-E ' . self::shell_quote($server)) !== 0) ? array() : self::parse_smbtree_output($this->smb_tree_output);
     }
 }
