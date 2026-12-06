@@ -83,6 +83,17 @@ class Starnet_Tv_Changed_Channels_Screen extends Abstract_Preloaded_Regular_Scre
      */
     public function handle_user_input(&$user_input, &$plugin_cookies)
     {
+        // before the selected item check: an empty folder has no selected item, but it must still be possible to leave it
+        if ($user_input->control_id === GUI_EVENT_KEY_RETURN || $user_input->control_id === GUI_EVENT_KEY_TOP_MENU) {
+            $actions = array(Action_Factory::close_and_run());
+            if ($this->force_parent_reload) {
+                $this->force_parent_reload = false;
+                hd_debug_print('Force parent reload', true);
+                $actions[] = User_Input_Handler_Registry::create_screen_action(Starnet_Tv_Groups_Screen::ID, ACTION_INVALIDATE);
+            }
+            return Action_Factory::composite($actions);
+        }
+
         if (!isset($user_input->selected_media_url)) {
             hd_debug_print('user input selected media url not set', true);
             return null;
@@ -92,16 +103,6 @@ class Starnet_Tv_Changed_Channels_Screen extends Abstract_Preloaded_Regular_Scre
         $channel_id = MediaURL::decode($user_input->selected_media_url)->{PARAM_CHANNEL_ID};
 
         switch ($user_input->control_id) {
-            case GUI_EVENT_KEY_TOP_MENU:
-            case GUI_EVENT_KEY_RETURN:
-                $actions[] = Action_Factory::close_and_run();
-                if ($this->force_parent_reload) {
-                    $this->force_parent_reload = false;
-                    hd_debug_print('Force parent reload', true);
-                    $actions[] = User_Input_Handler_Registry::create_screen_action(Starnet_Tv_Groups_Screen::ID, ACTION_INVALIDATE);
-                }
-                return Action_Factory::composite($actions);
-
             case ACTION_PLAY_ITEM:
                 $selected_media_url = MediaURL::decode($user_input->selected_media_url);
                 return $this->play_tv_channel($selected_media_url, $plugin_cookies);

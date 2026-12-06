@@ -173,17 +173,17 @@ class Starnet_Setup_Playlist_Screen extends Abstract_Controls_Screen
 
             case self::CONTROL_EDIT_INTERFACE_SETTINGS: // show interface settings screen
                 return Action_Factory::open_folder(
-                    Starnet_Setup_Interface_Screen::make_controls_media_url_str(static::ID, $user_input->return_index),
+                    Starnet_Setup_Interface_Screen::make_controls_media_url_str(static::ID, $user_input->return_index, $playlist_id),
                     TR::t('setup_interface_title'));
 
             case self::CONTROL_PLAYBACK_SCREEN: // show streaming settings screen
                 return Action_Factory::open_folder(
-                    Starnet_Setup_Playback_Screen::make_controls_media_url_str(static::ID, $user_input->return_index),
+                    Starnet_Setup_Playback_Screen::make_controls_media_url_str(static::ID, $user_input->return_index, $playlist_id),
                     TR::t('setup_playback_settings'));
 
             case self::CONTROL_EPG_SCREEN: // show epg settings dialog
                 return Action_Factory::open_folder(
-                    Starnet_Setup_Epg_Screen::make_controls_media_url_str(static::ID, $user_input->return_index),
+                    Starnet_Setup_Epg_Screen::make_controls_media_url_str(static::ID, $user_input->return_index, $playlist_id),
                     TR::t('setup_epg_settings'));
 
             case self::CONTROL_RESET_PLAYLIST_DLG:

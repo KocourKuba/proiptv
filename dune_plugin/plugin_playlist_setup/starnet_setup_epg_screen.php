@@ -38,6 +38,26 @@ class Starnet_Setup_Epg_Screen extends Abstract_Controls_Screen
     ///////////////////////////////////////////////////////////////////////
 
     /**
+     * The EPG settings belong to the playlist being edited, not always to the active one
+     *
+     * @param string $parent_id
+     * @param int $return_index
+     * @param string|null $playlist_id null - the active playlist
+     * @return false|string
+     */
+    public static function make_controls_media_url_str($parent_id, $return_index = -1, $playlist_id = null)
+    {
+        return MediaURL::encode(
+            array(
+                PARAM_SCREEN_ID => static::ID,
+                PARAM_SOURCE_WINDOW_ID => $parent_id,
+                PARAM_RETURN_INDEX => $return_index,
+                PARAM_PLAYLIST_ID => $playlist_id
+            )
+        );
+    }
+
+    /**
      * EPG dialog defs
      * @return array
      */
@@ -143,6 +163,14 @@ class Starnet_Setup_Epg_Screen extends Abstract_Controls_Screen
 
             case ACTION_RELOAD:
                 hd_debug_print(ACTION_RELOAD);
+                $parent_media_url = MediaURL::decode($user_input->parent_media_url);
+                $playlist_id = safe_get_value($parent_media_url, PARAM_PLAYLIST_ID);
+                if (!empty($playlist_id) && $playlist_id !== $this->plugin->get_active_playlist_id()) {
+                    // another playlist is edited: the new engine is used when it is loaded. load_channels() would
+                    // load the active playlist and switch the settings away from the edited one.
+                    return Action_Factory::reset_controls($this->do_get_control_defs());
+                }
+
                 if ($this->plugin->load_channels($plugin_cookies)) {
                     $actions[] = Action_Factory::reset_controls($this->do_get_control_defs());
                 } else {

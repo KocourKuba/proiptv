@@ -40,6 +40,13 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
 
     // the row of a search folder; its channels keep the group they came from
     const SEARCH_GROUP_ID = '##search_tv_channels##';
+
+    /**
+     * Escaping of the values in row and item ids, see row_id_escape(). strtr() with an array replaces in one pass,
+     * so an escaped '%' is never decoded twice.
+     */
+    protected static $id_escape = array('%' => '%25', ':' => '%3A', ';' => '%3B');
+    protected static $id_unescape = array('%25' => '%', '%3A' => ':', '%3B' => ';');
     const SEARCH_TEXT = 'search_text';
 
     ///////////////////////////////////////////////////////////////////////////
@@ -573,7 +580,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             $channel_id = $channel_row[COLUMN_CHANNEL_ID];
             $group_id = $channel_row[COLUMN_GROUP_ID];
             $groups[$split ? $group_id : ''][] = Rows_Factory::add_regular_item(
-                PARAM_GROUP_ID . ':' . $group_id . ';' . PARAM_CHANNEL_ID . ':' . $channel_id,
+                PARAM_GROUP_ID . ':' . self::row_id_escape($group_id) . ';' . PARAM_CHANNEL_ID . ':' . self::row_id_escape($channel_id),
                 $this->plugin->get_channel_picon($channel_row, false),
                 $channel_row[COLUMN_SHOW_TITLE],
                 isset($fav_map[$channel_id]) ? $fav_stickers : null
@@ -1020,7 +1027,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             }
 
             $items[] = Rows_Factory::add_regular_item(
-                $item_id_prefix . $channel_id . ';' . PARAM_ARCHIVE_TM . ':' . $item[COLUMN_ARCHIVE_TM],
+                $item_id_prefix . self::row_id_escape($channel_id) . ';' . PARAM_ARCHIVE_TM . ':' . $item[COLUMN_ARCHIVE_TM],
                 $icon, $item[COLUMN_PROGRAM_TITLE], $stickers);
         }
 
@@ -1056,14 +1063,14 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
         }
 
         $fav_id = $this->plugin->get_fav_id();
-        $item_id_prefix = PARAM_GROUP_ID . ':' . $fav_id . ';' . PARAM_CHANNEL_ID . ':';
+        $item_id_prefix = PARAM_GROUP_ID . ':' . self::row_id_escape($fav_id) . ';' . PARAM_CHANNEL_ID . ':';
         $items = array();
         foreach ($this->plugin->get_fav_ids_by_order($fav_id) as $id) {
             $channel_row = $this->plugin->get_channel_info($id, false);
             if (empty($channel_row)) continue;
 
             $items[] = Rows_Factory::add_regular_item(
-                $item_id_prefix . $id,
+                $item_id_prefix . self::row_id_escape($id),
                 $this->plugin->get_channel_picon($channel_row, false),
                 self::channel_caption($channel_row)
             );
@@ -1120,7 +1127,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             if (empty($channel_row)) continue;
 
             $items[] = Rows_Factory::add_regular_item(
-                $item_id_prefix . $channel_row[COLUMN_CHANNEL_ID],
+                $item_id_prefix . self::row_id_escape($channel_row[COLUMN_CHANNEL_ID]),
                 $this->plugin->get_channel_picon($channel_row, false),
                 $channel_row[COLUMN_TITLE],
                 $added_stickers
@@ -1136,7 +1143,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             if (empty($channel_row)) continue;
 
             $items[] = Rows_Factory::add_regular_item(
-                $item_id_prefix . $channel_row[COLUMN_CHANNEL_ID],
+                $item_id_prefix . self::row_id_escape($channel_row[COLUMN_CHANNEL_ID]),
                 $failed_url,
                 $channel_row[COLUMN_TITLE],
                 $removed_stickers
@@ -1228,7 +1235,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
         while ($channel_row = $cursor->fetchArray(SQLITE3_ASSOC)) {
             $channel_id = $channel_row[COLUMN_CHANNEL_ID];
             $item = array(
-                PluginRegularItem::id => $item_id_prefix . $channel_id,
+                PluginRegularItem::id => $item_id_prefix . strtr($channel_id, self::$id_escape),
                 PluginRegularItem::icon_url => $this->plugin->get_channel_picon($channel_row, false),
             );
             // show_title, not title: the caption is the name the user gave the
@@ -1293,7 +1300,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             // icons_only: only the caption and the picon columns are read here
             $cursor = $this->plugin->query_channels_by_order($group_id, $show_adult);
             $count = $this->stream_channels($cursor, $streamer,
-                PARAM_GROUP_ID . ':' . $group_id . ';' . PARAM_CHANNEL_ID . ':', $fav_group);
+                PARAM_GROUP_ID . ':' . self::row_id_escape($group_id) . ';' . PARAM_CHANNEL_ID . ':', $fav_group);
 
             if ($streamer->flush()) {
                 $added = true;
@@ -1911,13 +1918,25 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
     {
         $vars = array();
         foreach (explode(';', $item_id) as $part) {
-            $ar = explode(':', $part);
+            $ar = explode(':', $part, 2);
             if (count($ar) == 2) {
-                $vars[$ar[0]] = $ar[1];
+                $vars[$ar[0]] = strtr($ar[1], self::$id_unescape);
             }
         }
 
         return $assoc ? $vars : MediaURL::make($vars);
+    }
+
+    /**
+     * Escapes a value of a row or item id: group titles and channel ids may contain ':' and ';',
+     * the separators of the id ('group_id:UK: Sports' lost its group id when decoded)
+     *
+     * @param string $value
+     * @return string
+     */
+    protected static function row_id_escape($value)
+    {
+        return strtr($value, self::$id_escape);
     }
 
     /**
@@ -1931,7 +1950,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
         // 5.3 target is slow at. The hot loops build their ids inline instead.
         $parts = array();
         foreach ($items as $k => $v) {
-            $parts[] = $k . ':' . $v;
+            $parts[] = $k . ':' . strtr($v, self::$id_escape);
         }
 
         return implode(';', $parts);

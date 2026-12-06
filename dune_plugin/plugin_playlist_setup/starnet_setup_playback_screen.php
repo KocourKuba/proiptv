@@ -35,6 +35,26 @@ class Starnet_Setup_Playback_Screen extends Abstract_Controls_Screen
     ///////////////////////////////////////////////////////////////////////
 
     /**
+     * The playback settings belong to the playlist being edited, not always to the active one
+     *
+     * @param string $parent_id
+     * @param int $return_index
+     * @param string|null $playlist_id null - the active playlist
+     * @return false|string
+     */
+    public static function make_controls_media_url_str($parent_id, $return_index = -1, $playlist_id = null)
+    {
+        return MediaURL::encode(
+            array(
+                PARAM_SCREEN_ID => static::ID,
+                PARAM_SOURCE_WINDOW_ID => $parent_id,
+                PARAM_RETURN_INDEX => $return_index,
+                PARAM_PLAYLIST_ID => $playlist_id
+            )
+        );
+    }
+
+    /**
      * @param MediaURL $media_url
      * @return array
      */
@@ -76,7 +96,7 @@ class Starnet_Setup_Playback_Screen extends Abstract_Controls_Screen
             $params,
             true);
 
-        if (!$this->plugin->is_vod_playlist()) {
+        if (!$this->plugin->is_vod_playlist($playlist_id)) {
             //////////////////////////////////////
             // archive delay time
             $show_delay_time_ops = array();
@@ -144,8 +164,8 @@ class Starnet_Setup_Playback_Screen extends Abstract_Controls_Screen
         if ($dune_params_str === '[]') {
             $dune_params_str = '';
         }
-        $provider = $this->plugin->get_active_provider();
-        if (empty($dune_params_str) && safe_get_value($pl_params, PARAM_TYPE) === PARAM_PROVIDER) {
+        $provider = $this->plugin->get_provider($playlist_id);
+        if (empty($dune_params_str) && !is_null($provider) && safe_get_value($pl_params, PARAM_TYPE) === PARAM_PROVIDER) {
             $dune_params_str = $provider->getConfigValue(PARAM_DUNE_PARAMS);
         }
 
@@ -205,7 +225,7 @@ class Starnet_Setup_Playback_Screen extends Abstract_Controls_Screen
 
             case PARAM_DUNE_PARAMS:
                 $dune_params = $user_input->{PARAM_DUNE_PARAMS};
-                $provider = $this->plugin->get_active_provider();
+                $provider = $this->plugin->get_provider($playlist_id);
                 if (!is_null($provider)) {
                     // do not update dune_params if they the same as config value
                     $config_dune_params = $provider->getConfigValue(PARAM_DUNE_PARAMS);

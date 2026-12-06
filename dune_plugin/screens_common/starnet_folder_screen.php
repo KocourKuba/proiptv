@@ -429,6 +429,9 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
                 hd_debug_print("Folder key: $k, value: " . json_encode($v), true);
                 $detailed_icon = '';
                 if ($item_type === self::SELECTED_TYPE_SMB) {
+                    // one media url object serves all items: clear the mount error and the login of the previous share
+                    $new_media_url->{smb_tree::PARAM_ERR} = false;
+                    unset($new_media_url->{smb_tree::PARAM_USER}, $new_media_url->{smb_tree::PARAM_PASSWORD});
                     $caption = $v[smb_tree::PARAM_FOLDERNAME];
                     $filepath = $k;
                     $icon_file = self::get_folder_icon(self::SELECTED_TYPE_SMB_FOLDER);
@@ -447,6 +450,9 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
                         $new_media_url->{smb_tree::PARAM_ERR} = $v[smb_tree::PARAM_ERR];
                     }
                 } else if ($item_type === self::SELECTED_TYPE_NFS) {
+                    // one media url object serves all items: clear the mount error and the login of the previous share
+                    $new_media_url->{smb_tree::PARAM_ERR} = false;
+                    unset($new_media_url->{smb_tree::PARAM_USER}, $new_media_url->{smb_tree::PARAM_PASSWORD});
                     $caption = $v[smb_tree::PARAM_FOLDERNAME];
                     $filepath = $k;
                     $icon_file = self::get_folder_icon(self::SELECTED_TYPE_NFS_FOLDER);

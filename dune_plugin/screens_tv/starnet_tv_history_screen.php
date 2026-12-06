@@ -88,6 +88,17 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
      */
     public function handle_user_input(&$user_input, &$plugin_cookies)
     {
+        // before the selected item check: an empty folder has no selected item, but it must still be possible to leave it
+        if ($user_input->control_id === GUI_EVENT_KEY_RETURN || $user_input->control_id === GUI_EVENT_KEY_TOP_MENU) {
+            $actions = array(Action_Factory::close_and_run());
+            if ($this->force_parent_reload) {
+                $this->force_parent_reload = false;
+                hd_debug_print('Force parent reload', true);
+                $actions[] = User_Input_Handler_Registry::create_screen_action(Starnet_Tv_Groups_Screen::ID, ACTION_INVALIDATE);
+            }
+            return Action_Factory::composite($actions);
+        }
+
         if (!isset($user_input->selected_media_url)) {
             hd_debug_print('user input selected media url not set', true);
             return null;
@@ -98,16 +109,6 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
         $selected_media_url = MediaURL::decode($user_input->selected_media_url);
 
         switch ($user_input->control_id) {
-            case GUI_EVENT_KEY_TOP_MENU:
-            case GUI_EVENT_KEY_RETURN:
-                $actions[] = Action_Factory::close_and_run();
-                if ($this->force_parent_reload) {
-                    $this->force_parent_reload = false;
-                    hd_debug_print('Force parent reload', true);
-                    $actions[] = User_Input_Handler_Registry::create_screen_action(Starnet_Tv_Groups_Screen::ID, ACTION_INVALIDATE);
-                }
-                return Action_Factory::composite($actions);
-
             case ACTION_PLAY_ITEM:
                 return $this->play_tv_channel($selected_media_url, $plugin_cookies);
 
@@ -183,16 +184,16 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
             if (empty($channel_info)) continue;
 
             $prog_info = $this->plugin->get_epg_info($channel_id, $channel_ts);
-            if (empty($prog_info)) continue;
-
             $description = '';
-            if (!isset($prog_info[PluginTvEpgProgram::start_tm_sec])) {
-                continue;
-            }
-
-            // program epg available
-            $title = $prog_info[PluginTvEpgProgram::name];
-            if ($channel_ts > 0) {
+            if (empty($prog_info) || !isset($prog_info[PluginTvEpgProgram::start_tm_sec])) {
+                // no epg for the channel: it is still listed, by its name (the NewUI history row shows it too)
+                $title = $channel_info[COLUMN_SHOW_TITLE];
+                if ($channel_ts > 0) {
+                    $title .= ' | ' . date('j.m H:i', $channel_ts);
+                }
+            } else if ($channel_ts > 0) {
+                // program epg available
+                $title = $prog_info[PluginTvEpgProgram::name];
                 $start_tm = $prog_info[PluginTvEpgProgram::start_tm_sec];
                 $epg_len = $prog_info[PluginTvEpgProgram::end_tm_sec] - $start_tm;
                 if ($epg_len > 0 && $channel_ts >= $now - $channel_info[COLUMN_ARCHIVE] * 86400 - 60) {
@@ -200,6 +201,8 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
                     $title = "$title | " . date('j.m H:i', $channel_ts) . " [$progress%]";
                     $description = "{$channel_info[COLUMN_SHOW_TITLE]}|{$prog_info[PluginTvEpgProgram::description]}";
                 }
+            } else {
+                $title = $prog_info[PluginTvEpgProgram::name];
             }
 
             $icon_url = $this->plugin->get_channel_picon($channel_info, true);

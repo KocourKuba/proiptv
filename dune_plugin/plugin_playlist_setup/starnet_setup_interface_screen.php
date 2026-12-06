@@ -71,13 +71,15 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
         $defs = array();
 
         $setting_icon = get_image_path('settings.png');
+        // the playlist being edited, not always the active one
+        $playlist_id = isset($media_url->{PARAM_PLAYLIST_ID}) ? $media_url->{PARAM_PLAYLIST_ID} : $this->plugin->get_active_playlist_id();
 
         //////////////////////////////////////
         // Plugin name
         $this->plugin->create_setup_header($defs);
 
         $params = array(PARAM_RETURN_INDEX => 1);
-        if (!$this->plugin->is_vod_playlist()) {
+        if (!$this->plugin->is_vod_playlist($playlist_id)) {
             //////////////////////////////////////
             // Category settings
             Control_Factory::add_image_button($defs, $this, self::CONTROL_EDIT_CATEGORY_ICONS_SCREEN, TR::t('setup_category_title'),
@@ -101,7 +103,7 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
         if ($this->plugin->is_background_image_default()) {
             $button = TR::t('by_default');
         } else {
-            $button = substr(basename($this->plugin->get_background_image()), strlen($this->plugin->get_active_playlist_id()) + 1);
+            $button = substr(basename($this->plugin->get_background_image()), strlen($playlist_id) + 1);
         }
 
         Control_Factory::add_image_button($defs, $this, ACTION_CHANGE_BACKGROUND,
@@ -120,6 +122,7 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
         $post_action = null;
         $control_id = isset($user_input->control_id) ? $user_input->control_id : RESET_CONTROLS_ACTION_ID;
         $parent_media_url = MediaURL::decode($user_input->parent_media_url);
+        $playlist_id = isset($parent_media_url->{PARAM_PLAYLIST_ID}) ? $parent_media_url->{PARAM_PLAYLIST_ID} : $this->plugin->get_active_playlist_id();
         $sel_ndx = safe_get_value($user_input, 'initial_sel_ndx', -1);
 
         switch ($control_id) {
@@ -163,7 +166,7 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
 
                 $old_image = $this->plugin->get_background_image();
                 $is_old_default = $this->plugin->is_background_image_default();
-                $cached_image = get_cached_image_path($this->plugin->get_active_playlist_id() . '_' . $data->{PARAM_CAPTION});
+                $cached_image = get_cached_image_path($playlist_id . '_' . $data->{PARAM_CAPTION});
 
                 hd_print("copy from: $filepath to: $cached_image");
                 if (!copy($filepath, $cached_image)) {
@@ -194,7 +197,8 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
             case ACTION_RELOAD:
                 $this->force_parent_reload = true;
                 $this->plugin->reset_channels_loaded();
-                if ($this->plugin->init_playlist_settings_db()) {
+                // the settings of the playlist being edited stay open, as on the playlist settings screen
+                if ($this->plugin->init_playlist_settings_db($playlist_id)) {
                     $post_action = Action_Factory::invalidate_all_folders($plugin_cookies);
                 } else {
                     $post_action = Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_init_database'));
