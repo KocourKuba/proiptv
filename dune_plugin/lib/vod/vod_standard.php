@@ -116,7 +116,7 @@ class vod_standard extends Abstract_Vod
     protected $prefetched_search;
 
     /**
-     * @var array movie id => true, movies already returned by getSearchResults() for a json encoded search
+     * @var array movie id => true, movies already returned by getSearchResults() since the search start
      */
     protected $search_movie_ids = array();
 
@@ -186,6 +186,14 @@ class vod_standard extends Abstract_Vod
      */
     public function init_vod_screens()
     {
+        $this->special_groups->clear();
+
+        // the VOD screens are shared by the media libraries of all playlists: a library that failed to load
+        // must not unregister them, the libraries loaded before keep working ('Screen not found' otherwise)
+        if (!$this->plugin->is_vod_enabled()) {
+            return;
+        }
+
         $this->plugin->destroy_screen(Starnet_Vod_Favorites_Screen::ID);
         $this->plugin->destroy_screen(Starnet_Vod_History_Screen::ID);
         $this->plugin->destroy_screen(Starnet_Vod_Category_List_Screen::ID);
@@ -199,72 +207,68 @@ class vod_standard extends Abstract_Vod
         $this->plugin->destroy_screen(Starnet_Vod_Search_Screen::ID);
         $this->plugin->destroy_screen(Starnet_Vod_Filter_Screen::ID);
 
-        $this->special_groups->clear();
+        $this->plugin->create_screen(new Starnet_Vod_Favorites_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_History_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Category_List_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Catalog_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Movie_List_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_List_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Movie_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Movie_Card_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Seasons_List_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Series_List_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Search_Screen($this->plugin));
+        $this->plugin->create_screen(new Starnet_Vod_Filter_Screen($this->plugin));
 
-        if ($this->plugin->is_vod_enabled()) {
-            $this->plugin->create_screen(new Starnet_Vod_Favorites_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_History_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Category_List_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Catalog_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Movie_List_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_List_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Movie_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Movie_Card_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Seasons_List_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Series_List_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Search_Screen($this->plugin));
-            $this->plugin->create_screen(new Starnet_Vod_Filter_Screen($this->plugin));
+        // Favorites category
+        $special_group = array(
+            COLUMN_GROUP_ID => VOD_FAV_GROUP_ID,
+            COLUMN_TITLE => VOD_FAV_GROUP_CAPTION,
+            COLUMN_ICON => VOD_FAV_GROUP_ICON,
+            ACTION_ORDER_SUPPORT => true,
+            ACTION_DISABLED => false
+        );
+        $this->special_groups->set(VOD_FAV_GROUP_ID, $special_group);
 
-            // Favorites category
-            $special_group = array(
-                COLUMN_GROUP_ID => VOD_FAV_GROUP_ID,
-                COLUMN_TITLE => VOD_FAV_GROUP_CAPTION,
-                COLUMN_ICON => VOD_FAV_GROUP_ICON,
-                ACTION_ORDER_SUPPORT => true,
-                ACTION_DISABLED => false
-            );
-            $this->special_groups->set(VOD_FAV_GROUP_ID, $special_group);
+        // History channels category
+        $special_group = array(
+            COLUMN_GROUP_ID => VOD_HISTORY_GROUP_ID,
+            COLUMN_TITLE => VOD_HISTORY_GROUP_CAPTION,
+            COLUMN_ICON => VOD_HISTORY_GROUP_ICON,
+            ACTION_ORDER_SUPPORT => false,
+            ACTION_DISABLED => false,
+        );
+        $this->special_groups->set(VOD_HISTORY_GROUP_ID, $special_group);
 
-            // History channels category
-            $special_group = array(
-                COLUMN_GROUP_ID => VOD_HISTORY_GROUP_ID,
-                COLUMN_TITLE => VOD_HISTORY_GROUP_CAPTION,
-                COLUMN_ICON => VOD_HISTORY_GROUP_ICON,
-                ACTION_ORDER_SUPPORT => false,
-                ACTION_DISABLED => false,
-            );
-            $this->special_groups->set(VOD_HISTORY_GROUP_ID, $special_group);
+        // List VOD
+        $special_group = array(
+            COLUMN_GROUP_ID => VOD_LIST_GROUP_ID,
+            COLUMN_TITLE => VOD_LIST_GROUP_CAPTION,
+            COLUMN_ICON => VOD_LIST_GROUP_ICON,
+            ACTION_ORDER_SUPPORT => true,
+            ACTION_DISABLED => false,
+        );
+        $this->special_groups->set(VOD_LIST_GROUP_ID, $special_group);
 
-            // List VOD
-            $special_group = array(
-                COLUMN_GROUP_ID => VOD_LIST_GROUP_ID,
-                COLUMN_TITLE => VOD_LIST_GROUP_CAPTION,
-                COLUMN_ICON => VOD_LIST_GROUP_ICON,
-                ACTION_ORDER_SUPPORT => true,
-                ACTION_DISABLED => false,
-            );
-            $this->special_groups->set(VOD_LIST_GROUP_ID, $special_group);
+        // Search category
+        $special_group = array(
+            COLUMN_GROUP_ID => VOD_SEARCH_GROUP_ID,
+            COLUMN_TITLE => VOD_SEARCH_GROUP_CAPTION,
+            COLUMN_ICON => VOD_SEARCH_GROUP_ICON,
+            ACTION_ORDER_SUPPORT => true,
+            ACTION_DISABLED => false,
+        );
+        $this->special_groups->set(VOD_SEARCH_GROUP_ID, $special_group);
 
-            // Search category
-            $special_group = array(
-                COLUMN_GROUP_ID => VOD_SEARCH_GROUP_ID,
-                COLUMN_TITLE => VOD_SEARCH_GROUP_CAPTION,
-                COLUMN_ICON => VOD_SEARCH_GROUP_ICON,
-                ACTION_ORDER_SUPPORT => true,
-                ACTION_DISABLED => false,
-            );
-            $this->special_groups->set(VOD_SEARCH_GROUP_ID, $special_group);
-
-            // Filter category
-            $special_group = array(
-                COLUMN_GROUP_ID => VOD_FILTER_GROUP_ID,
-                COLUMN_TITLE => VOD_FILTER_GROUP_CAPTION,
-                COLUMN_ICON => VOD_FILTER_GROUP_ICON,
-                ACTION_ORDER_SUPPORT => true,
-                ACTION_DISABLED => empty($this->vod_filters),
-            );
-            $this->special_groups->set(VOD_FILTER_GROUP_ID, $special_group);
-        }
+        // Filter category
+        $special_group = array(
+            COLUMN_GROUP_ID => VOD_FILTER_GROUP_ID,
+            COLUMN_TITLE => VOD_FILTER_GROUP_CAPTION,
+            COLUMN_ICON => VOD_FILTER_GROUP_ICON,
+            ACTION_ORDER_SUPPORT => true,
+            ACTION_DISABLED => empty($this->vod_filters),
+        );
+        $this->special_groups->set(VOD_FILTER_GROUP_ID, $special_group);
     }
 
     /**
@@ -671,11 +675,15 @@ class vod_standard extends Abstract_Vod
     public function getSearchResults($keyword)
     {
         $keywords = self::decode_search_keywords($keyword);
-        if (count($keywords) < 2) {
-            return empty($keywords) ? array() : $this->getSearchList($keywords[0]);
+        if (empty($keywords)) {
+            return array();
         }
 
-        if (isset($this->search_keywords[$keyword])) {
+        if (count($keywords) < 2) {
+            // a plain keyword goes through the duplicate check too: the m3u search has no paging and returns
+            // the whole result on every call, the classic list asked for the next part forever
+            $found = $this->getSearchList($keywords[0]);
+        } else if (isset($this->search_keywords[$keyword])) {
             // next part of the chosen search
             $found = $this->getSearchList($this->search_keywords[$keyword]);
         } else {
@@ -686,6 +694,10 @@ class vod_standard extends Abstract_Vod
                 $this->search_keywords[$keyword] = $keywords[1];
                 $found = $this->getSearchList($keywords[1]);
             }
+        }
+
+        if (!is_array($found)) {
+            return array();
         }
 
         // a part of duplicates only ends the list: a provider without the search paging

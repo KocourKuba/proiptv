@@ -103,6 +103,18 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
 
             case ACTION_RELOAD:
                 hd_debug_print('reload categories');
+                // the library shown may belong to another playlist than the active one ('ProIPTV media libraries'):
+                // that library is reloaded, the TV playlist is not touched, as in Starnet_Vod_Catalog_Screen
+                $playlist_id = safe_get_value($parent_media_url, PARAM_PLAYLIST_ID);
+                if (!empty($playlist_id) && $playlist_id !== $this->plugin->get_active_playlist_id()) {
+                    $context = $this->plugin->get_vod_context($playlist_id, true);
+                    if (!is_null($context) && $context->enabled) {
+                        return User_Input_Handler_Registry::create_action($this, ACTION_INVALIDATE);
+                    }
+
+                    return Action_Factory::show_title_dialog(TR::t('err_load_vod'), TR::t('err_vod_not_available'));
+                }
+
                 if ($this->plugin->init_vod_context(true)) {
                     return User_Input_Handler_Registry::create_action($this, ACTION_INVALIDATE);
                 }
