@@ -365,6 +365,9 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 return Action_Factory::close_dialog_and_run(
                     $this->do_search($user_input->{ACTION_NEW_SEARCH}, self::is_search_folder($user_input)));
 
+            case ACTION_INFO_DLG:
+                return $this->plugin->do_show_subscription($this);
+
             case ACTION_ADD_MONEY_DLG:
                 return $this->plugin->do_show_add_money();
 
@@ -1847,9 +1850,10 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
 
             if ($this->plugin->has_active_provider()) {
                 if ($this->plugin->get_active_provider()->hasApiCommand(API_COMMAND_ACCOUNT_INFO)) {
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-                        $this->plugin->do_show_subscription($this),
-                        TR::t('subscription'), 'info.png');
+                    // the account info is requested only when the item is chosen: the provider API can stall
+                    // (TorrentTV waits for the timeout) and must not delay the popup menu
+                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                        ACTION_INFO_DLG, TR::t('subscription'), 'info.png');
                 }
             }
         }
