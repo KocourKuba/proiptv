@@ -31,7 +31,7 @@
  * larger than 2Gb is partly unreachable no matter how it is indexed. This is built with
  * _FILE_OFFSET_BITS=64, so the same algorithm addresses the whole file.
  *
- * Built by arm_indexer/build.sh, which installs it as dune_plugin/bin/xmltv_indexer.
+ * Built by arm_indexer/build.ps1, which installs it as dune_plugin/bin/xmltv_indexer.
  *
  *   xmltv_indexer index   <xmltv_file> <db_file>
  *   xmltv_indexer extract <xmltv_file> <db_file> <channel_id>
@@ -338,8 +338,8 @@ static int xml_decode(const char *s, size_t len, buf *out)
             unsigned int cp = 0;
             size_t j = i + 2;
             int hex = 0;
-            if (s[j] == 'x' || s[j] == 'X') { hex = 1; j++; }
-            if (j >= len) return 0;
+            if (s[j] == 'x') { hex = 1; j++; }   /* '&#X..;' is not a reference for libxml */
+            if (j >= len || s[j] == ';') return 0;   /* '&#;' and '&#x;' are not references */
             for (; j < len && s[j] != ';'; j++) {
                 int d;
                 if (s[j] >= '0' && s[j] <= '9') d = s[j] - '0';
@@ -445,6 +445,41 @@ static int db_exec(sqlite3 *db, const char *sql)
     return 1;
 }
 
+/*
+ * Set when an insert or a COMMIT fails (disk full, a reader holding the lock): the run must not
+ * report success, php would trust an empty or partial index (exit code 2 instead)
+ */
+static int g_db_error = 0;
+
+static void step_done(sqlite3_stmt *st)
+{
+    int rc = sqlite3_step(st);
+    if (rc != SQLITE_DONE && !g_db_error) {
+        fprintf(stderr, "sqlite step: %s\n", sqlite3_errmsg(sqlite3_db_handle(st)));
+        g_db_error = 1;
+    }
+}
+
+static void db_exec_checked(sqlite3 *db, const char *sql)
+{
+    if (!db_exec(db, sql)) g_db_error = 1;
+}
+
+/*
+ * epg_entries keeps the channel id as the programme attribute had it, epg_channels the decoded one
+ * (libxml decodes, so does index_channel_element): an id with '&amp;' and the like would never match.
+ * The decoded id is bound, an id libxml would reject stays as it is - the php path does the same.
+ */
+static void bind_entry_channel(sqlite3_stmt *st, const char *id, buf *dec)
+{
+    size_t len = strlen(id);
+    if (memchr(id, '&', len) != NULL && xml_decode(id, len, dec)) {
+        sqlite3_bind_text(st, 1, dec->p ? dec->p : "", (int)dec->len, SQLITE_TRANSIENT);
+    } else {
+        sqlite3_bind_text(st, 1, id, -1, SQLITE_TRANSIENT);
+    }
+}
+
 static void stat_set(sqlite3 *db, const char *name, double value)
 {
     sqlite3_stmt *st = NULL;
@@ -529,7 +564,7 @@ static void index_channel_element(chan_ctx *c, const char *el, size_t el_len)
                     md5_hex(c->decoded.p, picon_hash);
                     sqlite3_bind_text(c->picon, 1, picon_hash, -1, SQLITE_TRANSIENT);
                     sqlite3_bind_text(c->picon, 2, c->decoded.p, (int)c->decoded.len, SQLITE_TRANSIENT);
-                    sqlite3_step(c->picon);
+                    step_done(c->picon);
                     sqlite3_reset(c->picon);
                     break;
                 }
@@ -543,7 +578,7 @@ static void index_channel_element(chan_ctx *c, const char *el, size_t el_len)
         sqlite3_bind_text(c->alias, 1, c->lowered.p ? c->lowered.p : "", (int)c->lowered.len, SQLITE_TRANSIENT);
         sqlite3_bind_text(c->alias, 2, channel_id, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(c->alias, 3, picon_hash, -1, SQLITE_TRANSIENT);
-        sqlite3_step(c->alias);
+        step_done(c->alias);
         sqlite3_reset(c->alias);
 
         /*
@@ -583,7 +618,7 @@ static void index_channel_element(chan_ctx *c, const char *el, size_t el_len)
                 sqlite3_bind_text(c->alias, 1, c->lowered.p, (int)c->lowered.len, SQLITE_TRANSIENT);
                 sqlite3_bind_text(c->alias, 2, channel_id, -1, SQLITE_TRANSIENT);
                 sqlite3_bind_text(c->alias, 3, picon_hash, -1, SQLITE_TRANSIENT);
-                sqlite3_step(c->alias);
+                step_done(c->alias);
                 sqlite3_reset(c->alias);
             }
 
@@ -618,7 +653,7 @@ static long index_channels(FILE *f, sqlite3 *db)
     chunk = (char *)malloc(CHANNELS_BLOCK_SIZE);
     if (chunk == NULL) return -1;
 
-    db_exec(db, "BEGIN;");
+    db_exec_checked(db, "BEGIN;");
     rewind(f);
 
     while (1) {
@@ -668,14 +703,14 @@ static long index_channels(FILE *f, sqlite3 *db)
         if (eof) break;
     }
 
-    db_exec(db, "COMMIT;");
+    db_exec_checked(db, "COMMIT;");
     sqlite3_finalize(c.alias);
     sqlite3_finalize(c.picon);
     buf_free(&c.decoded);
     buf_free(&c.lowered);
     buf_free(&b);
     free(chunk);
-    return c.indexed;
+    return g_db_error ? -1 : c.indexed;
 }
 
 /* -------------------------------------------------------- entries pass */
@@ -687,6 +722,9 @@ static long index_entries(FILE *f, sqlite3 *db)
     char *prev_channel = NULL;
     long long start_program_block = 0;
     long rows = 0;
+    buf dec;
+
+    buf_init(&dec);
 
     if (sqlite3_prepare_v2(db,
             "INSERT INTO epg_entries (channel_id, start, end) VALUES (?, ?, ?);",
@@ -699,7 +737,7 @@ static long index_entries(FILE *f, sqlite3 *db)
     block = (char *)malloc(INDEX_BLOCK_SIZE);
     if (block == NULL) return -1;
 
-    db_exec(db, "BEGIN;");
+    db_exec_checked(db, "BEGIN;");
 
     while (block_pos < file_size) {
         size_t block_len, limit, pos = 0;
@@ -754,10 +792,10 @@ static long index_entries(FILE *f, sqlite3 *db)
                 || memcmp(prev_channel, block + ch_off, ch_end - ch_off) != 0) {
                 long long tag_start_pos = block_pos + (long long)tag_off;
                 if (prev_channel != NULL) {
-                    sqlite3_bind_text(st, 1, prev_channel, -1, SQLITE_TRANSIENT);
+                    bind_entry_channel(st, prev_channel, &dec);
                     sqlite3_bind_int64(st, 2, start_program_block);
                     sqlite3_bind_int64(st, 3, tag_start_pos);
-                    sqlite3_step(st);
+                    step_done(st);
                     sqlite3_reset(st);
                     rows++;
                     free(prev_channel);
@@ -777,10 +815,10 @@ static long index_entries(FILE *f, sqlite3 *db)
                 long long end_pos = (tv != NULL)
                     ? block_pos + (long long)(tv - block)
                     : block_pos + (long long)block_len;
-                sqlite3_bind_text(st, 1, prev_channel, -1, SQLITE_TRANSIENT);
+                bind_entry_channel(st, prev_channel, &dec);
                 sqlite3_bind_int64(st, 2, start_program_block);
                 sqlite3_bind_int64(st, 3, end_pos);
-                sqlite3_step(st);
+                step_done(st);
                 sqlite3_reset(st);
                 rows++;
             }
@@ -790,13 +828,14 @@ static long index_entries(FILE *f, sqlite3 *db)
         block_pos = next_block_pos;
     }
 
-    db_exec(db, CREATE_ENTRIES_INDEX);
-    db_exec(db, "COMMIT;");
+    db_exec_checked(db, CREATE_ENTRIES_INDEX);
+    db_exec_checked(db, "COMMIT;");
 
     free(prev_channel);
     free(block);
+    buf_free(&dec);
     sqlite3_finalize(st);
-    return rows;
+    return g_db_error ? -1 : rows;
 }
 
 /* ------------------------------------------------------------- commands */
@@ -815,6 +854,9 @@ static int cmd_index(const char *xmltv, const char *db_file)
         fclose(f);
         return 2;
     }
+
+    /* a reader of the old db (php asking the index info) must not fail the COMMIT at once */
+    sqlite3_busy_timeout(db, 10000);
 
     /* match what Sql_Wrapper sets up, so php sees a database it would have made itself */
     db_exec(db, "PRAGMA page_size=4096;");

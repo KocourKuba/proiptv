@@ -76,7 +76,7 @@ class Epg_Manager_Xmltv
     const INDEX_BLOCK_SIZE = 65536;
 
     /**
-     * Native command line indexer in bin/ (built by arm_indexer/build.sh). It is the normal way
+     * Native command line indexer in bin/ (built by arm_indexer/build.ps1). It is the normal way
      * the index is built - it does the same work several times faster than php and, unlike php,
      * can address a source larger than 2Gb. The php implementation stays as the fallback for
      * everything the binary does not fit.
@@ -286,6 +286,7 @@ class Epg_Manager_Xmltv
                     }
 
                     $found_id = null;
+                    $has_open_end = false;
                     foreach ($positions as $pos) {
                         // the day is taken from all blocks of the first channel id that has it,
                         // other ids are alternative EPGs of the same channel and are not mixed in
@@ -312,11 +313,19 @@ class Epg_Manager_Xmltv
 
                         foreach ($xml_node->getElementsByTagName('programme') as $tag) {
                             $program_start = strtotime($tag->getAttribute('start'));
-                            $program_end = strtotime($tag->getAttribute('stop'));
-                            $first_in_range = min($program_start, $first_in_range);
-                            $last_in_range = max($program_end, $last_in_range);
+                            if ($program_start === false) continue;
 
-                            if ($program_start < $day_start_ts && $program_end < $day_start_ts) continue;
+                            // 'stop' is optional in XMLTV: the end is set from the next programme below
+                            $program_end = strtotime($tag->getAttribute('stop'));
+                            if ($program_end === false) {
+                                $program_end = null;
+                                $has_open_end = true;
+                            }
+                            $first_in_range = min($program_start, $first_in_range);
+                            $last_in_range = max(is_null($program_end) ? $program_start : $program_end, $last_in_range);
+
+                            if ($program_start < $day_start_ts
+                                && (is_null($program_end) ? $program_start + 86400 : $program_end) < $day_start_ts) continue;
                             if ($program_start >= $day_end_ts) break;
 
                             $desc = unescape_entity_string(self::get_node_value($tag, 'desc'));
@@ -356,6 +365,10 @@ class Epg_Manager_Xmltv
                     }
 
                     fclose($handle);
+
+                    if ($has_open_end) {
+                        $day_items = self::close_open_ends($day_items, $day_start_ts);
+                    }
                 }
 
                 if (!empty($day_items) && ($day_start_ts > $last_in_range || $day_end_ts < $first_in_range)) {
@@ -905,7 +918,9 @@ class Epg_Manager_Xmltv
                 return;
             }
 
-            // reopen what index_with_helper() closed and carry on with php
+            // reopen what index_with_helper() closed and carry on with php. The helper may have dropped
+            // and recreated all tables before it failed, so both passes run again
+            $new_flag |= INDEXING_CHANNELS | INDEXING_ENTRIES;
             self::unlock_index($url_hash, INDEXING_CHANNELS | INDEXING_ENTRIES);
             $db = self::open_sqlite_db($url_hash, false);
             if ($db === false) {
@@ -1104,14 +1119,17 @@ class Epg_Manager_Xmltv
                 self::TABLE_ENTRIES, COLUMN_CHANNEL_ID, COLUMN_START, COLUMN_END, COLUMN_CHANNEL_ID, COLUMN_START, COLUMN_END);
             $stm = $db->prepare($query);
             /** @var string $prev_channel */
+            /** @var string $db_channel */
             /** @var int $start_program_block */
             /** @var int $tag_end_pos */
-            $stm->bindParam(':channel_id', $prev_channel);
+            // the decoded id, as epg_channels has it ($prev_channel stays raw for the scan)
+            $stm->bindParam(':channel_id', $db_channel);
             $stm->bindParam(':start', $start_program_block);
             $stm->bindParam(':end', $tag_end_pos);
 
             $start_program_block = 0;
             $prev_channel = null;
+            $db_channel = null;
 
             // Walk the file in INDEX_BLOCK_SIZE blocks and read the <programme> open tags straight
             // out of the block. The previous implementation called stream_get_line() once per
@@ -1262,6 +1280,7 @@ class Epg_Manager_Xmltv
                         }
 
                         $prev_channel = $channel_id;
+                        $db_channel = strpos($channel_id, '&') === false ? $channel_id : self::decode_xml_attr($channel_id);
                         $start_program_block = $tag_start_pos;
                         $changes++;
                         if ($find_other !== null) {
@@ -1817,8 +1836,8 @@ class Epg_Manager_Xmltv
      *
      * The helper rebuilds epg_channels, epg_picons and epg_entries itself, so the php connection is
      * closed first and reopened by the caller afterwards. Returns false when the helper did not
-     * produce an index, and leaves the database untouched in that case so the caller can
-     * fall back to indexing as much as it can reach.
+     * produce an index (no entries, or a database error: exit code not 0). The tables may be
+     * dropped already then, the caller indexes everything again with php.
      *
      * @param string $cached_file
      * @param Sql_Wrapper $db
@@ -1837,11 +1856,14 @@ class Epg_Manager_Xmltv
         $db->close();
         unset(self::$epg_db[$url_hash]);
 
-        $out = trim((string)shell_exec($cmd));
-        hd_debug_print(self::INDEX_HELPER . ": $out");
+        $lines = array();
+        $rc = -1;
+        exec($cmd, $lines, $rc);
+        $out = trim(implode("\n", $lines));
+        hd_debug_print(self::INDEX_HELPER . " (exit code $rc): $out");
 
         /** @var array $m */
-        if (!preg_match('/\bentries=(\d+)/', $out, $m) || (int)$m[1] === 0) {
+        if ($rc !== 0 || !preg_match('/\bentries=(\d+)/', $out, $m) || (int)$m[1] === 0) {
             hd_debug_print(self::INDEX_HELPER . ' produced no index, falling back to php');
             return false;
         }
@@ -2035,6 +2057,85 @@ class Epg_Manager_Xmltv
             }
         }
         return true;
+    }
+
+    /**
+     * Decodes a programme 'channel' attribute as libxml does for the <channel id>: the five predefined
+     * entities and numeric references. Any other '&' would make libxml reject the element: the value
+     * is returned as is then. Must stay byte-identical to xml_decode() of the native xmltv_indexer.
+     *
+     * @param string $value
+     * @return string
+     */
+    public static function decode_xml_attr($value)
+    {
+        if (preg_match('/&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)/', $value)) {
+            return $value;
+        }
+
+        $failed = false;
+        $result = preg_replace_callback('/&(amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);/',
+            function ($m) use (&$failed) {
+                switch ($m[1]) {
+                    case 'amp': return '&';
+                    case 'lt': return '<';
+                    case 'gt': return '>';
+                    case 'quot': return '"';
+                    case 'apos': return "'";
+                }
+
+                $digits = substr($m[1], 1);
+                $hex = ($digits[0] === 'x');
+                $digits = ltrim($hex ? substr($digits, 1) : $digits, '0');
+                // the C side stops at 0x10FFFF, more digits are larger than that anyway
+                if (strlen($digits) > 7) {
+                    $failed = true;
+                    return '';
+                }
+                $cp = $digits === '' ? 0 : ($hex ? hexdec($digits) : (int)$digits);
+                if ($cp > 0x10FFFF) {
+                    $failed = true;
+                    return '';
+                }
+                if ($cp < 0x80) return chr($cp);
+                if ($cp < 0x800) return chr(0xC0 | ($cp >> 6)) . chr(0x80 | ($cp & 0x3F));
+                if ($cp < 0x10000) {
+                    return chr(0xE0 | ($cp >> 12)) . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F));
+                }
+                return chr(0xF0 | ($cp >> 18)) . chr(0x80 | (($cp >> 12) & 0x3F))
+                    . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F));
+            },
+            $value);
+
+        return $failed ? $value : $result;
+    }
+
+    /**
+     * Sets the end of the programmes without 'stop' (optional in XMLTV): the start of the next one,
+     * one hour for the last one. Programmes that end before the day are dropped.
+     *
+     * @param array $day_items start => programme, end_tm_sec null for an unknown end
+     * @param int $day_start_ts
+     * @return array
+     */
+    public static function close_open_ends($day_items, $day_start_ts)
+    {
+        ksort($day_items);
+        $starts = array_keys($day_items);
+        $result = array();
+        foreach ($starts as $i => $start) {
+            $item = $day_items[$start];
+            if (is_null($item[PluginTvEpgProgram::end_tm_sec])) {
+                $item[PluginTvEpgProgram::end_tm_sec] = isset($starts[$i + 1]) ? $starts[$i + 1] : $start + 3600;
+            }
+
+            // kept by the day filter only because its end was unknown
+            if ($item[PluginTvEpgProgram::end_tm_sec] < $day_start_ts) continue;
+
+            $result[$start] = $item;
+        }
+
+        return $result;
     }
 
     /**
