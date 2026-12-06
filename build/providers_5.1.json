@@ -462,6 +462,18 @@
             "name": "Standard",
             "url": "http://epg.one/edem_epg_ico.m3u8"
           },
+          "thematic_mirror": {
+            "name": "Thematic (Mirror)",
+            "url": "https://raw.githubusercontent.com/KocourKuba/epgone_mirror/master/playlists/edem_epg_ico2.m3u8"
+          },
+          "thematic_sort_mirror": {
+            "name": "Thematic Sorted (Mirror)",
+            "url": "https://raw.githubusercontent.com/KocourKuba/epgone_mirror/master/playlists/edem_epg_ico3.m3u8"
+          },
+          "standard_mirror": {
+            "name": "Standard (Mirror)",
+            "url": "https://raw.githubusercontent.com/KocourKuba/epgone_mirror/master/playlists/edem_epg_ico.m3u8"
+          },
           "custom": {
             "name": "Custom",
             "url": ""
