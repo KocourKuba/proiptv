@@ -89,6 +89,15 @@ class Entry extends Json_Serializer
     protected $tags;
 
     /**
+     * Set when a second #EXTINF reached this entry before a url line: the previous channel had no url
+     * and the parser has to start a new entry with that tag. A property, not a method: it is read for
+     * every tag line of the playlist.
+     *
+     * @var bool
+     */
+    public $extinf_repeated = false;
+
+    /**
      * Attributes of each tag, flattened. Resolving an attribute through the tag object costs a
      * call per lookup, and one entry is asked for ~30 attributes while it is being built, so the
      * array is taken out of the tag once and read directly afterwards. Dropped whenever a tag is
@@ -234,6 +243,12 @@ class Entry extends Json_Serializer
     {
         $name = $tag->getTagName();
         if (isset($this->tags[$name])) {
+            if ($name === TAG_EXTINF) {
+                // the channel before it had no (supported) url: do not merge two channels into one
+                $this->extinf_repeated = true;
+                return;
+            }
+
             // repeated tag (i.e. several #EXTVLCOPT lines): keep all values and attributes
             $this->tags[$name]->addAttributes($tag->getAttributes());
             foreach ($tag->getTagValues() as $value) {

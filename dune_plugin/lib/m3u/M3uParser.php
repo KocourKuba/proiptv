@@ -609,11 +609,18 @@ class M3uParser extends Json_Serializer
 
         $tag = $entry->parseExtTag($line);
         if (!is_null($tag)) {
+            if ($entry->extinf_repeated) {
+                $entry = new Entry();
+                $entry->addTag($tag);
+            }
             return $entry->isM3U_Header() ? 2 : 0;
         }
 
         // all information parsed. Now can set additional parameters and update database
         if (!is_supported_proto($line)) {
+            // the url of this channel is not supported (rtp://, rtmp://...): drop the channel, otherwise
+            // its tags would be merged into the next one
+            $entry = new Entry();
             return 0;
         }
 
@@ -655,6 +662,10 @@ class M3uParser extends Json_Serializer
 
         $tag = $entry->parseExtTag($line);
         if (!is_null($tag)) {
+            if ($entry->extinf_repeated) {
+                $entry = new Entry();
+                $entry->addTag($tag);
+            }
             return $entry->isM3U_Header() ? 2 : 0;
         }
 

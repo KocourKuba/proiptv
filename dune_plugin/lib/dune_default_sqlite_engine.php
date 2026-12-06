@@ -2582,9 +2582,24 @@ class Dune_Default_Sqlite_Engine
      */
     public function get_all_vod_history()
     {
-        $query = sprintf('SELECT *, MAX(%s) FROM %s GROUP BY %s ORDER BY %s DESC;',
-            COLUMN_TIMESTAMP, self::VOD_HISTORY_TABLE, COLUMN_MOVIE_ID, COLUMN_TIMESTAMP);
-        return $this->safe_sql_vod_history(SQL_FETCH_ARRAY, $query);
+        // not GROUP BY with MAX(): SQLite 3.7.4 takes the other columns (series, position) and the sort key
+        // from any row of the movie, not from the last viewed one. The last row of each movie, newest first;
+        // sorted again: get_vod_last_viewed() keeps every movie at the place of its first viewing
+        $rows = array_values($this->get_vod_last_viewed());
+        usort($rows, array(__CLASS__, 'compare_time_stamp_desc'));
+        return $rows;
+    }
+
+    /**
+     * @param array $a
+     * @param array $b
+     * @return int
+     */
+    protected static function compare_time_stamp_desc($a, $b)
+    {
+        $ta = (int)$a[COLUMN_TIMESTAMP];
+        $tb = (int)$b[COLUMN_TIMESTAMP];
+        return $ta === $tb ? 0 : ($ta > $tb ? -1 : 1);
     }
 
     /**
@@ -3434,15 +3449,20 @@ class Dune_Default_Sqlite_Engine
         foreach ($this->get_all_playlists_ids() as $playlist_id) {
             $old_parameters_table = str_replace('.', '_', "parameters_$playlist_id");
             if ($this->safe_sql_plugin(SQL_IS_TABLE_EXISTS, $old_parameters_table)) {
-                $query .= sprintf('INSERT INTO %s (%s,%s,%s) SELECT %s,%s,%s FROM %s;',
+                $query .= sprintf('INSERT OR IGNORE INTO %s (%s,%s,%s) SELECT %s,%s,%s FROM %s;',
                     $playlist_parameters, COLUMN_PLAYLIST_ID, COLUMN_NAME, COLUMN_VALUE,
-                    $playlist_id, COLUMN_NAME, COLUMN_VALUE, $old_parameters_table);
+                    Sql_Wrapper::sql_quote($playlist_id), COLUMN_NAME, COLUMN_VALUE, $old_parameters_table);
                 $query .= sprintf(Sql_Wrapper::DROP_TABLE_IF_EXISTS, $old_parameters_table);
             }
         }
-        $query .= sprintf(Sql_Wrapper::UPDATE_SET_WHERE, $playlist_parameters,
+        // OR IGNORE: a playlist that already has the new name must not fail the whole transfer
+        $query .= sprintf('UPDATE OR IGNORE %s SET %s=%s WHERE %s=%s;', $playlist_parameters,
             COLUMN_NAME, Sql_Wrapper::sql_quote(PARAM_CUSTOM_PLAYLIST_IPTV), COLUMN_NAME, Sql_Wrapper::sql_quote('{CUSTOM_PLAYLIST}'));
-        $this->sql_plugin->exec_transaction($query);
+        if (!$this->sql_plugin->exec_transaction($query)) {
+            // keep the old tables: dropping them would lose the playlist parameters (logins, settings)
+            hd_debug_print("Failed to transfer 6.x playlist parameters, old tables are kept");
+            return;
+        }
 
         $query = '';
         foreach ($this->sql_plugin->get_master_table_list() as $table) {

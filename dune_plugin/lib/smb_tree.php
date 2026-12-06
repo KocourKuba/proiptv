@@ -753,13 +753,16 @@ class smb_tree
      */
     private function execute($args = '')
     {
-        $cmd = '$FS_PREFIX' . "/firmware/bin/smbtree {$this->get_auth_options()} {$this->get_debug_level()} $args";
+        // the library path is set by the shell: an $env array would replace the whole environment
+        // (no FS_PREFIX and PATH, and '$FS_PREFIX' in it is not expanded), so on Android smbtree was not found
+        $cmd = 'LD_LIBRARY_PATH="$FS_PREFIX/firmware/lib:$LD_LIBRARY_PATH" "$FS_PREFIX"/firmware/bin/smbtree'
+            . " {$this->get_auth_options()} {$this->get_debug_level()} $args";
         hd_debug_print("smbtree exec: $cmd", true);
-        $env = array('LD_LIBRARY_PATH' => '$FS_PREFIX/firmware/lib');
         /** @var array $pipes */
-        $process = proc_open($cmd, $this->descriptor_spec, $pipes, '/tmp', $env);
+        $process = proc_open($cmd, $this->descriptor_spec, $pipes);
 
         if (is_resource($process)) {
+            fclose($pipes[0]);
             $this->smb_tree_output = stream_get_contents($pipes[1]);
             fclose($pipes[1]);
             fclose($pipes[2]);

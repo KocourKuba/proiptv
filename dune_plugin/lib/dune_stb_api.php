@@ -2396,6 +2396,36 @@ function json_format_unescaped($content)
 }
 
 /**
+ * preg_replace_callback() callback of json_format(): one \uXXXX escape or a surrogate pair to UTF-8
+ *
+ * @param array $match 1, 2 - high and low surrogate of a pair, 3 - single escape
+ * @return string
+ */
+function json_unescape_unicode_match($match)
+{
+    if (isset($match[3]) && $match[3] !== '') {
+        $code = hexdec($match[3]);
+        if ($code < 0x20 || ($code >= 0xD800 && $code <= 0xDFFF)) {
+            return $match[0];
+        }
+    } else {
+        $code = 0x10000 + ((hexdec($match[1]) - 0xD800) << 10) + (hexdec($match[2]) - 0xDC00);
+    }
+
+    if ($code < 0x80) {
+        return chr($code);
+    }
+    if ($code < 0x800) {
+        return chr(0xC0 | ($code >> 6)) . chr(0x80 | ($code & 0x3F));
+    }
+    if ($code < 0x10000) {
+        return chr(0xE0 | ($code >> 12)) . chr(0x80 | (($code >> 6) & 0x3F)) . chr(0x80 | ($code & 0x3F));
+    }
+    return chr(0xF0 | ($code >> 18)) . chr(0x80 | (($code >> 12) & 0x3F))
+        . chr(0x80 | (($code >> 6) & 0x3F)) . chr(0x80 | ($code & 0x3F));
+}
+
+/**
  * @param mixed $content
  * @param int $options
  * @return string|false
@@ -2447,17 +2477,11 @@ function json_format($content, $options = 0)
             }
 
             if ($unescape_unicode) {
-                $pattern = "/\\\\u([0-9a-fA-F]{4})/";
-                if (function_exists('mb_convert_encoding')) {
-                    $callback = function ($match) {
-                        return mb_convert_encoding(pack('H*', $match[1]), 'UTF-8', 'UCS-2BE');
-                    };
-                } else {
-                    $callback = function ($match) {
-                        return html_entity_decode("&#x$match[1];", ENT_QUOTES, 'UTF-8');
-                    };
-                }
-                $buffer = preg_replace_callback($pattern, $callback, $buffer);
+                // a character above U+FFFF (emoji) is a surrogate pair 😀: it is decoded as one code
+                // point, each half on its own would give invalid UTF-8. Lone surrogates and control characters
+                // stay escaped, unescaped they make the JSON invalid.
+                $pattern = '/\\\\u(d[89ab][0-9a-f]{2})\\\\u(d[c-f][0-9a-f]{2})|\\\\u([0-9a-f]{4})/i';
+                $buffer = preg_replace_callback($pattern, 'json_unescape_unicode_match', $buffer);
             }
 
             $result .= $buffer . $char;

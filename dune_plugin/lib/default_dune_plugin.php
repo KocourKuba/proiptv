@@ -2915,7 +2915,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         $provider = $playlist_id === $active_id ? $this->get_active_provider() : $this->get_provider($playlist_id);
         if (!is_null($provider)) {
-            $dune_params = array_unique(safe_merge_array($dune_params, dune_params_to_array($provider->getConfigValue(PARAM_DUNE_PARAMS))));
+            // no array_unique(): it would drop every parameter whose value equals another one's (two flags ':1')
+            $dune_params = safe_merge_array($dune_params, dune_params_to_array($provider->getConfigValue(PARAM_DUNE_PARAMS)));
         }
 
         $playlist_user_agent = $this->get_playlist_user_agent($playlist_id);
@@ -2934,6 +2935,20 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         return $dune_params;
+    }
+
+    /**
+     * Sets the User-Agent header in a dune_params http_headers value. Headers are separated by a single comma,
+     * a comma inside a value is doubled (',,').
+     *
+     * @param string $headers
+     * @param string $user_agent already escaped for dune_params
+     * @return string
+     */
+    protected static function replace_user_agent_header($headers, $user_agent)
+    {
+        $headers = trim(preg_replace('/(?:^|(?<!,),(?!,))User-Agent:.*?(?=(?<!,),(?!,)|$)/', '', $headers), ',');
+        return ($headers === '' ? '' : "$headers,") . "User-Agent: $user_agent";
     }
 
     /**
@@ -2987,7 +3002,10 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                     $ch_useragent = str_replace(',', ',,', $ch_useragent);
                 }
 
-                $dune_params['http_headers'] .= rawurlencode('User-Agent: ' . $ch_useragent);
+                // the channel user agent replaces the playlist one and keeps the other headers;
+                // not encoded here: http_build_query() below encodes the value once, as for the other headers
+                $dune_params['http_headers'] = self::replace_user_agent_header(
+                    safe_get_value($dune_params, 'http_headers', ''), $ch_useragent);
             }
         }
 
@@ -4520,7 +4538,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                     Epg_Manager_Xmltv::clear_delayed_epg();
                     foreach ($delayed_queue as $channel_id) {
                         hd_debug_print("Refresh EPG for channel ID: $channel_id");
-                        $day_start_ts = from_local_time_zone_offset(strtotime(date('Y-m-d')));
+                        // the local date as a UTC midnight, the form the firmware passes to get_day_epg():
+                        // get_day_epg() applies the time zone offset itself
+                        $day_start_ts = strtotime(format_datetime('Y-m-d', time()) . ' UTC');
                         $day_epg = $this->get_day_epg($channel_id, $day_start_ts, $plugin_cookies);
                         $post_action = Action_Factory::update_epg($channel_id, true, $day_start_ts, $day_epg,
                             $post_action, $this->is_ext_epg_enabled() && !empty($day_epg));
