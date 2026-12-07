@@ -29,7 +29,7 @@ require_once 'lib/text_width.php';
 
 /**
  * Card of a movie in the rows view of VOD (r25+), a gcomps screen as the card of the firmware's own catalog:
- * the darkened art, the poster with the menu under it on the left, the info of the movie on the right.
+ * a black background, the poster with the menu under it on the left, the info of the movie on the right.
  * The plugin draws the selection itself, the keys change the components by change_gcomps.
  * The "episodes" item shows the list of the seasons or the series in the right panel instead of the info, the focus
  * goes there by ENTER or the right key; a season opens its series in the same panel, a series starts the playback.
@@ -90,7 +90,6 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     const YEAR_COLOR = '#FFFF40FF';
     const SELECTION_COLOR = '#2850C0D0';
     const SELECTION_DIM_COLOR = '#2850C060';
-    const DARKEN_COLOR = '#000000C0';
     const LINE_COLOR = '#FFFFFF30';
     const BACKGROUND_COLOR = '#000000FF';
 
@@ -708,7 +707,6 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         $poster_url = safe_get_value($info, PluginMovie::poster_url, '');
 
         $defs = array();
-        $defs[] = GComps_Factory::get_rect_def(GComp_Geom::place_top_left(1920, 1080, 0, 0), null, self::DARKEN_COLOR);
         if (!empty($poster_url)) {
             $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left(self::POSTER_W, self::POSTER_H, self::POSTER_X, self::POSTER_Y), null,
                 $poster_url, true, true, self::POSTER_LOADING_URL, self::POSTER_FAILED_URL);
@@ -720,8 +718,7 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
 
         $defs[] = GComps_Factory::get_panel_def('right', GComp_Geom::place_top_left(1920, 1080, 0, 0), null, $this->get_right_children($movie_id));
 
-        return GComps_Factory::get_window_def($defs, null, empty($poster_url) ? null : $poster_url, self::BACKGROUND_COLOR, null, true, -1,
-            array(ImageFitDef::base_halign_ratio => 0.62, ImageFitDef::base_valign_ratio => 0.5));
+        return GComps_Factory::get_window_def($defs, null, null, self::BACKGROUND_COLOR);
     }
 
     /**
