@@ -231,7 +231,7 @@ class Epg_Manager_Json
 
                     $curl_wrapper = $this->plugin->setup_curl();
                     if (!empty($provider) && isset($config_preset[EPG_JSON_AUTH])) {
-                        $opts[CURLOPT_HTTPHEADER] = array($provider->replace_macros($config_preset[EPG_JSON_AUTH]));
+                        $opts[CURLOPT_HTTPHEADER] = array($provider->replace_macros($config_preset[EPG_JSON_AUTH], false));
                         $curl_wrapper->set_options($opts);
                     }
 

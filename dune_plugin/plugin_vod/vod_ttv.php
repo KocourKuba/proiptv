@@ -481,7 +481,10 @@ class vod_ttv extends vod_standard
 
         $is_serial = false;
         foreach ($files as $file) {
-            if (safe_get_value($file, 'season') !== false) {
+            // a movie file has 'season' false or no 'season' at all: safe_get_value() gives null for
+            // a missing key, so '!== false' alone made every such movie a serial with season 0
+            $season = safe_get_value($file, 'season');
+            if ($season !== false && $season !== null && $season !== '') {
                 $is_serial = true;
                 break;
             }

@@ -81,9 +81,9 @@ class api_edem extends api_default
      * @param string $string
      * @return string
      */
-    public function replace_macros($string)
+    public function replace_macros($string, $url = true)
     {
-        $string = parent::replace_macros($string);
+        $string = parent::replace_macros($string, $url);
 
         hd_debug_print("current api template: $string", true);
 

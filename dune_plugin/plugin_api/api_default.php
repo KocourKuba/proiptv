@@ -672,9 +672,11 @@ class api_default
 
     /**
      * @param string $string
+     * @param bool $url the string is a url: login and password are percent-encoded ('&', '#', '+', '/' and the
+     *                  like broke the query or the path); false for a header value
      * @return string
      */
-    public function replace_macros($string)
+    public function replace_macros($string, $url = true)
     {
         hd_debug_print("template: $string", true);
 
@@ -695,6 +697,9 @@ class api_default
         foreach ($params_macroses as $macro => $default) {
             if (strpos($string, $macro) !== false) {
                 $value = trim($this->GetProviderParameter($macro, $default));
+                if ($url && ($macro === MACRO_LOGIN || $macro === MACRO_PASSWORD)) {
+                    $value = rawurlencode($value);
+                }
                 hd_debug_print("Replace $macro with value '$value'", true);
                 $string = str_replace($macro, $value, $string);
                 hd_debug_print("Result: $string", true);
@@ -1267,19 +1272,28 @@ class api_default
 
         $data = $this->execApiCommandResponse($cmd, $curl_opt, Curl_Wrapper::RET_ARRAY);
         $access_token = safe_get_value($data, 'access_token');
-        $refresh_token = safe_get_value($data, 'refresh_token');
-        if (!empty($access_token) && !empty($refresh_token)) {
-            hd_debug_print('token requested: ' . json_format_unescaped($data), true);
+        $new_refresh_token = safe_get_value($data, 'refresh_token');
+        // a refresh answer may leave out the refresh token: the old one stays valid then
+        if (empty($new_refresh_token) && $can_refresh) {
+            $new_refresh_token = $refresh_token;
+        }
+
+        if (!empty($access_token) && !empty($new_refresh_token)) {
+            hd_debug_print('token requested', true);
             $expires = isset($data['expires_time'])
                 ? $data['expires_time']
                 : time() + (int)safe_get_value($data, 'expires_in', $default_ttl);
             $this->SetProviderCookie(PARAM_TOKEN, $access_token, $expires);
-            $this->SetProviderCookie(PARAM_REFRESH_TOKEN, $refresh_token, PHP_INT_MAX);
+            $this->SetProviderCookie(PARAM_REFRESH_TOKEN, $new_refresh_token, PHP_INT_MAX);
             return true;
         }
 
-        $error = safe_get_value($data, 'error');
-        if ($can_refresh && !empty($error)) {
+        // the server answered but gave no token: the refresh token is not accepted any more. Providers report
+        // it differently ('error', 'status'/'message', or just HTTP 400/401 - the answer is false then), so any
+        // such answer leads to a new login. No answer at all (network, server error) does not drop the tokens.
+        $http_code = (int)Curl_Wrapper::get_http_code();
+        $rejected = (is_array($data) || is_object($data)) || ($http_code >= 400 && $http_code < 500);
+        if ($can_refresh && $rejected) {
             // refresh token failed. Need to make complete auth
             $this->RemoveProviderCookie(PARAM_TOKEN);
             $this->RemoveProviderCookie(PARAM_REFRESH_TOKEN);

@@ -31,9 +31,9 @@ class api_tvteam extends api_default
     /**
      * @inheritDoc
      */
-    public function replace_macros($string)
+    public function replace_macros($string, $url = true)
     {
-        $string = parent::replace_macros($string);
+        $string = parent::replace_macros($string, $url);
 
         hd_debug_print("current api template: $string", true);
         $hash_password = md5($this->GetProviderParameter(MACRO_PASSWORD));

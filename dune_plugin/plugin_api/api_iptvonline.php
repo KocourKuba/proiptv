@@ -241,7 +241,7 @@ class api_iptvonline extends api_default
     {
         $token = $this->GetProviderCookie(PARAM_TOKEN);
         if (!empty($token) && $command !== API_COMMAND_REQUEST_TOKEN && $command !== API_COMMAND_REFRESH_TOKEN) {
-            return array($this->replace_macros('Authorization: Bearer {TOKEN}'));
+            return array($this->replace_macros('Authorization: Bearer {TOKEN}', false));
         }
 
         return array();

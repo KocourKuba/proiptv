@@ -82,7 +82,7 @@ class api_korona extends api_default
     protected function get_additional_headers($command)
     {
         if ($command !== API_COMMAND_REQUEST_TOKEN && $command !== API_COMMAND_REFRESH_TOKEN) {
-            return array($this->replace_macros('Authorization: Bearer {TOKEN}'));
+            return array($this->replace_macros('Authorization: Bearer {TOKEN}', false));
         }
 
         return array();

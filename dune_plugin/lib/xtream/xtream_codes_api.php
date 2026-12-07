@@ -83,7 +83,9 @@ class xtream_codes_api
      */
     protected function get_auth_url()
     {
-        return sprintf('%s/player_api.php?username=%s&password=%s', $this->base_url, $this->username, $this->password);
+        // query values: a password with '&', '#' or '+' cut or changed the request
+        return sprintf('%s/player_api.php?username=%s&password=%s', $this->base_url,
+            rawurlencode($this->username), rawurlencode($this->password));
     }
 
     /**
@@ -175,8 +177,8 @@ class xtream_codes_api
         return sprintf('%s/%s/%s/%s/%s',
             $this->base_url,
             $stream_type,
-            $this->username,
-            $this->password,
+            rawurlencode($this->username),
+            rawurlencode($this->password),
             $id);
     }
 

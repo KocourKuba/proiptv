@@ -141,7 +141,7 @@ class api_cbilling extends api_default
     protected function get_additional_headers($command)
     {
         if ($command === API_COMMAND_ACCOUNT_INFO) {
-            return array($this->replace_macros('x-public-key: {PASSWORD}'));
+            return array($this->replace_macros('x-public-key: {PASSWORD}', false));
         }
 
         return array();
