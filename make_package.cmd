@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-if not defined PHP_BIN set PHP_BIN=C:\php\php8\php.exe
+if not defined PHP_BIN set PHP_BIN=C:\php\php8.5\php.exe
 if not exist "%PHP_BIN%" set PHP_BIN=php
 
 set /p VERSION=<build\version.txt

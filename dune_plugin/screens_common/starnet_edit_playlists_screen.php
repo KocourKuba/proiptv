@@ -253,6 +253,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                 foreach ($this->plugin->get_all_playlists_ids() as $key) {
                     $this->plugin->remove_playlist_data($key, true);
                 }
+                // the active playlist is gone too: the screen we return to must reload
+                $this->force_parent_reload = true;
 
                 if ($this->plugin->get_all_playlists_count() !== 0) break;
 
@@ -968,10 +970,17 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                                     safe_get_value($params, MACRO_LOGIN),
                                     safe_get_value($params, MACRO_PASSWORD));
                                 break;
-                            case $provider_id:
+                            case 'edem':
+                                // the type, not the id: the mirrored Edem providers have other ids.
+                                // A custom subdomain goes first ('subdomain:ottkey'), as api_edem imports it
+                                $ottkey = safe_get_value($params, MACRO_OTTKEY);
+                                $subdomain = safe_get_value($params, MACRO_SUBDOMAIN);
+                                if (!empty($subdomain) && $subdomain !== $provider->getConfigValue(CONFIG_SUBDOMAIN)) {
+                                    $ottkey = "$subdomain:$ottkey";
+                                }
                                 $str_value = sprintf('%s@%s|%s',
                                     $provider_id,
-                                    safe_get_value($params, MACRO_OTTKEY),
+                                    $ottkey,
                                     safe_get_value($params, MACRO_VPORTAL));
                                 break;
                             default:
@@ -1048,7 +1057,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         $parser->setPlaylistFile($tmp_file, true);
         $pl_header = $parser->parseHeader(false);
         hd_debug_print('Playlist info: ' . $pl_header);
-        unset($tmp_file);
+        // the downloaded copy was needed only for the header and the id detection
+        safe_unlink($tmp_file);
 
         $saved_source = new Hashed_Array();
         foreach ($pl_header->getEpgSources() as $url) {
@@ -1073,7 +1083,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
             if (empty($name)) {
                 if (($pos = strpos($uri, '?')) !== false) {
-                    $uri = substr($uri, 0, $pos - 1);
+                    $uri = substr($uri, 0, $pos);
                 }
                 $name = basename($uri);
             }

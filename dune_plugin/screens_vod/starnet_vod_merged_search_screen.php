@@ -394,6 +394,11 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         $caption = self::make_caption($search_string);
         hd_debug_print("Search finished, movies found: $count, failed libraries: $failed");
 
+        if ($failed < count($playlist_ids)) {
+            // the error of a library that failed must not be shown later by a screen that reads it
+            Dune_Last_Error::clear_last_error(LAST_ERROR_VOD_LIST);
+        }
+
         if ($count === 0) {
             if ($failed >= count($playlist_ids)) {
                 hd_debug_print("All media libraries failed to load");
@@ -624,9 +629,19 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 
             $plugin->vod->reset_movie_counter();
             $plugin->vod->try_reset_pages();
+            $plugin->vod->search_owner = self::make_search_owner($search_string);
         }
 
         return $plugin->vod->getSearchResults($search_string);
+    }
+
+    /**
+     * @param string $search_string
+     * @return string
+     */
+    private static function make_search_owner($search_string)
+    {
+        return 'merged:' . $search_string;
     }
 
     /**
@@ -935,21 +950,40 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
             $library = &self::$search['libraries'][$playlist_id];
             if ($library['done']) continue;
 
-            $movies = self::fetch_library_search_page($plugin, $playlist_id, $search_string, !$library['loaded']);
+            // the paging of a library is shared with its own screens: a search there restarted it. The search is
+            // loaded again then, and the pages already shown here are skipped up to the first new movie
+            $load = !$library['loaded'];
+            $restarted = false;
+            if (!$load && $plugin->select_vod_playlist($playlist_id)
+                && $plugin->vod->search_owner !== self::make_search_owner($search_string)) {
+                hd_debug_print("Media library of playlist $playlist_id: paging was restarted elsewhere, reload");
+                $load = true;
+                $restarted = true;
+            }
+
+            $count = 0;
+            $pages = 0;
+            do {
+                $movies = self::fetch_library_search_page($plugin, $playlist_id, $search_string, $load);
+                $load = false;
+                if (is_null($movies)) {
+                    break;
+                }
+
+                $library['loaded'] = true;
+                foreach ($movies as $movie) {
+                    // a movie without id cannot be opened: the collected page skips it as well
+                    if ((string)$movie->id === '' || isset($library['ids'][$movie->id])) continue;
+
+                    $library['ids'][$movie->id] = true;
+                    self::$search['movies'][] = array($playlist_id, $movie);
+                    ++$count;
+                }
+            } while ($restarted && $count === 0 && !empty($movies) && ++$pages < 20);
+
             if (is_null($movies)) {
                 $library['done'] = true;
                 continue;
-            }
-
-            $library['loaded'] = true;
-            $count = 0;
-            foreach ($movies as $movie) {
-                // a movie without id cannot be opened: the collected page skips it as well
-                if ((string)$movie->id === '' || isset($library['ids'][$movie->id])) continue;
-
-                $library['ids'][$movie->id] = true;
-                self::$search['movies'][] = array($playlist_id, $movie);
-                ++$count;
             }
 
             hd_debug_print("Media library of playlist $playlist_id: found $count movies");

@@ -317,9 +317,12 @@ class Starnet_Tv implements User_Input_Handler
             }
         }
 
-        if (isset($media_url->is_favorites)) {
+        // the favorites screen and row pass PARAM_IS_FAVORITE or the favorites group id, which is not a tv group
+        if (safe_get_value($media_url, PARAM_IS_FAVORITE)
+            || safe_get_value($media_url, PARAM_GROUP_ID) === $this->plugin->get_fav_id()) {
             $initial_group_id = null;
-            $initial_is_favorite = 1;
+            // the favorites list of the player exists only when it is shown
+            $initial_is_favorite = $this->plugin->get_bool_setting(PARAM_SHOW_FAVORITES) ? 1 : 0;
         } else {
             $initial_group_id = isset($media_url->{PARAM_GROUP_ID}) ? (string)$media_url->{PARAM_GROUP_ID} : null;
             $initial_is_favorite = 0;

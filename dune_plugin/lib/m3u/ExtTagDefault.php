@@ -161,10 +161,12 @@ class ExtTagDefault extends Json_Serializer implements ExtTag
     public function parseTagAttributes($data)
     {
         /** @var array $m */
-        preg_match_all('/([A-Za-z0-9_.-]+)=("[^"]*"|\S+)/', $data, $m, PREG_SET_ORDER);
+        // values in double or single quotes (tvg-name='A B') or bare
+        preg_match_all('/([A-Za-z0-9_.-]+)=("[^"]*"|\'[^\']*\'|\S+)/', $data, $m, PREG_SET_ORDER);
 
         foreach ($m as $match) {
-            $this->attributes[$match[1]] = trim($match[2], " \"");
+            $value = $match[2];
+            $this->attributes[$match[1]] = ($value[0] === "'") ? substr($value, 1, -1) : trim($value, " \"");
         }
     }
 }

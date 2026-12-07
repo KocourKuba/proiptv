@@ -466,7 +466,8 @@ class Entry extends Json_Serializer
         }
 
         $ext_tag = $this->getEntryTag(TAG_EXTHTTP);
-        if ($ext_tag !== null && ($ext_http_values = json_decode($ext_tag->getTagValue(), true)) !== false) {
+        // json_decode() gives null, not false, on broken json; only an object of headers is used
+        if ($ext_tag !== null && is_array($ext_http_values = json_decode($ext_tag->getTagValue(), true))) {
             $ext_params[PARAM_EXT_HTTP] = $ext_http_values;
         }
 

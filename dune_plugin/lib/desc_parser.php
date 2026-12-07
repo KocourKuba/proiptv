@@ -40,7 +40,7 @@
 class Desc_Parser
 {
     const API = 1;
-    const REVISION = 2026120402;
+    const REVISION = 2026120701;
 
     /**
      * Stages: matcher pick (icon/detect) -> 'prepare' -> chunks -> 'cleanup' -> newline cap.
@@ -56,7 +56,14 @@ class Desc_Parser
             '/Смотреть онлайн.*вас время!/',
             '/[Сс]мотрите.*на Wink/u',
             '/Описание[ \t]+последует\.*(?:[ \t]*Desk wait\.*)?/u',
-            '/Донат.*/s',
+            // a donation block to the end ('Донат проекту GabbaRit приветствуется.' and the card numbers after it,
+            // '★ Донат: https://...'): only the word, not 'Донателло', 'Донатас', 'Донато', 'Донати' in the text
+            array(
+                'if' => array('Донат'),
+                'rules' => array(
+                    '/Донат(?:ы|ах|ам|ами|ом|ов|у|ить|ите)?(?!\p{L}).*/su',
+                ),
+            ),
             '/,\s{2}\((.*?)\)/',
             array(
                 'if' => array('/', '@', 'www', 'WWW'),

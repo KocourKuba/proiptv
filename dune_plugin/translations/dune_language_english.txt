@@ -169,6 +169,7 @@ err_no_vod_libraries = ProIPTV media libraries: no playlists with a media librar
 err_no_xmltv_sources = No XMLTV source selected!
 err_patch = Palette patch failed!
 err_private_epg_server = This source cannot be selected without authorization from the IPTV provider!
+err_provider_not_available = The provider of this playlist is not available (disabled in the configuration)
 err_required_firmware = r21 or higher
 err_restore = Restore error!
 err_restore_patch = Palette restore failed!\nThe palette file has not been modified or there is no backup.

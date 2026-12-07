@@ -216,10 +216,18 @@ class Epg_Manager_Json
                     $cache_expired_at = 0;
                 }
 
+                $all_epg = false;
                 if ($cache_expired_at > $now) {
                     $all_epg = parse_json_file($epg_cache_file);
                     hd_debug_print("Loading all entries for EPG ID: '$epg_id' from file cache: $epg_cache_file");
-                } else {
+                    if (!is_array($all_epg)) {
+                        // a broken or cut cache file: fetch again instead of skipping the source until it expires
+                        hd_debug_print("Broken cache file, fetch again: $epg_cache_file");
+                        $cache_expired_at = 0;
+                    }
+                }
+
+                if ($cache_expired_at <= $now) {
                     hd_debug_print("EPG cache $epg_cache_file expired " . ($now - $cache_expired_at) . " sec ago.");
                     safe_unlink($epg_cache_file);
 
@@ -247,7 +255,12 @@ class Epg_Manager_Json
 
                     if (!empty($all_epg)) {
                         hd_debug_print("Save EPG ID: '$epg_id' to file cache $epg_cache_file");
-                        store_to_json_file($epg_cache_file, $all_epg);
+                        // written aside and renamed: a reader never sees a half written file
+                        $tmp_cache_file = "$epg_cache_file.tmp";
+                        store_to_json_file($tmp_cache_file, $all_epg);
+                        if (!rename($tmp_cache_file, $epg_cache_file)) {
+                            safe_unlink($tmp_cache_file);
+                        }
                     }
                 }
 
@@ -562,7 +575,7 @@ class Epg_Manager_Json
         };
 
         // collect all program that starts after day start and before day end
-        $prev_start = -1;
+        $has_open_end = false;
         foreach ($ch_data as $entry) {
             if (!is_array($entry) || !isset($entry[$param_epg_start])) {
                 continue;
@@ -585,10 +598,10 @@ class Epg_Manager_Json
 
             $values = array();
             if ($program_end === -1) {
-                if ($prev_start !== -1) {
-                    $channel_epg[$prev_start][PluginTvEpgProgram::end_tm_sec] = $program_start;
-                }
-                $prev_start = $program_start;
+                // set below from the next programme: the entries may be unsorted, and the next one with
+                // an end of its own is not the one this end has to come from
+                $values[PluginTvEpgProgram::end_tm_sec] = null;
+                $has_open_end = true;
             } else {
                 $values[PluginTvEpgProgram::end_tm_sec] = $program_end;
             }
@@ -599,11 +612,18 @@ class Epg_Manager_Json
             $channel_epg[$program_start] = $values;
         }
 
-        if ($prev_start !== -1) {
-            $channel_epg[$prev_start][PluginTvEpgProgram::end_tm_sec] = $prev_start + 3600; // fake end
+        ksort($channel_epg, SORT_NUMERIC);
+
+        if ($has_open_end) {
+            $starts = array_keys($channel_epg);
+            foreach ($starts as $i => $start) {
+                if (is_null($channel_epg[$start][PluginTvEpgProgram::end_tm_sec])) {
+                    // the start of the next programme, a fake hour for the last one
+                    $channel_epg[$start][PluginTvEpgProgram::end_tm_sec] = isset($starts[$i + 1]) ? $starts[$i + 1] : $start + 3600;
+                }
+            }
         }
 
-        ksort($channel_epg, SORT_NUMERIC);
         return $channel_epg;
     }
 

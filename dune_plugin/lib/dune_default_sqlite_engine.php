@@ -296,7 +296,8 @@ class Dune_Default_Sqlite_Engine
         $query = sprintf(Sql_Wrapper::SELECT_FROM_WHERE,
             COLUMN_VALUE, self::PARAMETERS_TABLE, COLUMN_NAME, Sql_Wrapper::sql_quote($name));
         $value = $this->safe_sql_plugin(SQL_QUERY_VALUE, $query);
-        if (empty($value)) {
+        // not empty(): a stored '0' is a value, not a missing parameter
+        if ($value === null || $value === false || $value === '') {
             $value = $default;
         }
         return $value;
@@ -477,7 +478,8 @@ class Dune_Default_Sqlite_Engine
         $query = sprintf('SELECT %s FROM %s WHERE %s=%s AND %s=%s;', COLUMN_VALUE, self::PLAYLIST_PARAMETERS_TABLE,
             COLUMN_PLAYLIST_ID, Sql_Wrapper::sql_quote($playlist_id), COLUMN_NAME, Sql_Wrapper::sql_quote($name));
         $value = $this->safe_sql_plugin(SQL_QUERY_VALUE, $query);
-        if ($value === false) {
+        // querySingle() gives null when there is no such row
+        if ($value === false || $value === null) {
             return $default;
         }
 
@@ -1480,7 +1482,8 @@ class Dune_Default_Sqlite_Engine
         $columns = sprintf('ch.%s, ch.%s, ch.%s, ch.%s, ch.%s, ch.%s, ch.%s, ch.%s, ch.%s, ch.%s',
             COLUMN_CHANNEL_ID, COLUMN_TITLE, COLUMN_SHOW_TITLE, COLUMN_GROUP_ID, COLUMN_DISABLED,
             COLUMN_ADULT, COLUMN_CHANGED, COLUMN_ZOOM, COLUMN_EPG_SHIFT, COLUMN_EXTERNAL_PLAYER);
-        $query .= sprintf('INSERT INTO %s SELECT %s FROM %s as ch INNER JOIN %s as pl ON ch.%s = pl.%s ORDER BY pl.ROWID;',
+        // OR IGNORE: the id column may repeat in the playlist (tvg-id, name), the join then gives the same channel twice
+        $query .= sprintf('INSERT OR IGNORE INTO %s SELECT %s FROM %s as ch INNER JOIN %s as pl ON ch.%s = pl.%s ORDER BY pl.ROWID;',
             $tmp_table, $columns, $channels_info_table, M3uParser::CHANNELS_TABLE, COLUMN_CHANNEL_ID, $this->get_id_column());
 
         $query .= sprintf(Sql_Wrapper::DROP_TABLE, $channels_info_table);

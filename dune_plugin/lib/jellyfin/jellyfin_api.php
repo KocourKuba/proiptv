@@ -167,9 +167,10 @@ class jellyfin_api
     /**
      * @param string $id
      * @param array $query
+     * @param bool $retry log in again and repeat the request on 401, as get() does
      * @return array|false
      */
-    public function getItemPlaybackInfo($id, $query)
+    public function getItemPlaybackInfo($id, $query, $retry = true)
     {
         // EnableDirectPlay/EnableDirectStream/EnableTranscoding are applied by the server only together with
         // a DeviceProfile, without it they have no effect. The request is used to get media sources and PlaySessionId.
@@ -189,7 +190,13 @@ class jellyfin_api
         $this->curl_wrapper->set_send_headers($headers);
 
         $command_url = $this->baseUrl . "/Items/$id/PlaybackInfo";
-        return $this->curl_wrapper->download_content($command_url, Curl_Wrapper::RET_ARRAY);
+        $response = $this->curl_wrapper->download_content($command_url, Curl_Wrapper::RET_ARRAY);
+        // a token revoked during the session: the stream url would carry the stale ApiKey
+        if ($response === false && $retry && Curl_Wrapper::get_http_code() === 401 && $this->authenticate()) {
+            return $this->getItemPlaybackInfo($id, $query, false);
+        }
+
+        return $response;
     }
 
     /**

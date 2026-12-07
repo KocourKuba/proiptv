@@ -145,7 +145,8 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
                     $this, ACTION_CONFIRM_CLEAR_DLG_APPLY);
 
             case ACTION_ITEMS_EDIT:
-                return $this->plugin->do_edit_list_screen(static::ID, $user_input->{CONTROL_ACTION_EDIT}, $selected_media_url);
+                return $this->plugin->do_edit_list_screen(static::ID, $user_input->{CONTROL_ACTION_EDIT},
+                    safe_get_value($selected_media_url, PARAM_GROUP_ID));
 
             case ACTION_NEW_SEARCH:
                 return Action_Factory::close_dialog_and_run($this->plugin->do_search($this, $user_input->{ACTION_NEW_SEARCH}));

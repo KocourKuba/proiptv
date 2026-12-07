@@ -373,7 +373,9 @@ class Dune_Default_UI_Parameters extends Dune_Default_Sqlite_Engine
 
             // Progress bar placed after elapsed time on the same line
             Control_Factory::add_vgap($defs, -64);
-            $pos_percent = round(100 * $diff / ($prog_info[PluginTvEpgProgram::end_tm_sec] - $prog_info[PluginTvEpgProgram::start_tm_sec]));
+            // broken epg can have a program with end == start
+            $duration = $prog_info[PluginTvEpgProgram::end_tm_sec] - $prog_info[PluginTvEpgProgram::start_tm_sec];
+            $pos_percent = $duration > 0 ? round(100 * $diff / $duration) : 0;
             Control_Factory_Ext::add_progress_bar_ext($defs,
                 Action_Factory::MAX_DLG_WIDTH - self::EPG_PROGRESS_WIDTH - 200,
                 self::EPG_PROGRESS_WIDTH, $pos_percent);

@@ -864,12 +864,14 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
     {
         hd_debug_print(null, true);
 
-        $selected_url = MediaURL::decode($user_input->selected_media_url);
+        $selected_url = MediaURL::decode(safe_get_value($user_input, 'selected_media_url', ''));
         $parent_url = MediaURL::decode($user_input->parent_media_url);
 
-        if ($selected_url->{PARAM_TYPE} === self::SELECTED_TYPE_FOLDER) {
+        if (safe_get_value($selected_url, PARAM_TYPE) === self::SELECTED_TYPE_FOLDER) {
             $url = $selected_url;
-        } else if ($selected_url->{PARAM_TYPE} === self::SELECTED_TYPE_FILE) {
+        } else if (safe_get_value($parent_url, PARAM_FILEPATH)) {
+            // a file is focused (its type is the extension pattern) or the folder is empty (the placeholder item
+            // has no media url): the folder that is open is chosen
             $url = $parent_url;
         } else {
             return null;
@@ -878,7 +880,7 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
         $post_action = null;
         if ($url->{self::PARAM_CHOOSE_FOLDER} !== false) {
             $post_action = User_Input_Handler_Registry::create_screen_action(
-                $selected_url->{PARAM_SOURCE_WINDOW_ID},
+                $url->{PARAM_SOURCE_WINDOW_ID},
                 $url->{self::PARAM_CHOOSE_FOLDER},
                 '',
                 array(self::PARAM_SELECTED_DATA => $url->get_media_url_string()));

@@ -216,9 +216,18 @@ class Sql_Wrapper
             $this->exec("DETACH DATABASE '$name';");
         }
 
-        $this->exec("ATTACH DATABASE '$db_filename' AS $name;");
+        $this->exec("ATTACH DATABASE '" . SQLite3::escapeString($db_filename) . "' AS $name;");
         $result = $this->is_database_attached($name, $db_filename);
         hd_debug_print('Attach: ' . ($result ? 'success' : 'fail'), true);
+        if ($result) {
+            // page_size and cache_size without a schema apply to 'main' only: the attached db (the big channels
+            // table) got the 1024 byte pages and the default cache. page_size takes effect on a new file only.
+            $this->exec("PRAGMA $name.page_size=" . self::PAGE_SIZE . ';');
+            $cache_size = (int)$this->db->querySingle('PRAGMA main.cache_size;');
+            if ($cache_size !== 0) {
+                $this->exec("PRAGMA $name.cache_size=$cache_size;");
+            }
+        }
         return $result;
     }
 
@@ -659,7 +668,7 @@ class Sql_Wrapper
      */
     public function exec_transaction($query)
     {
-        if (empty($query)) {
+        if (empty($query) || $this->db === null) {
             return false;
         }
 

@@ -90,8 +90,10 @@ class api_iptvonline extends api_default
 
                 $this->devices = $response;
                 if (empty($this->servers)) {
+                    // only a server the response marks as selected is saved, none leaves the parameter as it is
+                    $selected = '';
                     $this->collect_servers($selected);
-                    if ($selected !== $this->GetProviderParameter(MACRO_SERVER_ID)) {
+                    if ($selected !== '' && $selected !== $this->GetProviderParameter(MACRO_SERVER_ID)) {
                         $this->SetProviderParameter(MACRO_SERVER_ID, $selected);
                     }
                 }
@@ -101,9 +103,12 @@ class api_iptvonline extends api_default
                 $status = (int)safe_get_value($response, 'status');
                 if ($status === 200) {
                     $this->devices = $response;
+                    $selected = '';
                     $this->collect_servers($selected);
                     $this->account_info = null;
-                    parent::SetServer($selected, $error_msg);
+                    if ($selected !== '') {
+                        parent::SetServer($selected, $error_msg);
+                    }
                     return true;
                 }
 
@@ -131,7 +136,7 @@ class api_iptvonline extends api_default
         }
 
         if (!isset($this->account_info['status']) || $this->account_info['status'] !== 200) {
-            Control_Factory::add_label($defs, TR::t('error'), $this->account_info['message'], -10);
+            Control_Factory::add_label($defs, TR::t('error'), safe_get_value($this->account_info, 'message', ''), -10);
         } else {
             $data = safe_get_value($this->account_info, 'data', array());
             if (isset($data['login'])) {

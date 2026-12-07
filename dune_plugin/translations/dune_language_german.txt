@@ -169,6 +169,7 @@ err_no_vod_libraries = ProIPTV Mediatheken: keine Playlists mit Mediathek!
 err_no_xmltv_sources = Keine XMLTV-Quelle ausgewählt!
 err_patch = Paletten-Patch fehlgeschlagen!
 err_private_epg_server = Diese Quelle kann ohne Genehmigung des IPTV-Anbieters nicht ausgewählt werden!
+err_provider_not_available = Der Anbieter dieser Playlist ist nicht verfügbar (in der Konfiguration deaktiviert)
 err_required_firmware = r21 oder höher
 err_restore = Fehler bei der Wiederherstellung!
 err_restore_patch = Die Wiederherstellung der Palette ist fehlgeschlagen!\nDie Palettendatei wurde nicht geändert oder es gibt keine Sicherung.

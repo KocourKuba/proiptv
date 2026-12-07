@@ -753,6 +753,13 @@ class Curl_Wrapper
                 move_file($tmp_file, $save_file);
             } else {
                 unlink($tmp_file);
+                // 304 keeps the saved file as it is. An empty 200 is not a new file: reporting success would let
+                // the caller use the old file as just downloaded
+                if (self::$http_code !== 304) {
+                    clearstatcache();
+                    hd_debug_print("Empty response, $save_file is not updated");
+                    return false;
+                }
             }
             clearstatcache();
         }

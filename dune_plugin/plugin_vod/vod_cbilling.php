@@ -70,7 +70,8 @@ class vod_cbilling extends vod_standard
                     $scheme = $is_ssl ? 'https' : 'http';
                     $server = safe_get_value($info_data, 'server');
                     if (empty($server)) {
-                        $server = $provider->getApiCommand(API_COMMAND_GET_VOD);
+                        // the api command is a full url: without its scheme, the scheme is added below
+                        $server = preg_replace('#^https?://#i', '', $provider->getApiCommand(API_COMMAND_GET_VOD));
                     }
                     $this->server = "$scheme://$server";
                     return true;
@@ -173,8 +174,11 @@ class vod_cbilling extends vod_standard
                     if (empty($id)) continue;
 
                     $series_number = safe_get_value($serie, 'number');
-                    $files = safe_get_value($serie, 'files');
-                    $url = $this->server . $files[0]['url'] . "?token=$this->token";
+                    $file_url = safe_get_value($serie, array('files', 0, 'url'));
+                    // an episode without a file has nothing to play
+                    if (empty($file_url)) continue;
+
+                    $url = $this->server . $file_url . "?token=$this->token";
                     hd_debug_print("episode playback_url: $url", true);
                     $movie_serie = new Movie_Series($id, TR::t('vod_screen_series__1', $series_number), new Movie_Playback_Url($url), $season_number);
 
@@ -191,10 +195,10 @@ class vod_cbilling extends vod_standard
                 }
             }
         } else {
-            $files = safe_get_value($movieData, 'files');
-            $url = $this->server . $files[0]['url'] . "?token=$this->token";
+            $file_url = safe_get_value($movieData, array('files', 0, 'url'));
+            $url = $this->server . $file_url . "?token=$this->token";
             hd_debug_print("movie playback_url: $url");
-            if (!empty($movie_id)) {
+            if (!empty($movie_id) && !empty($file_url)) {
                 $movie->add_series_data(new Movie_Series($movie_id, $movie_name, new Movie_Playback_Url($url)));
             }
         }
@@ -326,7 +330,7 @@ class vod_cbilling extends vod_standard
         }
 
         $start = empty($filter_params['year_from']) ? 1900 : $filter_params['year_from'];
-        $end = $filter_params['year_to'];
+        $end = safe_get_value($filter_params, 'year_to');
         if (empty($end)) {
             $url = "/filter/year/$start?page=$page_idx&per_page=" . self::PAGE_LIMIT;
         } else {

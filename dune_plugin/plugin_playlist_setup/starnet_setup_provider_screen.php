@@ -88,6 +88,11 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
 
         $has_vod_cache = false;
         $provider = $this->plugin->get_provider($playlist_id);
+        if (is_null($provider)) {
+            // the provider is disabled in the server config: there is nothing to set up
+            Control_Factory::add_label($defs, '', TR::t('err_provider_not_available'), -10);
+            return $defs;
+        }
 
         //////////////////////////////////////
         // Account
@@ -95,7 +100,7 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
         Control_Factory::add_image_button($defs, $this, ACTION_EDIT_PROVIDER_DLG, TR::t('edit_account'),
             TR::t('setup_change_settings'), get_image_path('info.png'));
 
-        if ($provider->hasApiCommand(API_COMMAND_GET_VOD) !== null
+        if ($provider->hasApiCommand(API_COMMAND_GET_VOD)
             && $provider->getConfigValue(CONFIG_VOD_PARSER) !== null) {
             $has_vod_cache = true;
         }
@@ -244,6 +249,18 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
             Control_Factory::add_combobox($defs, $this, PARAM_PLAYLIST_CACHE_TIME_IPTV,
                 TR::t('setup_cache_time_iptv'), $cache_time,
                 $caching_range, Control_Factory::SCR_CONTROLS_WIDTH, $params, true);
+        } else {
+            //////////////////////////////////////
+            // Servers of a VOD only provider (MirKino): the server is a part of the VOD api url,
+            // the settings above exist only for a provider with a TV playlist
+
+            $servers = $provider->GetServers();
+            if (!empty($servers) && count($servers) > 1
+                && strpos($provider->GetVodApiTemplate(), MACRO_SERVER_ID) !== false) {
+                $idx = $provider->GetProviderParameter(MACRO_SERVER_ID);
+                Control_Factory::add_combobox($defs, $this, api_default::CONTROL_SERVER, TR::t('server'),
+                    $idx, $servers, Control_Factory::SCR_CONTROLS_WIDTH, $params, true);
+            }
         }
 
         if ($has_vod_cache) {
@@ -281,6 +298,10 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
                 Control_Factory::add_vgap($defs, 20);
 
                 $provider = $this->plugin->get_provider($playlist_id);
+                if (is_null($provider)) {
+                    return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_provider_not_available'));
+                }
+
                 if (empty($name)) {
                     $name = $provider->getName();
                 }
@@ -293,7 +314,12 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
                 return Action_Factory::show_dialog($defs, "{$provider->getName()} ({$provider->getId()})");
 
             case ACTION_EDIT_PROVIDER_DLG_APPLY:
-                $res = $this->plugin->get_provider($playlist_id)->ApplySetupUI($user_input);
+                $provider = $this->plugin->get_provider($playlist_id);
+                if (is_null($provider)) {
+                    return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_provider_not_available'));
+                }
+
+                $res = $provider->ApplySetupUI($user_input);
                 if (is_array($res)) {
                     return $res;
                 }

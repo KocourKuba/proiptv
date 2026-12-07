@@ -132,11 +132,9 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
                 $is_favorite = $this->plugin->is_channel_in_order($fav_id, $selected_media_url->{PARAM_CHANNEL_ID});
                 $opt_type = $is_favorite ? PLUGIN_FAVORITES_OP_REMOVE : PLUGIN_FAVORITES_OP_ADD;
                 $message = $is_favorite ? TR::t('deleted_from_favorite') : TR::t('added_to_favorite');
-                $this->plugin->change_channels_order($fav_id, $selected_media_url->{PARAM_CHANNEL_ID}, $is_favorite);
-
-                $actions[] = Action_Factory::show_title_dialog(TR::t('information'), $message);
-                $actions[] = $this->plugin->change_tv_favorites($opt_type, $selected_media_url->{PARAM_CHANNEL_ID});
-                return Action_Factory::composite($actions);
+                // change_tv_favorites() changes the order itself; its action (null when nothing plays) runs after the dialog
+                $fav_action = $this->plugin->change_tv_favorites($opt_type, $selected_media_url->{PARAM_CHANNEL_ID});
+                return Action_Factory::show_title_dialog(TR::t('information'), $message, $fav_action);
 
             case GUI_EVENT_KEY_POPUP_MENU:
                 $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(

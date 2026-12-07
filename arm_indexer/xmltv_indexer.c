@@ -319,10 +319,16 @@ static void to_lower_utf8(const char *s, size_t len, buf *out)
  * DTD and makes libxml reject the element, which is reported by returning 0 so the caller skips
  * the channel exactly as the php path does.
  */
-static int xml_decode(const char *s, size_t len, buf *out)
+/* the Char production of XML 1.0: a reference to anything else makes libxml reject the element */
+static int valid_xml_char(unsigned int cp)
+{
+    return cp == 0x9 || cp == 0xA || cp == 0xD
+        || (cp >= 0x20 && cp <= 0xD7FF) || (cp >= 0xE000 && cp <= 0xFFFD) || (cp >= 0x10000 && cp <= 0x10FFFF);
+}
+
+static int xml_decode_append(const char *s, size_t len, buf *out)
 {
     size_t i = 0;
-    buf_clear(out);
     while (i < len) {
         if (s[i] != '&') {
             buf_add(out, s + i, 1);
@@ -350,6 +356,7 @@ static int xml_decode(const char *s, size_t len, buf *out)
                 if (cp > 0x10FFFF) return 0;
             }
             if (j >= len) return 0;
+            if (!valid_xml_char(cp)) return 0;   /* '&#0;', surrogates, C0 controls */
             utf8_encode(cp, out);
             i = j + 1;
             continue;
@@ -357,6 +364,12 @@ static int xml_decode(const char *s, size_t len, buf *out)
         return 0;   /* an entity libxml would need a DTD for */
     }
     return 1;
+}
+
+static int xml_decode(const char *s, size_t len, buf *out)
+{
+    buf_clear(out);
+    return xml_decode_append(s, len, out);
 }
 
 /* ------------------------------------------------------- small xml helpers */
@@ -380,7 +393,8 @@ static int attr_value(const char *p, size_t len, const char *name, size_t *vs, s
                         j++;
                         *vs = j;
                         while (j < len && p[j] != q) j++;
-                        if (j <= len) { *vlen = j - *vs; return 1; }
+                        /* an unclosed quote is no value: libxml rejects such a tag */
+                        if (j < len) { *vlen = j - *vs; return 1; }
                     }
                 }
             }
@@ -521,6 +535,105 @@ typedef struct {
 } chan_ctx;
 
 /* one <channel>..</channel> element, already cut out of the file */
+/* one strictly decoded UTF-8 character that is an XML Char; invalid bytes make libxml reject the element */
+static int utf8_char_ok(const char *s, size_t len, size_t *i)
+{
+    unsigned char c = (unsigned char)s[*i];
+    unsigned int cp;
+    size_t n, k;
+
+    if (c < 0x80) { cp = c; n = 1; }
+    else if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; n = 2; }
+    else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; n = 3; }
+    else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; n = 4; }
+    else return 0;
+
+    if (*i + n > len) return 0;
+    for (k = 1; k < n; k++) {
+        unsigned char cc = (unsigned char)s[*i + k];
+        if ((cc & 0xC0) != 0x80) return 0;
+        cp = (cp << 6) | (cc & 0x3F);
+    }
+    /* overlong forms */
+    if ((n == 2 && cp < 0x80) || (n == 3 && cp < 0x800) || (n == 4 && cp < 0x10000)) return 0;
+    if (!valid_xml_char(cp)) return 0;
+
+    *i += n;
+    return 1;
+}
+
+/*
+ * The php indexer hands every <channel> element to libxml, which drops the whole element on a bad entity,
+ * a bad character reference, invalid UTF-8 or a control character. This does the same checks, so both
+ * indexers keep or drop the same channels.
+ */
+static int element_wellformed(const char *s, size_t len)
+{
+    size_t i = 0;
+    buf tmp;
+    int ok = 1;
+
+    buf_init(&tmp);
+    while (i < len && ok) {
+        if (s[i] == '<' && len - i >= 9 && memcmp(s + i, "<![CDATA[", 9) == 0) {
+            const char *end = mem_find(s + i + 9, len - i - 9, "]]>", 3);
+            size_t stop;
+            if (end == NULL) { ok = 0; break; }
+            stop = (size_t)(end - s);
+            i += 9;
+            while (i < stop && ok) ok = utf8_char_ok(s, stop, &i);
+            i = stop + 3;
+            continue;
+        }
+        if (s[i] == '&') {
+            const char *semi = (const char *)memchr(s + i, ';', len - i);
+            if (semi == NULL) { ok = 0; break; }
+            ok = xml_decode(s + i, (size_t)(semi - (s + i)) + 1, &tmp);
+            i = (size_t)(semi - s) + 1;
+            continue;
+        }
+        ok = utf8_char_ok(s, len, &i);
+    }
+    buf_free(&tmp);
+    return ok;
+}
+
+/* the '>' that ends the tag at p: a '>' inside a quoted attribute value does not */
+static const char *tag_end(const char *p, size_t len)
+{
+    size_t i;
+    char q = 0;
+    for (i = 0; i < len; i++) {
+        if (q != 0) {
+            if (p[i] == q) q = 0;
+        } else if (p[i] == '"' || p[i] == '\'') {
+            q = p[i];
+        } else if (p[i] == '>') {
+            return p + i;
+        }
+    }
+    return NULL;
+}
+
+/* element text as libxml gives it: entities decoded, CDATA sections taken as they are */
+static int xml_text_decode(const char *s, size_t len, buf *out)
+{
+    size_t i = 0;
+    buf_clear(out);
+    while (i < len) {
+        const char *cd = mem_find(s + i, len - i, "<![CDATA[", 9);
+        size_t seg_end = cd == NULL ? len : (size_t)(cd - s);
+        const char *end;
+        if (!xml_decode_append(s + i, seg_end - i, out)) return 0;
+        if (cd == NULL) break;
+        end = mem_find(cd + 9, len - seg_end - 9, "]]>", 3);
+        if (end == NULL) return 0;
+        buf_add(out, cd + 9, (size_t)(end - (cd + 9)));
+        i = (size_t)(end - s) + 3;
+    }
+    return 1;
+}
+
 static void index_channel_element(chan_ctx *c, const char *el, size_t el_len)
 {
     size_t tag_end_off, vs, vlen;
@@ -531,7 +644,9 @@ static void index_channel_element(chan_ctx *c, const char *el, size_t el_len)
 
     picon_hash[0] = '\0';
 
-    gt = (const char *)memchr(el, '>', el_len);
+    if (!element_wellformed(el, el_len)) return;   /* libxml would reject the whole element */
+
+    gt = tag_end(el, el_len);
     if (gt == NULL) return;
     tag_end_off = (size_t)(gt - el);
 
@@ -556,7 +671,7 @@ static void index_channel_element(chan_ctx *c, const char *el, size_t el_len)
             const char *icon = mem_find(p, left, "<icon", 5);
             const char *icon_gt;
             if (icon == NULL) break;
-            icon_gt = (const char *)memchr(icon, '>', (size_t)(left - (size_t)(icon - p)));
+            icon_gt = tag_end(icon, (size_t)(left - (size_t)(icon - p)));
             if (icon_gt == NULL) break;
             if (attr_value(icon + 5, (size_t)(icon_gt - icon) - 5, "src", &vs, &vlen) && vlen > 0) {
                 if (xml_decode(icon + 5 + vs, vlen, &c->decoded) && c->decoded.len > 0
@@ -608,7 +723,7 @@ static void index_channel_element(chan_ctx *c, const char *el, size_t el_len)
                 advance = (size_t)(dn_close - p) + 15;
             }
 
-            if (text_len != 0 && xml_decode(text, text_len, &c->decoded)) {
+            if (text_len != 0 && xml_text_decode(text, text_len, &c->decoded)) {
                 to_lower_utf8(c->decoded.p ? c->decoded.p : "", c->decoded.len, &c->lowered);
             } else {
                 buf_clear(&c->lowered);

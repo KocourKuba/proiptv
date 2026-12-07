@@ -80,13 +80,13 @@ class vod_iptvonline extends vod_standard
             hd_debug_print("movie playback_url: $url", true);
 
             $playback_url = new Movie_Playback_Url($url);
-            $movie_series = new Movie_Series($arr[1], $medias['title'], $playback_url);
+            $movie_series = new Movie_Series($arr[1], safe_get_value($medias, 'title', ''), $playback_url);
             $quality = new Movie_Variant('auto', $playback_url);
             foreach (safe_get_value($medias, 'audios', array()) as $item) {
                 $key = safe_get_value($item, 'translate');
                 if (!empty($key)) {
                     hd_debug_print("url for audio '$key' - {$item['url']}", true);
-                    $quality->add_variant_data($key, new Movie_Variant($key, new Movie_Playback_Url($item['url'])));
+                    $quality->add_variant_data($key, new Movie_Variant($key, new Movie_Playback_Url(safe_get_value($item, 'url'))));
                 }
             }
             $movie_series->add_variant_data('auto', $quality);
@@ -115,7 +115,7 @@ class vod_iptvonline extends vod_standard
                         $key = safe_get_value($item, 'translate');
                         if (!empty($key)) {
                             hd_debug_print("url for audio '$key' - {$item['url']}", true);
-                            $quality->add_variant_data($key, new Movie_Variant($key, new Movie_Playback_Url($item['url'])));
+                            $quality->add_variant_data($key, new Movie_Variant($key, new Movie_Playback_Url(safe_get_value($item, 'url'))));
                         }
                     }
                     $movie_series->description = safe_get_value($episode, 'title');
@@ -133,18 +133,18 @@ class vod_iptvonline extends vod_standard
 
         hd_debug_print('Result movie: ' . $movie, true);
         $movie->set_data(
-            $movieData['ru_title'],                   // caption,
-            $movieData['orig_title'],                 // caption_original,
-            $movieData['plot'],                       // description,
-            $movieData['posters']['big'],             // poster_url,
-            $movieData['duration'] / 60,    // length,
-            $movieData['year'],                       // year,
-            $movieData['director'],                   // director,
+            safe_get_value($movieData, 'ru_title', ''),       // caption,
+            safe_get_value($movieData, 'orig_title', ''),     // caption_original,
+            safe_get_value($movieData, 'plot', ''),           // description,
+            safe_get_value($movieData, array('posters', 'big'), ''), // poster_url,
+            (int)safe_get_value($movieData, 'duration', 0) / 60, // length,
+            safe_get_value($movieData, 'year', ''),           // year,
+            safe_get_value($movieData, 'director', ''),       // director,
             '',                           // scenario,
-            $movieData['cast'],                       // actors,
+            safe_get_value($movieData, 'cast', ''),           // actors,
             implode(',', safe_get_value($movieData, 'genres', array())),         // genres,
-            $movieData['imdb_rating'],                // rate_imdb,
-            $movieData['kinopoisk_rating'],           // rate_kinopoisk,
+            safe_get_value($movieData, 'imdb_rating', ''),    // rate_imdb,
+            safe_get_value($movieData, 'kinopoisk_rating', ''), // rate_kinopoisk,
             '',                             // rate_mpaa,
             implode(',', safe_get_value($movieData, 'countries', array())),      // country,
             '',                                // budget
@@ -235,16 +235,18 @@ class vod_iptvonline extends vod_standard
         $payload = array('search' => $keyword);
 
         $movies = array();
-        $page_id = API_ACTION_MOVIE . "_" . API_ACTION_SEARCH;
+        // the pages of each keyword are counted apart: a new search must not continue the previous one
+        $search_key = API_ACTION_SEARCH . '_' . md5($keyword);
+        $page_id = API_ACTION_MOVIE . "_" . $search_key;
         // page index start from 1
         $page_idx = $this->get_current_page_index($page_id, 1);
         if ($page_idx >= 0) {
             $url = sprintf(self::REQUEST_TEMPLATE, $page_idx, API_ACTION_MOVIE, self::PAGE_LIMIT);
             $searchRes = $this->make_json_request($url, true, $payload);
-            $movies = $this->CollectQueryResult(API_ACTION_MOVIE, $searchRes, API_ACTION_SEARCH);
+            $movies = $this->CollectQueryResult(API_ACTION_MOVIE, $searchRes, $search_key);
         }
 
-        $page_id = API_ACTION_SERIAL . "_" . API_ACTION_SEARCH;
+        $page_id = API_ACTION_SERIAL . "_" . $search_key;
         $page_idx = $this->get_current_page_index($page_id, 1);
         if ($page_idx < 0) {
             return $movies;
@@ -252,7 +254,7 @@ class vod_iptvonline extends vod_standard
 
         $url = sprintf(self::REQUEST_TEMPLATE, $page_idx, API_ACTION_SERIAL, self::PAGE_LIMIT);
         $searchRes = $this->make_json_request($url, true, $payload);
-        $serials = $this->CollectQueryResult(API_ACTION_SERIAL, $searchRes, API_ACTION_SEARCH);
+        $serials = $this->CollectQueryResult(API_ACTION_SERIAL, $searchRes, $search_key);
 
         return safe_merge_array($movies, $serials);
     }
@@ -358,7 +360,7 @@ class vod_iptvonline extends vod_standard
                 safe_get_value($posters, 'medium'),
                 Short_Movie::make_info(
                     $ru_title,
-                    $entry['year'],
+                    safe_get_value($entry, 'year', ''),
                     implode(',', safe_get_value($entry, 'countries', array())),
                     implode(',', safe_get_value($entry, 'genres', array()))
                 )
@@ -369,8 +371,9 @@ class vod_iptvonline extends vod_standard
             $movies[] = $movie;
         }
 
-        $page = safe_get_value($json, array('data', 'pagination', 'pages'));
-        if ($page === $current_idx) {
+        $page = (int)safe_get_value($json, array('data', 'pagination', 'pages'));
+        // no items or no further pages (pages may be 0 for an empty result) end the list
+        if (empty($json['data']['items']) || $current_idx >= $page) {
             hd_debug_print("Last page: $page");
             $this->stop_page_index($page_id);
         } else {

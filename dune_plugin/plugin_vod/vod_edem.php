@@ -174,6 +174,8 @@ class vod_edem extends vod_standard
         if (safe_get_value($jsonData, 'type') === 'error') {
             hd_debug_print('Error response: ' . json_format_unescaped($jsonData), true);
             Dune_Last_Error::set_last_error(LAST_ERROR_VOD_LIST, safe_get_value($jsonData, 'description'));
+            // the error is shown instead of an empty category list
+            return false;
         }
 
         $this->category_index = array();

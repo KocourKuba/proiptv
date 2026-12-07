@@ -234,6 +234,10 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 }
 
                 $info_children = $this->do_get_info_children($media_url);
+                if ($info_children === null) {
+                    // a channel that is not in the playlist any more (a removed one of the changed channels row)
+                    return null;
+                }
                 $pass_sex = $this->plugin->get_parameter(PARAM_ADULT_PASSWORD);
                 if (!$info_children['adult'] || empty($pass_sex)) {
                     $urls[] = sprintf('plugin_tv://%s/%s', get_plugin_name(), self::row_id_decoder($user_input->item_id)->get_media_url_string());
@@ -251,15 +255,6 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
 
             case GUI_EVENT_KEY_POPUP_MENU:
                 return $this->create_popup_menu($user_input);
-
-            case ACTION_SORT_POPUP:
-                hd_debug_print('Start event popup menu for playlist', true);
-                return User_Input_Handler_Registry::create_action(
-                    $this,
-                    GUI_EVENT_KEY_POPUP_MENU,
-                    null,
-                    array(ACTION_SORT_POPUP => true)
-                );
 
             case PLUGIN_FAVORITES_OP_ADD:
             case PLUGIN_FAVORITES_OP_REMOVE:
@@ -348,7 +343,9 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 return $post_action;
 
             case ACTION_ITEMS_EDIT:
-                return $this->plugin->do_edit_list_screen(static::ID, $user_input->{CONTROL_ACTION_EDIT}, $media_url,
+                // the group id, not the media url object: it is json encoded into the callback url
+                return $this->plugin->do_edit_list_screen(static::ID, $user_input->{CONTROL_ACTION_EDIT},
+                    safe_get_value($media_url, PARAM_GROUP_ID),
                     array(PARAM_END_ACTION => ACTION_RELOAD, PARAM_CANCEL_ACTION => ACTION_EMPTY));
 
             case ACTION_PLUGIN_SETTINGS:
@@ -373,6 +370,12 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                     $this->do_search($user_input->{ACTION_NEW_SEARCH}, self::is_search_folder($user_input)));
 
             case ACTION_INFO_DLG:
+                // as on the groups screen: only a provider with the account info request has the dialog
+                $provider = $this->plugin->get_active_provider();
+                if (is_null($provider) || !$provider->hasApiCommand(API_COMMAND_ACCOUNT_INFO)) {
+                    return null;
+                }
+
                 return $this->plugin->do_show_subscription($this);
 
             case ACTION_ADD_MONEY_DLG:
@@ -1707,26 +1710,6 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
         if (isset($user_input->{ACTION_EPG_CACHE_ENGINE})) {
             // case for menu item called from epg engine popup
             $this->plugin->epg_engine_menu_items($this, $menu_items);
-        } else if (isset($user_input->{ACTION_SORT_POPUP})) {
-            // case for menu item called from sort popup
-            hd_debug_print('create sort menu', true);
-            if (isset($media_url->{PARAM_GROUP_ID})) {
-                hd_debug_print("sort group: " . $media_url->{PARAM_GROUP_ID}, true);
-                if ($this->plugin->get_group($media_url->{PARAM_GROUP_ID}, PARAM_GROUP_ORDINARY) !== null) {
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEMS_SORT, TR::t('sort_channels'),
-                        null, array(ACTION_SORT_TYPE => ACTION_SORT_CHANNELS));
-
-                    $menu_items[] = Control_Factory::menu_separator();
-
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_RESET_ITEMS_SORT, TR::t('reset_channels_sort'),
-                        null, array(ACTION_RESET_TYPE => ACTION_SORT_CHANNELS));
-
-                    $menu_items[] = Control_Factory::menu_separator();
-
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_RESET_ITEMS_SORT, TR::t('reset_all_sort'),
-                        null, array(ACTION_RESET_TYPE => ACTION_SORT_ALL));
-                }
-            }
         } else if (isset($user_input->selected_item_id)) {
             // popup menu for selected chennel in row
             hd_debug_print('in channels rows', true);
@@ -1739,27 +1722,41 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
                     PLUGIN_FAVORITES_OP_REMOVE, TR::t('delete_from_favorite'), RowsItemsParams::fav_sticker_icon_url);
             } else {
-                hd_debug_print("Selected channel in row: " . $media_url->{PARAM_CHANNEL_ID}, true);
-                $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                    ACTION_ITEM_DELETE, TR::t('tv_screen_hide_channel'), 'remove.png');
+                $group_id = $media_url->{PARAM_GROUP_ID};
+                $channel_id = $media_url->{PARAM_CHANNEL_ID};
+                hd_debug_print("Selected channel in row: $channel_id", true);
+                // a removed channel of the changed channels row is not in the playlist: nothing to hide or edit.
+                // The channel list of a group can be edited for an ordinary group only, not for the special rows
+                $is_removed = $group_id === TV_CHANGED_CHANNELS_GROUP_ID
+                    && $this->plugin->get_changed_channels_count(PARAM_REMOVED, $channel_id);
+                $is_ordinary = $this->plugin->get_group($group_id, PARAM_GROUP_ORDINARY) !== null;
 
-                $menu_items[] = Control_Factory::menu_separator();
+                if (!$is_removed) {
+                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                        ACTION_ITEM_DELETE, TR::t('tv_screen_hide_channel'), 'remove.png');
 
-                $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-                    $this->plugin->do_edit_list_screen(static::ID,
-                        Starnet_Edit_Channel_List_Screen::PARAM_EDIT_CHANNELS, $media_url->{PARAM_GROUP_ID},
-                        array(PARAM_END_ACTION => ACTION_RELOAD, PARAM_CANCEL_ACTION => ACTION_EMPTY)
-                    ),
-                    TR::t('tv_screen_edit_channels'), 'edit.png');
+                    $menu_items[] = Control_Factory::menu_separator();
+                }
 
-                $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-                    $this->plugin->do_edit_channel_parameters($this, $media_url->{PARAM_CHANNEL_ID}),
-                    TR::t('tv_screen_edit_channel'), 'check.png');
+                if ($is_ordinary) {
+                    $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
+                        $this->plugin->do_edit_list_screen(static::ID,
+                            Starnet_Edit_Channel_List_Screen::PARAM_EDIT_CHANNELS, $group_id,
+                            array(PARAM_END_ACTION => ACTION_RELOAD, PARAM_CANCEL_ACTION => ACTION_EMPTY)
+                        ),
+                        TR::t('tv_screen_edit_channels'), 'edit.png');
+                }
 
-                $menu_items[] = Control_Factory::menu_separator();
+                if (!$is_removed) {
+                    $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
+                        $this->plugin->do_edit_channel_parameters($this, $channel_id),
+                        TR::t('tv_screen_edit_channel'), 'check.png');
 
-                $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                    GUI_EVENT_KEY_INFO, TR::t('channel_info_dlg'), 'info.png');
+                    $menu_items[] = Control_Factory::menu_separator();
+
+                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                        GUI_EVENT_KEY_INFO, TR::t('channel_info_dlg'), 'info.png');
+                }
             }
 
             $menu_items[] = Control_Factory::menu_separator();
@@ -1824,7 +1821,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 $action = $this->plugin->do_edit_list_screen(
                     static::ID,
                     Starnet_Edit_Group_List_Screen::PARAM_EDIT_GROUPS,
-                    $media_url,
+                    safe_get_value($media_url, PARAM_GROUP_ID),
                     array(PARAM_END_ACTION => ACTION_RELOAD, PARAM_CANCEL_ACTION => ACTION_EMPTY)
                 );
                 $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($action,

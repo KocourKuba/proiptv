@@ -825,6 +825,18 @@ class api_default
     }
 
     /**
+     * The VOD api url with the config macros expanded ({PLAYLIST_VOD}, {VOD_API}) and the parameter macros
+     * ({SERVER_ID}, {LOGIN}...) left as they are: which parameters the VOD url depends on
+     *
+     * @return string
+     */
+    public function GetVodApiTemplate()
+    {
+        $url = $this->getRawApiCommand(API_COMMAND_GET_VOD);
+        return $this->replace_by_func($url);
+    }
+
+    /**
      * @param string $val
      * @param mixed|null $default
      * @return string|array|null
@@ -1134,13 +1146,15 @@ class api_default
         $info[PARAM_NAME] = $this->getName();
         $info[PARAM_PROVIDER] = $matches[1];
 
-        $vars = explode(':', $matches[2]);
+        // login:password - the password may contain ':' itself, only the first one separates
+        $vars = explode(':', $matches[2], 2);
         // the imported login and password are not in the parameters of a playlist yet
         foreach ($vars as $var) {
             Log_Mask::add($var);
         }
 
-        if (empty($vars)) {
+        // explode() never gives an empty array: a login type needs both parts
+        if ($vars[0] === '' || ($this->getType() === PROVIDER_TYPE_LOGIN && count($vars) < 2)) {
             hd_debug_print("invalid provider_info: $matches[0]", true);
             return false;
         }
@@ -1149,8 +1163,9 @@ class api_default
 
         switch ($this->getType()) {
             case PROVIDER_TYPE_PIN:
-                hd_debug_print("set pin: $vars[0]", true);
-                $info[MACRO_PASSWORD] = $vars[0];
+                // the whole value: a pin may contain ':'
+                hd_debug_print("set pin: $matches[2]", true);
+                $info[MACRO_PASSWORD] = $matches[2];
                 break;
 
             case PROVIDER_TYPE_LOGIN:
@@ -1353,8 +1368,12 @@ class api_default
 
         if ($is_new) {
             $command_url = $this->getRawApiCommand(API_COMMAND_GET_PLAYLIST);
+            $command_url = $this->replace_by_func($command_url);
+            // a VOD only provider (MirKino) has no playlist url: its domain or server is in the VOD api url
+            if (empty($command_url) && $this->getVodOnly()) {
+                $command_url = $this->GetVodApiTemplate();
+            }
             if (!empty($command_url)) {
-                $command_url = $this->replace_by_func($command_url);
                 hd_debug_print("command_url: $command_url", true);
 
                 $config_pl_domains = $this->getConfigValue(CONFIG_PL_DOMAINS);
@@ -1366,7 +1385,7 @@ class api_default
                 }
 
                 $config_api_domains = $this->getConfigValue(CONFIG_API_DOMAINS);
-                hd_debug_print('api_domains: ' . json_format_unescaped($config_pl_domains), true);
+                hd_debug_print('api_domains: ' . json_format_unescaped($config_api_domains), true);
                 if (!empty($config_api_domains) && count($config_api_domains) > 1) {
                     $idx = key($config_api_domains);
                     Control_Factory::add_combobox($defs, $handler, self::CONTROL_API_DOMAIN, TR::t('api_domain'),
@@ -1430,6 +1449,14 @@ class api_default
             $this->playlist_id = $this->get_hash($params);
             if (empty($this->playlist_id)) {
                 return Action_Factory::show_error(false, TR::t('err_incorrect_access_data'));
+            }
+
+            // the id comes from the name and the account: the same account added again under the same name
+            // would overwrite the existing playlist, and a failed token request would then remove it
+            if ($this->plugin->is_playlist_entry_exist($this->playlist_id)) {
+                // forgotten here: the caller removes the playlist of a failed new entry, this one is not ours
+                $this->playlist_id = '';
+                return Action_Factory::show_error(false, TR::t('err_file_exist'));
             }
         }
 

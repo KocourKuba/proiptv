@@ -171,9 +171,17 @@ class Starnet_Entry_Handler implements User_Input_Handler
                 }
 
                 $error_msg = '';
-                $msg = Default_Dune_Plugin::send_log_to_developer($error_msg)
-                    ? TR::t('entry_log_sent__3', get_dune_model(), get_product_id(), format_datetime('Y-m-d H:i', time()))
-                    : TR::t('entry_log_not_sent');
+                if (Default_Dune_Plugin::send_log_to_developer($error_msg)) {
+                    $msg = TR::t('entry_log_sent__3', get_dune_model(), get_product_id(), format_datetime('Y-m-d H:i', time()));
+                } else {
+                    // the reason (e.g. 'HTTP error: 503 Service Unavailable') is shown too: TR::load, not a %tr% marker,
+                    // because the text is glued
+                    $msg = TR::load('entry_log_not_sent');
+                    $reason = trim(preg_replace('/^:\s*Unable to upload log:\s*/', '', $error_msg));
+                    if ($reason !== '') {
+                        $msg .= "\n\n" . $reason;
+                    }
+                }
                 return Action_Factory::show_title_dialog(TR::t('entry_send_log'), $msg);
 
             case ACTION_CALL_CLEAR_ALL_EPG:
@@ -1021,7 +1029,9 @@ class Starnet_Entry_Handler implements User_Input_Handler
         }
 
         $pass_settings = $this->plugin->get_parameter(PARAM_SETTINGS_PASSWORD);
-        if (!empty($pass_settings) && $pass_settings != $user_input->pass || is_null($action)) {
+        // strict string compare: '1e1' and '10' are not the same password
+        if ((!empty($pass_settings) && (string)$pass_settings !== (string)safe_get_value($user_input, 'pass', ''))
+            || is_null($action)) {
             return Action_Factory::show_error(false, TR::t('err_bad_pass'));
         }
 

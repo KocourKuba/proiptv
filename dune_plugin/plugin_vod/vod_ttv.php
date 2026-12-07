@@ -853,6 +853,26 @@ class vod_ttv extends vod_standard
      */
     protected function resolve_poster_domain()
     {
+        // the probe of up to 6 hosts (3 + 5 s timeouts each) ran on every entry of the media library:
+        // the result is kept for a day in the provider cookies
+        $cached = is_null($this->provider) ? '' : $this->provider->GetProviderCookie('ttv_poster_domain', true);
+        if (!empty($cached)) {
+            return $cached;
+        }
+
+        $domain = $this->probe_poster_domain();
+        if (!is_null($this->provider)) {
+            $this->provider->SetProviderCookie('ttv_poster_domain', $domain, time() + 86400);
+        }
+
+        return $domain;
+    }
+
+    /**
+     * @return string
+     */
+    protected function probe_poster_domain()
+    {
         foreach (array('http', 'https') as $scheme) {
             foreach ($this->image_domains as $domain) {
                 $poster_host = "mdb.$domain";

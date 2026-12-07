@@ -109,10 +109,13 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
             case ACTION_NEW_SEARCH:
                 $search_string = $user_input->{ACTION_NEW_SEARCH};
                 $last_search = trim($search_string);
-                if ($last_search !== '') {
-                    // the next search dialog starts with this query
-                    $this->plugin->set_parameter(PARAM_LAST_VOD_SEARCH, $last_search);
+                if ($last_search === '') {
+                    // nothing to search: the dialog stays open, no empty item in the search list
+                    return null;
                 }
+
+                // the next search dialog starts with this query
+                $this->plugin->set_parameter(PARAM_LAST_VOD_SEARCH, $last_search);
 
                 if (isset($user_input->{ACTION_ITEMS_EDIT})) {
                     $idx = (int)$user_input->{ACTION_ITEMS_EDIT};

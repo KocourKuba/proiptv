@@ -186,8 +186,9 @@ class Sleep_Timer
         self::$sleep_time = time() + $sleep_timer_sec;
 
         $script_file = get_install_path('bin/' . self::SLEEP_TIMER_SCRIPT . '.sh');
-        $command = sprintf('sh %s %d %d %s %s > /dev/null 2>&1 & echo $!',
-            escapeshellarg($script_file), $sleep_timer_sec, $type, escapeshellarg($pid_file), escapeshellarg($log_file));
+        $command = sprintf('sh %s %d %d %s %s %d > /dev/null 2>&1 & echo $!',
+            escapeshellarg($script_file), $sleep_timer_sec, $type, escapeshellarg($pid_file), escapeshellarg($log_file),
+            http_local_port());
         $pid = (int)shell_exec($command);
         hd_debug_print("sleep_timer PID $pid");
         file_put_contents($pid_file, $pid);

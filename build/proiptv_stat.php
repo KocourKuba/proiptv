@@ -1,6 +1,8 @@
-﻿<?php
+<?php
 require_once("../shared_scripts/iptv_settings.php");
 require_once("../shared_scripts/MySQL.php");
+// write_to_log()
+require_once("../shared_scripts/iptv_utils.php");
 
 $DB = new db_driver();
 $DB->obj['sql_database'] = IPTV_DATABASE;

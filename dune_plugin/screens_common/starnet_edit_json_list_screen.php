@@ -431,6 +431,9 @@ class Starnet_Edit_Json_List_Screen extends Abstract_Preloaded_Regular_Screen
             $order_key = 0;
             foreach ($selected_sources as $id) {
                 $item = $this->plugin->get_config_presets()->get($id);
+                // a selected source whose preset is gone (its server was removed) has no row
+                if (empty($item)) continue;
+
                 $items[] = $this->fill_item($id, $order_key++, $sticker, self::get_icon($id, $item, $provider_presets));
             }
             foreach ($this->plugin->get_config_presets() as $id => $item) {

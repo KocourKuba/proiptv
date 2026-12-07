@@ -1,11 +1,13 @@
 #!/bin/sh
-# usage: sh sleep_timer.sh <seconds> <power_action> <pid_file> <log_file>
+# usage: sh sleep_timer.sh <seconds> <power_action> <pid_file> <log_file> [http_port]
 # power_action: 1 - standby, otherwise send GUI_EVENT_DISCRETE_POWER_OFF IR code
 
 timer="$1"
 def_action="$2"
 pid_file="$3"
 LOG_FILE="${4:-/dev/null}"
+# the local http port of the firmware (HD_HTTP_LOCAL_PORT), not always 80 on the apk firmware
+HTTP_PORT="${5:-80}"
 
 case "$timer" in
   ''|*[!0-9]*)
@@ -31,7 +33,7 @@ fi
 
 if [ "$def_action" = "1" ]; then
   echo "call standby command" >>"$LOG_FILE"
-  wget -q -O - "http://127.0.0.1/cgi-bin/do?cmd=standby"
+  wget -q -O - "http://127.0.0.1:$HTTP_PORT/cgi-bin/do?cmd=standby"
 else
   #standard IR code GUI_EVENT_DISCRETE_POWER_OFF
   echo "Send A15EBF00 to IR" >>"$LOG_FILE"

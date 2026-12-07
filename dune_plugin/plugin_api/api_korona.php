@@ -39,7 +39,8 @@ class api_korona extends api_default
             'password' => $this->GetProviderParameter(MACRO_PASSWORD),
         );
 
-        return $this->request_oauth_token($force, $login_pairs, array(), CONTENT_TYPE_WWW_FORM_URLENCODED, 0);
+        // an hour when the answer has no expires_in: 0 made the token expire at once, every request refreshed it
+        return $this->request_oauth_token($force, $login_pairs, array(), CONTENT_TYPE_WWW_FORM_URLENCODED, 3600);
     }
 
     /**

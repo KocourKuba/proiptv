@@ -116,7 +116,12 @@ class api_sharaclub extends api_default
     public function GetPayUI()
     {
         try {
-            $img = tempnam(get_temp_path() . '.png', '');
+            // one fixed file, replaced each time as in api_ttv: tempnam() into a directory that does not exist
+            // fell back to the system temp dir and left a new file there on every call
+            $img = get_temp_path('sharaclub_pay_qr.png');
+            if (file_exists($img)) {
+                unlink($img);
+            }
             if ($this->execApiCommandFile(API_COMMAND_PAY, $img) === false) {
                 return null;
             }
@@ -156,7 +161,9 @@ class api_sharaclub extends api_default
                     }
                 }
 
-                $this->SetProviderParameter(MACRO_SERVER_ID, $response['current']);
+                if (isset($response['current'])) {
+                    $this->SetProviderParameter(MACRO_SERVER_ID, $response['current']);
+                }
             }
         }
 
@@ -168,11 +175,14 @@ class api_sharaclub extends api_default
      */
     public function SetServer($server, &$error_msg)
     {
+        $old_server = $this->GetProviderParameter(MACRO_SERVER_ID);
         parent::SetServer($server, $error_msg);
 
         $response = $this->execApiCommandResponseNoOpt(API_COMMAND_SET_SERVER);
         $status = (int)safe_get_value($response, 'status', 0);
         if ($status !== 1) {
+            // the account stays on its server: the stream urls must not point to the new one
+            $this->SetProviderParameter(MACRO_SERVER_ID, $old_server);
             return false;
         }
 

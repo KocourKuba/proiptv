@@ -165,6 +165,8 @@ class TR
             return substr($v, 5);
         }
 
-        return $v;
+        // a plain parameter goes inside the xml of the marker: '&' or '<' (a channel 'AT&T', an error text)
+        // made the whole marker unparsable. str_replace, not htmlspecialchars: that drops invalid utf-8 entirely
+        return str_replace(array('&', '<', '>'), array('&amp;', '&lt;', '&gt;'), (string)$v);
     }
 }

@@ -169,6 +169,7 @@ err_no_vod_libraries = ProIPTV 视频点播库: 没有带视频点播的播放�
 err_no_xmltv_sources = 未选择任何 XMLTV 节目单!
 err_patch = 调色板修复失败!
 err_private_epg_server = 未经 IPTV 提供商授权，不得选择此信号源！
+err_provider_not_available = 此播放列表的提供商不可用（已在配置中禁用）
 err_required_firmware = 需升级r21 或更高版本固件
 err_restore = 恢复失败!
 err_restore_patch = 调色板恢复失败!\n调色板文件未被修改或无可用备份.

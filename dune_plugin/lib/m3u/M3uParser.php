@@ -370,11 +370,17 @@ class M3uParser extends Json_Serializer
         fclose($file_handle);
 
         $stm_groups = $db->prepare_bind(Sql_Wrapper::INSERT_OR_IGNORE, self::GROUPS_TABLE, array_keys($init_groups));
+        if ($stm_groups === false) {
+            hd_debug_print('Error prepare groups statement');
+            return false;
+        }
+
         $db->exec(Sql_Wrapper::BEGIN_TRANSACTION);
         foreach ($groups_cache as $group_title => $group) {
             $stm_groups->bindValue(':' . COLUMN_GROUP_ID, $group_title);
             $stm_groups->bindValue(':' . COLUMN_ICON, $group[COLUMN_ICON]);
-            $stm_groups->bindValue(':' . COLUMN_ADULT, $group[COLUMN_ADULT]);
+            // an integer: a bool without a type is bound as text on php 5.3, false became ''
+            $stm_groups->bindValue(':' . COLUMN_ADULT, (int)$group[COLUMN_ADULT], SQLITE3_INTEGER);
             $stm_groups->execute();
         }
         $db->exec(Sql_Wrapper::COMMIT_TRANSACTION);
@@ -470,6 +476,11 @@ class M3uParser extends Json_Serializer
         $perf->reset('start');
 
         $stm_index = $db->prepare_bind(Sql_Wrapper::INSERT_OR_IGNORE, self::VOD_TABLE, array_keys($init_vod));
+        if ($stm_index === false) {
+            hd_debug_print('Error prepare vod statement');
+            fclose($file_handle);
+            return false;
+        }
 
         // bound once by reference, see parseIptvPlaylist()
         $b_hash = null;
@@ -508,6 +519,11 @@ class M3uParser extends Json_Serializer
                         $this->m3u_info->mergeEntry($entry);
                     } else {
                         $this->m3u_info = $entry;
+                    }
+
+                    // relative tvg-logo of the movies are resolved against the header url-logo, as for channels
+                    if (empty($this->icon_base_url)) {
+                        $this->icon_base_url = $this->m3u_info->getAnyEntryAttribute(ATTR_URL_LOGO, TAG_EXTM3U);
                     }
                     $entry = new Entry();
                     break;

@@ -112,6 +112,11 @@ class vod_pagination
     {
         hd_debug_print(null, true);
 
+        // the page may have been reset (reset_page_index()) since its index was read
+        if (!isset($this->pages[$page_id])) {
+            $this->pages[$page_id] = 0;
+        }
+
         if ($this->pages[$page_id] !== -1) {
             $this->pages[$page_id] += $increment;
         }

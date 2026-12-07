@@ -803,6 +803,113 @@ class Epg_Manager_Xmltv
      */
     public static function reindex_xmltv($params, $indexing_flag, $flag_resolved = false)
     {
+        $url_hash = safe_get_value($params, PARAM_HASH);
+        if (empty($url_hash) || empty(self::$cache_dir)) {
+            self::reindex_xmltv_locked($params, $indexing_flag, $flag_resolved);
+            return;
+        }
+
+        // one run per source: the per-pid locks below are checked and taken in two steps, so two processes
+        // (php_server and a background index_epg.php) could both pass the check and index the same files
+        if (!self::acquire_run_lock($url_hash)) {
+            hd_debug_print("Source $url_hash is already processed by another process, skipped");
+            return;
+        }
+
+        try {
+            self::reindex_xmltv_locked($params, $indexing_flag, $flag_resolved);
+        } catch (Exception $ex) {
+            self::release_run_lock($url_hash);
+            throw $ex;
+        }
+
+        self::release_run_lock($url_hash);
+    }
+
+    /**
+     * Directory of the run lock of a source. mkdir() is atomic: only one process can create it.
+     *
+     * @param string $hash
+     * @return string
+     */
+    protected static function get_run_lock_name($hash)
+    {
+        return self::$cache_dir . $hash . '.run';
+    }
+
+    /**
+     * Takes the run lock of a source. A lock left by a process that is gone (killed, crashed) is taken over.
+     *
+     * @param string $hash
+     * @return bool
+     */
+    protected static function acquire_run_lock($hash)
+    {
+        $dir = self::get_run_lock_name($hash);
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            // is_dir() first: the plugin error handler logs even a suppressed mkdir() warning with a backtrace.
+            // mkdir() stays the atomic step, a process that loses the race between the two just gets false
+            clearstatcache();
+            if (!is_dir($dir) && @mkdir($dir, 0755)) {
+                file_put_contents("$dir/pid", getmypid());
+                return true;
+            }
+
+            clearstatcache();
+            $pid = self::read_run_lock_pid($dir);
+            if ($pid === getmypid()) {
+                // the same process: a nested call, the outer one releases the lock
+                return true;
+            }
+
+            // no pid yet: the owner is between mkdir() and writing it, unless the directory is old
+            $stale = $pid !== 0
+                ? !send_process_signal($pid, 0)
+                : (is_dir($dir) && time() - (int)@filemtime($dir) > 60);
+            if (!$stale) {
+                return false;
+            }
+
+            hd_debug_print("Remove stale run lock of $hash (pid $pid)");
+            delete_directory($dir);
+        }
+
+        return false;
+    }
+
+    /**
+     * @param string $hash
+     * @return void
+     */
+    protected static function release_run_lock($hash)
+    {
+        $dir = self::get_run_lock_name($hash);
+        clearstatcache();
+        if (self::read_run_lock_pid($dir) === getmypid()) {
+            delete_directory($dir);
+            clearstatcache();
+        }
+    }
+
+    /**
+     * @param string $dir
+     * @return int 0 when there is no pid file
+     */
+    protected static function read_run_lock_pid($dir)
+    {
+        return file_exists("$dir/pid") ? (int)file_get_contents("$dir/pid") : 0;
+    }
+
+    /**
+     * reindex_xmltv() under the run lock of the source
+     *
+     * @param array $params
+     * @param int $indexing_flag
+     * @param bool $flag_resolved
+     * @return void
+     */
+    protected static function reindex_xmltv_locked($params, $indexing_flag, $flag_resolved)
+    {
         hd_debug_print('Indexing xmltv');
 
         $url = $params[PARAM_URI];
@@ -1221,13 +1328,12 @@ class Epg_Manager_Xmltv
                         if ($ch_start === false) break;
 
                         // guard against picking up the next element's attribute when this open tag
-                        // carries no channel= at all (cheap distance check first, '>' scan only if odd)
-                        if ($ch_start - $pos > 512) {
-                            $tag_end = strpos($block, '>', $pos);
-                            if ($tag_end !== false && $ch_start > $tag_end) {
-                                $pos += 10;
-                                continue;
-                            }
+                        // carries no channel= at all. Checked for every tag the probe did not match (a channel change, not every tag), as
+                        // xmltv_indexer does: a distance limit let a tag without channel= borrow the next one's
+                        $tag_end = strpos($block, '>', $pos);
+                        if ($tag_end !== false && $ch_start > $tag_end) {
+                            $pos += 10;
+                            continue;
                         }
 
                         $tag_start = $pos;
@@ -1523,13 +1629,20 @@ class Epg_Manager_Xmltv
             $locks[] = $dir;
         }
 
+        // the run locks too (see acquire_run_lock()), their processes are stopped with the per-pid locks below
+        foreach ((array)glob(self::$cache_dir . (empty($hash) ? '*' : $hash) . '.run', GLOB_ONLYDIR) as $run_lock) {
+            hd_debug_print("Remove run lock: $run_lock");
+            delete_directory($run_lock);
+        }
+
         foreach ($locks as $lock) {
             $ar = explode('_', basename($lock));
             $pid = (int)end($ar);
 
             if ($pid !== 0 && send_process_signal($pid, 0)) {
                 hd_debug_print("Kill process $pid");
-                shell_exec("kill $pid");
+                // its children first: the native xmltv_indexer started by it would go on writing the removed files
+                shell_exec("pkill -P $pid >/dev/null 2>&1; kill $pid");
             }
             hd_debug_print("Remove lock: $lock");
             delete_directory($lock);
@@ -1943,7 +2056,8 @@ class Epg_Manager_Xmltv
         $indexed = 0;
         foreach ($xml_node->getElementsByTagName('channel') as $channel) {
             $channel_id = $channel->getAttribute('id');
-            if (empty($channel_id)) continue;
+            // not empty(): a channel id '0' is a valid id (xmltv_indexer keeps it too)
+            if ($channel_id === '') continue;
 
             $indexed++;
 
@@ -2093,7 +2207,9 @@ class Epg_Manager_Xmltv
                     return '';
                 }
                 $cp = $digits === '' ? 0 : ($hex ? hexdec($digits) : (int)$digits);
-                if ($cp > 0x10FFFF) {
+                // only an XML Char, as libxml and xml_decode() of xmltv_indexer: no '&#0;', surrogates, C0 controls
+                if (!($cp === 0x9 || $cp === 0xA || $cp === 0xD || ($cp >= 0x20 && $cp <= 0xD7FF)
+                    || ($cp >= 0xE000 && $cp <= 0xFFFD) || ($cp >= 0x10000 && $cp <= 0x10FFFF))) {
                     $failed = true;
                     return '';
                 }
@@ -2319,7 +2435,8 @@ class Epg_Manager_Xmltv
 
         $file_time = filemtime($tmp_filename);
         $handle = fopen($tmp_filename, "rb");
-        $hdr = fread($handle, 8);
+        // more than the signatures need: a plain xml may start with a BOM, spaces or <!DOCTYPE
+        $hdr = (string)fread($handle, 256);
         fclose($handle);
 
         if (0 === mb_strpos($hdr, "\x1f\x8b\x08")) {
@@ -2333,15 +2450,19 @@ class Epg_Manager_Xmltv
             $cmd = "gzip -d " . escapeshellarg($tmp_filename) . " 2>&1";
             /** @var int $ret */
             $out = system($cmd, $ret);
-            if ($ret > 1) {
+            clearstatcache();
+            if ($ret > 1 || !file_exists($cached_file)) {
+                // gzip keeps the .gz when it fails, it must not stay in the cache
+                safe_unlink($tmp_filename);
+                safe_unlink($cached_file);
                 throw new Exception("Failed to unpack $tmp_filename (error code: $ret)\n$out");
             }
-            if ($ret === 1 && file_exists($cached_file)) {
+            if ($ret === 1) {
                 hd_debug_print("Unpack $tmp_filename with error code: $ret\n$out");
             }
-            clearstatcache();
-            $size = filesize($cached_file);
-            if ($size === 0) {
+            // %u: a file over 2Gb gives a negative size on this 32-bit php
+            $size = (float)sprintf('%u', filesize($cached_file));
+            if ($size == 0) {
                 safe_unlink($cached_file);
                 throw new Exception('Unpacked file empty!');
             }
@@ -2355,8 +2476,8 @@ class Epg_Manager_Xmltv
             $size = filesize($cached_file);
             touch($cached_file, $file_time);
             $action = 'UnZip: ';
-        } else if (false !== mb_strpos($hdr, "<?xml")) {
-            hd_debug_print('XML signature: ' . substr($hdr, 0, 5), true);
+        } else if (self::is_xml_header($hdr)) {
+            hd_debug_print('XML signature: ' . substr(ltrim($hdr), 0, 5), true);
             rename($tmp_filename, $cached_file);
             $size = filesize($cached_file);
             touch($cached_file, $file_time);
@@ -2375,6 +2496,22 @@ class Epg_Manager_Xmltv
 
         self::update_stat($params, 'unpack', $unpack_time);
         self::update_stat($params, 'unpack_size', $size);
+    }
+
+    /**
+     * A plain xmltv: '<?xml', '<!DOCTYPE tv' or '<tv' after an optional UTF-8 BOM and spaces
+     *
+     * @param string $hdr first bytes of the file
+     * @return bool
+     */
+    protected static function is_xml_header($hdr)
+    {
+        if (strncmp($hdr, "\xEF\xBB\xBF", 3) === 0) {
+            $hdr = substr($hdr, 3);
+        }
+        $hdr = ltrim($hdr);
+
+        return strncmp($hdr, '<?xml', 5) === 0 || strncasecmp($hdr, '<!DOCTYPE', 9) === 0 || strncmp($hdr, '<tv', 3) === 0;
     }
 
     /**

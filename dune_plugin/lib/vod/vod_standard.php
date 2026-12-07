@@ -126,6 +126,15 @@ class vod_standard extends Abstract_Vod
     protected $search_keywords = array();
 
     /**
+     * Who positioned the search paging of this library last: the merged search sets its own mark after it
+     * restarts the paging, any other restart (try_reset_pages()) clears it. The merged search then knows that
+     * its next page is not the one it expects.
+     *
+     * @var string|null
+     */
+    public $search_owner = null;
+
+    /**
      * @param Default_Dune_Plugin $plugin
      */
     public function __construct(Default_Dune_Plugin $plugin)
@@ -658,6 +667,7 @@ class vod_standard extends Abstract_Vod
         if ($this->is_entered) {
             $this->search_movie_ids = array();
             $this->search_keywords = array();
+            $this->search_owner = null;
         }
 
         parent::try_reset_pages();
@@ -1052,7 +1062,8 @@ class vod_standard extends Abstract_Vod
                     implode(', ', $genres),
                     safe_get_value($entry, 'rating'))
             );
-            $this->plugin->vod->set_cached_short_movie($movie);
+            // this library, not the selected one: another context may be selected while it runs
+            $this->set_cached_short_movie($movie);
             $movies[] = $movie;
         }
 

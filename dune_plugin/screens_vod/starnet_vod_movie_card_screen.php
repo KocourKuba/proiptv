@@ -300,7 +300,13 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
                 }
 
                 $ids = $this->get_menu_ids($movie_id);
-                $pos = array_search($this->menu_sel, $ids, true) + ($user_input->control_id === GUI_EVENT_KEY_UP ? -1 : 1);
+                $cur = array_search($this->menu_sel, $ids, true);
+                if ($cur === false) {
+                    // the menu changed (the 'Select' item went away after a reload): start from its first item
+                    $this->menu_sel = reset($ids);
+                    return $this->make_change_menu_action($movie_id);
+                }
+                $pos = $cur + ($user_input->control_id === GUI_EVENT_KEY_UP ? -1 : 1);
                 if (!isset($ids[$pos])) {
                     return null;
                 }

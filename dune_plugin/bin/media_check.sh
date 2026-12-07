@@ -3,8 +3,17 @@
 thisdir=$(dirname "$0")
 plugin_root=$(builtin cd "$thisdir/.." && pwd)
 plugin_name=$(basename "$plugin_root")
-LOG_FILE="$FS_PREFIX/tmp/plugins/$plugin_name/media_check.log"
-RESULT_FILE="$FS_PREFIX/tmp/plugins/$plugin_name/ffmpeg.log"
+# '-l <tag>' gives the run its own log files (media_check_<tag>.log, ffmpeg_<tag>.log): the media info dialog
+# and the background stream check may run at the same time and must not overwrite each other's ffmpeg output.
+# Looked up before anything is written, the option itself is skipped in the loop below.
+TAG=''
+prev=''
+for a in "$@"; do
+  if [ "$prev" = "-l" ]; then TAG="_$a"; fi
+  prev="$a"
+done
+LOG_FILE="$FS_PREFIX/tmp/plugins/$plugin_name/media_check$TAG.log"
+RESULT_FILE="$FS_PREFIX/tmp/plugins/$plugin_name/ffmpeg$TAG.log"
 # How many seconds of the stream are read to measure the real bitrate.
 # Overridden by the '-d <seconds>' option.
 SAMPLE_SEC=5
@@ -91,6 +100,10 @@ if [ "$#" -gt 0 ]; then
     if [ "$1" = "-f" ]; then
       FFMPEG_PATH="$2"
       echo "ffmpeg: $FFMPEG_PATH" >>$LOG_FILE
+      shift 2
+      continue
+    fi
+    if [ "$1" = "-l" ]; then
       shift 2
       continue
     fi

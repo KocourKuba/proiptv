@@ -449,7 +449,8 @@ class Starnet_Edit_Xmltv_List_Screen extends Abstract_Preloaded_Regular_Screen
         if (isset($user_input->{CONTROL_URL_PATH})) {
             $item[PARAM_URI] = $user_input->{CONTROL_URL_PATH};
             if (($source & XMLTV_SOURCE_EXTERNAL) && !is_proto_http($item[PARAM_URI])) {
-                return Action_Factory::close_and_run(Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_incorrect_url')));
+                // the dialog is closed already: close_and_run() would close the list screen itself
+                return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_incorrect_url'));
             }
             $new_id = Hashed_Array::hash($item[PARAM_URI]);
         } else {

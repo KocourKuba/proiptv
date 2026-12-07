@@ -220,7 +220,7 @@ class vod_sharavoz extends vod_standard
             }
             $url = $this->xtream->get_stream_url($stream_id);
             hd_debug_print("movie playback_url: $url", true);
-            $movie->add_series_data(new Movie_Series($movie_id, $info['name'], new Movie_Playback_Url($url)));
+            $movie->add_series_data(new Movie_Series($movie_id, safe_get_value($info, 'name', ''), new Movie_Playback_Url($url)));
         } else if ($stream_type === xtream_codes_api::SERIES) {
             foreach (safe_get_value($item, 'episodes', array()) as $season_id => $season) {
                 if (empty($season_id)) continue;

@@ -565,7 +565,13 @@ class smb_tree
     {
         $network_folder = array();
         if (file_exists(self::NETWORK_CONFIG)) {
-            $network = parse_ini_file(self::NETWORK_CONFIG, true);
+            // raw: a password or name like 'no', 'off', 'none' or with '!', '{', '"' is kept as written
+            $network = parse_ini_file(self::NETWORK_CONFIG, true, INI_SCANNER_RAW);
+            if (!is_array($network)) {
+                hd_debug_print("Error parsing " . self::NETWORK_CONFIG);
+                return $network_folder;
+            }
+
             foreach ($network as $k => $v) {
                 /** @var array $m */
                 if (preg_match('/(.*)\.(.*)/', $k, $m)) {

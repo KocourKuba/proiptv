@@ -142,6 +142,8 @@ class api_vidok extends api_default
      */
     public function SetServer($server, &$error_msg)
     {
+        // restored when the provider refuses the server: the stream urls must not point to it
+        $old_server = $this->GetProviderParameter(MACRO_SERVER_ID);
         parent::SetServer($server, $error_msg);
 
         $response = $this->execApiCommandResponseNoOpt(API_COMMAND_SET_SERVER);
@@ -151,6 +153,7 @@ class api_vidok extends api_default
             return true;
         }
 
+        $this->SetProviderParameter(MACRO_SERVER_ID, $old_server);
         return false;
     }
 }

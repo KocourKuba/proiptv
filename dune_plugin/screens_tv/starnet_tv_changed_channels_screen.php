@@ -104,6 +104,11 @@ class Starnet_Tv_Changed_Channels_Screen extends Abstract_Preloaded_Regular_Scre
 
         switch ($user_input->control_id) {
             case ACTION_PLAY_ITEM:
+                // a removed channel is not in the playlist any more, there is nothing to play
+                if ($this->plugin->get_changed_channels_count(PARAM_REMOVED, $channel_id)) {
+                    return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_channel_cant_start'));
+                }
+
                 $selected_media_url = MediaURL::decode($user_input->selected_media_url);
                 return $this->play_tv_channel($selected_media_url, $plugin_cookies);
 

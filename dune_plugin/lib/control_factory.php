@@ -142,11 +142,18 @@ class Control_Factory
      * @param string $name
      * @param string $text
      * @param int $max_string_length
+     * @param bool $escape the text is plain text (playlist values), not smart label markup
      * @return void
      */
-    public static function format_smart_label(&$defs, $name, $text, $max_string_length = 105)
+    public static function format_smart_label(&$defs, $name, $text, $max_string_length = 105, $escape = false)
     {
         $lines = wrap_string_to_array($text, $max_string_length);
+        if ($escape) {
+            // after the wrap: an entity must not be split between two lines
+            foreach ($lines as $key => $line) {
+                $lines[$key] = htmlspecialchars($line, ENT_QUOTES, 'UTF-8');
+            }
+        }
         if ($name === null) {
             foreach ($lines as $line) {
                 Control_Factory::add_smart_label($defs,

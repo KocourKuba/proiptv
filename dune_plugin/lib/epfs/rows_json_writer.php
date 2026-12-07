@@ -72,6 +72,11 @@ class Rows_Json_Writer
     private $rows_written = 0;
 
     /**
+     * @var bool a write was short (full disk): the file is not valid json
+     */
+    private $write_failed = false;
+
+    /**
      * @var array
      */
     private $headers = array();
@@ -188,7 +193,9 @@ class Rows_Json_Writer
      */
     private function put($str)
     {
-        fwrite($this->handle, $str);
+        if (fwrite($this->handle, $str) !== strlen($str)) {
+            $this->write_failed = true;
+        }
         hash_update($this->hash_ctx, $str);
     }
 
@@ -223,6 +230,12 @@ class Rows_Json_Writer
     {
         if (!fclose($this->handle)) {
             hd_debug_print('failed to close epfs file');
+            return false;
+        }
+
+        if ($this->write_failed) {
+            // a cut file renamed into place would break the TV pane of the shell
+            hd_debug_print('failed to write epfs file (no space left?)');
             return false;
         }
 

@@ -1889,6 +1889,13 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             hd_debug_print("Removing not exist channels: $remove_where", true);
         }
 
+        // a channel marked as removed that is back in the playlist is an ordinary channel again: it is not
+        // new (its row with the user's name, zoom and hidden state is kept) and would otherwise stay hidden
+        $query = sprintf("UPDATE %s SET %s=%d WHERE %s=%d AND %s IN (SELECT %s FROM %s WHERE %s NOT NULL AND %s<>'');",
+            $channel_info_table, COLUMN_CHANGED, FALSE, COLUMN_CHANGED, -1,
+            COLUMN_CHANNEL_ID, $id_column, $iptv_channels, $id_column, $id_column);
+        $this->safe_sql_playlist(SQL_EXEC, $query);
+
         if (!empty($new_channels)) {
             // add new channels
             $add_where = Sql_Wrapper::sql_make_where_clause($new_channels, COLUMN_CHANNEL_ID);
@@ -1968,8 +1975,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $this->safe_sql_playlist(SQL_EXEC_TRANSACTION, $query);
 
         hd_debug_print('Reset changed flag for channels in disabled groups', true);
-        $query = sprintf("UPDATE %s SET %s=%d, %s=%d WHERE %s IN (SELECT %s FROM %s WHERE %s=%d AND %s=%d);",
-            $channel_info_table, COLUMN_CHANGED, FALSE, COLUMN_DISABLED, -1, COLUMN_GROUP_ID,
+        // the removed channels (changed = -1) of such groups stay removed
+        $query = sprintf("UPDATE %s SET %s=%d, %s=%d WHERE %s<>%d AND %s IN (SELECT %s FROM %s WHERE %s=%d AND %s=%d);",
+            $channel_info_table, COLUMN_CHANGED, FALSE, COLUMN_DISABLED, -1, COLUMN_CHANGED, -1, COLUMN_GROUP_ID,
             COLUMN_GROUP_ID, $groups_info_table, COLUMN_DISABLED, TRUE, COLUMN_SPECIAL, FALSE);
         $this->safe_sql_playlist(SQL_EXEC, $query);
 
@@ -2749,7 +2757,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 $streams = $provider->GetStreams();
                 if (!empty($streams)) {
                     $idx = $provider->GetProviderParameter(MACRO_STREAM_ID);
-                    $force_detect = ($streams[$idx] === 'MPEG-TS');
+                    $force_detect = (safe_get_value($streams, $idx) === 'MPEG-TS');
                 }
             }
 
@@ -3312,7 +3320,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         self::$iptv_m3u_parser->clear_data();
 
-        foreach (glob_dir(self::get_playlist_cache_path(), "/^$playlist_id.*$/i") as $file) {
+        foreach (glob_dir(self::get_playlist_cache_path(), self::playlist_files_pattern($playlist_id)) as $file) {
             hd_debug_print("clear_playlist_cache: $file", true);
             safe_unlink($file);
         }
@@ -3817,12 +3825,13 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         if ($channel_row[COLUMN_TITLE] != $channel_row[COLUMN_SHOW_TITLE]) {
             $text .= " ({$channel_row[COLUMN_SHOW_TITLE]})";
         }
-        Control_Factory::format_smart_label($defs, $title, $text, 120);
-        Control_Factory::format_smart_label($defs, TR::load('group'), $channel_row[COLUMN_GROUP_ID], 120);
+        // playlist values ('&' in a title, a url with a query) are escaped for the smart label markup
+        Control_Factory::format_smart_label($defs, $title, $text, 120, true);
+        Control_Factory::format_smart_label($defs, TR::load('group'), $channel_row[COLUMN_GROUP_ID], 120, true);
         Control_Factory::format_smart_label($defs, TR::load('archive'), $channel_row[COLUMN_ARCHIVE] . ' ' . TR::load('days'));
         Control_Factory::format_smart_label($defs, TR::load('adult'),
             ($channel_row[COLUMN_ADULT] || $this->get_group_adult($channel_row[COLUMN_GROUP_ID]) !== 0) ? TR::load('yes') : TR::load('no'));
-        Control_Factory::format_smart_label($defs, 'EPG IDs:', $epg_ids_str);
+        Control_Factory::format_smart_label($defs, 'EPG IDs:', $epg_ids_str, 105, true);
 
         if ($channel_row[COLUMN_TIMESHIFT] != 0) {
             Control_Factory::format_smart_label($defs, TR::load('time_shift'),
@@ -3835,11 +3844,11 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         Control_Factory::add_vgap($defs, 15);
 
         $icon = $this->get_channel_picon($channel_row, $is_classic);
-        Control_Factory::format_smart_label($defs, TR::load('icon'), $icon);
+        Control_Factory::format_smart_label($defs, TR::load('icon'), $icon, 105, true);
 
         foreach ($epg_urls as $epg_url) {
             if (!empty($epg_url)) {
-                Control_Factory::format_smart_label($defs, TR::load('epg_url'), $epg_url);
+                Control_Factory::format_smart_label($defs, TR::load('epg_url'), $epg_url, 105, true);
             }
         }
 
@@ -3847,8 +3856,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         try {
             $live_url = $this->generate_stream_url($channel_row, -1, true);
-            $live_url = htmlspecialchars($live_url);
-            Control_Factory::format_smart_label($defs, TR::load('live_url'), $live_url);
+            Control_Factory::format_smart_label($defs, TR::load('live_url'), $live_url, 105, true);
         } catch (Exception $ex) {
             print_backtrace_exception($ex);
         }
@@ -3856,8 +3864,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         if ($channel_row[COLUMN_ARCHIVE] > 0) {
             try {
                 $archive_url = $this->generate_stream_url($channel_row, time() - 3600, true);
-                $archive_url = htmlspecialchars($archive_url);
-                Control_Factory::format_smart_label($defs, TR::load('archive_url'), $archive_url);
+                Control_Factory::format_smart_label($defs, TR::load('archive_url'), $archive_url, 105, true);
             } catch (Exception $ex) {
                 print_backtrace_exception($ex);
             }
@@ -3867,7 +3874,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $dune_params = $this->generate_dune_params($channel_id, json_decode($ext_params, true));
         if (!empty($dune_params)) {
             Control_Factory::add_vgap($defs, 15);
-            Control_Factory::format_smart_label($defs, 'dune_params:', $dune_params);
+            Control_Factory::format_smart_label($defs, 'dune_params:', $dune_params, 105, true);
         }
 
         Control_Factory::add_vgap($defs, 15);
@@ -4324,11 +4331,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $disabled_ids = array();
         $groups = array();
         $rows = $this->get_channels($group_id, PARAM_ENABLED);
+        // case-insensitive like the prefix check below, so 'Channel' and 'CHANNEL HD' end up next to each other
         usort($rows, function ($a, $b) {
-            if ($a[COLUMN_TITLE] == $b[COLUMN_TITLE]) {
-                return 0;
-            }
-            return ($a[COLUMN_TITLE] < $b[COLUMN_TITLE]) ? -1 : 1;
+            return strcasecmp($a[COLUMN_TITLE], $b[COLUMN_TITLE]);
         });
         $cnt = count($rows);
         for($i = 0; $i < $cnt; ++$i) {
@@ -4340,8 +4345,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
                 $add = preg_match('#^\sF?HD#', substr($rows[$j][COLUMN_TITLE], $len));
                 if ($add) {
+                    // no jump to $j: the rows between (another SD copy) are checked too
                     $disabled_ids[] = $rows[$i][COLUMN_CHANNEL_ID];
-                    $i = $j;
                     break;
                 }
             }
@@ -4354,6 +4359,18 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         return $cnt;
+    }
+
+    /**
+     * Files of a playlist: its id followed by '.' or '_' (id.db, id_history.db, id_<image>). The id is quoted and
+     * must end there, so the files of a playlist whose id starts with this one are not taken
+     *
+     * @param string $playlist_id
+     * @return string
+     */
+    protected static function playlist_files_pattern($playlist_id)
+    {
+        return '/^' . preg_quote($playlist_id, '/') . '[._]/i';
     }
 
     /**
@@ -4373,19 +4390,19 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         // remove settings
-        foreach (glob_dir(get_data_path(), "/^$playlist_id.*$/i") as $file) {
+        foreach (glob_dir(get_data_path(), self::playlist_files_pattern($playlist_id)) as $file) {
             hd_debug_print("remove settings or orders db: $file", true);
             safe_unlink($file);
         }
 
         // history
-        foreach (glob_dir($this->get_history_path(), "/^$playlist_id.*$/i") as $file) {
+        foreach (glob_dir($this->get_history_path(), self::playlist_files_pattern($playlist_id)) as $file) {
             hd_debug_print("remove history: $file", true);
             safe_unlink($file);
         }
 
         // clear cached images for selected id
-        foreach (glob_dir(get_cached_image_path(), "/^$playlist_id.*$/i") as $file) {
+        foreach (glob_dir(get_cached_image_path(), self::playlist_files_pattern($playlist_id)) as $file) {
             hd_debug_print("remove cached image: $file", true);
             safe_unlink($file);
         }
@@ -4807,11 +4824,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                     throw new Exception($err_msg);
                 }
 
-                if ($http_code >= 400) {
-                    $err_msg = "Fetch $url failed. HTTP request failed ($http_code_str)";
-                    throw new Exception($err_msg);
-                }
-
+                // download_content() already failed for the other non-2xx codes, 301 and 304 come here
                 if ($http_code >= 300) {
                     $err_msg = "Fetch $url completed, but ignored. HTTP request ($http_code_str)";
                     throw new Exception($err_msg);
@@ -4857,7 +4870,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         try {
             $zip = new ZipArchive();
             if ($zip->open($zip_file, ZipArchive::CREATE) !== true) {
-                throw new Exception(TR::t('err_create_zip__1', $zip_file));
+                throw new Exception(TR::load('err_create_zip__1', $zip_file));
             }
 
             $rootPath = get_data_path();
@@ -4899,7 +4912,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
             $backup_path = "$folder_path/$zip_file_name";
             if ($zip_file !== $backup_path && false === copy($zip_file, $backup_path)) {
-                throw new Exception(TR::t('err_copy__2', $zip_file, $backup_path));
+                throw new Exception(TR::load('err_copy__2', $zip_file, $backup_path));
             }
         } catch (Exception $ex) {
             hd_debug_print(HD::get_storage_size(get_temp_path()));
@@ -5450,7 +5463,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             PARAM_REFRESH_TOKEN => "$playlist_id.refresh_token",
             PARAM_SESSION_ID => "{$playlist_id}_session_id");
         foreach ($tokens as $key => $value) {
-            $token_path = get_data_path("$playlist_id.$key");
+            // the file name from the list: '{id}_session_id' is not '{id}.session_id'
+            $token_path = get_data_path($value);
             if (file_exists($token_path)) {
                 hd_debug_print("Move '$key' to 'cookies' table");
                 $query = sprintf('INSERT INTO %s (%s,%s,%s) VALUES(%s,%s,%s);', self::COOKIES_TABLE,
@@ -5784,8 +5798,11 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         hd_debug_print("Using ffmpeg: $ffmpeg");
         /** @var array $pipes */
         $process = proc_open(
-            sprintf('%s -f %s -d %d %s',
-                get_install_path('bin/media_check.sh'), escapeshellarg($ffmpeg), $sample_duration, escapeshellarg($stream_url)),
+            // run with 'sh' as every plugin script; stderr is dropped by the shell, a pipe nobody reads could fill up
+            // '-l info': its own log files, the background stream check ('-l check') may run at the same time
+            sprintf('sh %s -l info -f %s -d %d %s 2>/dev/null',
+                escapeshellarg(get_install_path('bin/media_check.sh')), escapeshellarg($ffmpeg), $sample_duration,
+                escapeshellarg($stream_url)),
             $descriptors,
             $pipes);
 
@@ -5802,7 +5819,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         if (empty($out['streams'])) {
-            $ffmpeg_log = get_temp_path('ffmpeg.log');
+            $ffmpeg_log = get_temp_path('ffmpeg_info.log');
             if (file_exists($ffmpeg_log)) {
                 $log = array();
                 $content = str_replace("\r", PHP_EOL, file_get_contents($ffmpeg_log));
@@ -5850,7 +5867,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         // the script writes the result file only when ffmpeg is done.
         // a subshell with the rename after the script makes shell_exec wait for ffmpeg, the plain command does not
-        $cmd = sprintf('sh %s -f %s -d %d -o %s %s >/dev/null 2>&1 &',
+        $cmd = sprintf('sh %s -l check -f %s -d %d -o %s %s >/dev/null 2>&1 &',
             escapeshellarg(get_install_path('bin/media_check.sh')), escapeshellarg(get_ffmpeg_path()),
             $this->get_parameter(PARAM_MEDIA_INFO_SAMPLE, 5), escapeshellarg($result_file), escapeshellarg($stream_url));
         hd_debug_print("Start streams check: $cmd", true);

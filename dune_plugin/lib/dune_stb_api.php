@@ -146,8 +146,6 @@ const DEF_LABEL_TEXT_COLOR_CORAL        = 21; # 'ff5030'	Coral (Light red)	'7979
 const DEF_LABEL_TEXT_COLOR_DARKGRAY2    = 22; # '404040'	Dark grey 2			'797979'	VOD descr
 const DEF_LABEL_TEXT_COLOR_GAINSBORO    = 23; # 'e0e0e0'	Light light grey	'797979'	P+ P-
 
-const CMD_STATUS_GREP = '" /firmware/ext_command/cgi-bin/do | grep "command_status" | sed -n "s|^<param name=\"command_status\" value=\"(.*)\"/>|\1|p"';
-
 static $dune_default_colors_values = array(
 //  DEF_LABEL_TEXT_COLOR_BLACK 			=> '000000',
 //  DEF_LABEL_TEXT_COLOR_BLUE 			=> '0000a0',
@@ -1219,40 +1217,6 @@ function get_shell_setting($setting)
     $settings = get_shell_settings();
     return isset($settings[$setting]) ? $settings[$setting] : '';
 }
-
-/**
- * @return string
- */
-function stop()
-{
-    # return string (command execution status)
-
-    $cmd = 'env REQUEST_METHOD="GET" QUERY_STRING="cmd=light_stop"' . CMD_STATUS_GREP;
-    return get_shell_exec($cmd);
-}
-
-/**
- * @return string
- */
-function resume()
-{
-    # return string (command execution status)
-    return set_speed(256);
-}
-
-/**
- * @param int $value
- * @return string
- */
-function set_speed($value)
-{
-    # return string (command execution status)
-    # argument values (-8192|-4096|-2048|-1024|-512|-256|-128|-64|-32|-16|-8|0|8|16|32|64|128|256|512|1024|2048|4096|8192)
-
-    $cmd = 'env REQUEST_METHOD="GET" QUERY_STRING="cmd=set_playback_state&speed=' . $value . CMD_STATUS_GREP;
-    return get_shell_exec($cmd);
-}
-
 
 /**
  * @return array
@@ -2403,6 +2367,11 @@ function json_format_unescaped($content)
  */
 function json_unescape_unicode_match($match)
 {
+    if (!isset($match[1])) {
+        // the escaped backslash alternative
+        return $match[0];
+    }
+
     if (isset($match[3]) && $match[3] !== '') {
         $code = hexdec($match[3]);
         if ($code < 0x20 || ($code >= 0xD800 && $code <= 0xDFFF)) {
@@ -2480,7 +2449,8 @@ function json_format($content, $options = 0)
                 // a character above U+FFFF (emoji) is a surrogate pair 😀: it is decoded as one code
                 // point, each half on its own would give invalid UTF-8. Lone surrogates and control characters
                 // stay escaped, unescaped they make the JSON invalid.
-                $pattern = '/\\\\u(d[89ab][0-9a-f]{2})\\\\u(d[c-f][0-9a-f]{2})|\\\\u([0-9a-f]{4})/i';
+                // an escaped backslash ('\\') is matched first and kept: in '\\u0041' the text after it is not an escape
+                $pattern = '/\\\\\\\\|\\\\u(d[89ab][0-9a-f]{2})\\\\u(d[c-f][0-9a-f]{2})|\\\\u([0-9a-f]{4})/i';
                 $buffer = preg_replace_callback($pattern, 'json_unescape_unicode_match', $buffer);
             }
 
@@ -2562,6 +2532,8 @@ function wrap_string_to_array($long_string, $max_chars)
             $string = mb_substr($string, $last_space, $len, 'UTF-8');
             $len = mb_strlen($string, 'UTF-8');
             $i = 0;
+            // the space position was in the line just cut off, the rest starts a new search
+            $last_space = 0;
         }
 
         $i++;
@@ -2735,9 +2707,9 @@ function http_status_code_to_string($code)
         428 => 'Precondition Required',
         429 => 'Too Many Requests',
         431 => 'Request Header Fields Too Large',
-        444 => 'No Response',
         451 => 'Unavailable For Legal Reasons',
         // nginx
+        444 => 'No Response',
         494 => 'Request Header Too Large',
         495 => 'SSL Certificate Error',
         496 => 'SSL Certificate Required',
@@ -2778,6 +2750,11 @@ function http_status_code_to_string($code)
  */
 function http_status_code_with_text($code)
 {
+    // no http answer at all (dns, connection): '0' read like a status the server sent
+    if ((int)$code === 0) {
+        return 'no response';
+    }
+
     $text = http_status_code_to_string($code);
     return empty($text) ? (string)(int)$code : "$code $text";
 }
@@ -2995,7 +2972,7 @@ function unescape_entity_string($raw_string)
         "&nbsp;" => ' ',
         '&#39;' => "'",
         '&gt;' => ">",
-        '&lt;' => "<'>",
+        '&lt;' => '<',
         '&apos;' => "'",
         '&quot;' => '"',
         '&amp;' => '&',

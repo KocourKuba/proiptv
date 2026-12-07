@@ -160,8 +160,23 @@ class Movie extends Json_Serializer implements User_Input_Handler
                     Sleep_Timer::set_sleep_timer(0);
                 }
 
+                // all movies register under the same handler id: the event may belong to another movie that
+                // was built later (an info refresh), its own object knows its episodes
+                $vod_id = safe_get_value($user_input, 'plugin_vod_id');
+                if ($vod_id !== null && $vod_id !== $this->id && !is_null($this->plugin->vod)) {
+                    $owner = $this->plugin->vod->get_cached_movie($vod_id);
+                    if ($owner !== null && $owner !== $this) {
+                        return $owner->handle_user_input($user_input, $plugin_cookies);
+                    }
+                }
+
                 $series_list = array_values($this->series_list);
-                $episode = $series_list[$user_input->plugin_vod_series_ndx];
+                $series_ndx = (int)safe_get_value($user_input, 'plugin_vod_series_ndx', 0);
+                if (!isset($series_list[$series_ndx])) {
+                    hd_debug_print("unknown series index $series_ndx of movie $this->id, history is not saved");
+                    return null;
+                }
+                $episode = $series_list[$series_ndx];
 
                 $watched = (isset($user_input->playback_end_of_stream) && (int)$user_input->playback_end_of_stream !== 0)
                     || ($user_input->plugin_vod_duration - $user_input->plugin_vod_stop_position) < 60;
@@ -575,8 +590,8 @@ class Movie extends Json_Serializer implements User_Input_Handler
 
             $pos = 0;
             $name = $series->name;
-            $ids = explode(':', $media_url->movie_id);
-            $movie_id = $ids[0];
+            // the history is written under the id the player reports, which is $this->id (PluginVodInfo::id)
+            $movie_id = $this->id;
             if ($media_url->screen_id === Starnet_Vod_List_Screen::ID) {
                 $viewed_params = $this->plugin->get_vod_history_params($series->id, $series->id);
             } else {
