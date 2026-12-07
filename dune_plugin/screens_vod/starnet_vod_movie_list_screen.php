@@ -25,6 +25,7 @@
  */
 
 require_once 'starnet_vod_search_screen.php';
+require_once 'vod_series_card_view.php';
 require_once 'lib/abstract_regular_screen.php';
 require_once 'lib/user_input_handler_registry.php';
 require_once 'lib/vod/short_movie_range.php';
@@ -88,6 +89,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     // size of the poster in a row and the watched part
     const POSTER_WIDTH = 190;
     const POSTER_HEIGHT = 285;
+    // img/fav_on.png, img/eye_show.png: outline icons up to the edges of their 48x48, smaller than the star in the sticker
+    const STICKER_OUTLINE_ICON = 28;
     const POSTER_PROGRESS_HEIGHT = 6;
     const PROGRESS_DONE_COLOR = '#FFFFFFFF';
     const PROGRESS_REST_COLOR = '#404040FF';
@@ -100,6 +103,9 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     const ROWS_FAILED_URL = 'plugin_file://%shell_ext%/icons/no_movie_poster.png';
     const ROWS_ART_LOADING_URL = 'plugin_file://%shell_ext%/icons/bg0.jpg';
     const ROWS_ART_MASK = 'vod_rows_mask.png';
+    // the icon of a color key hint (img/*.png 48x48 or 50x50)
+    const HINT_ICON_SIZE = 34;
+    const HINT_GAP = 30;
 
     /**
      * Movies of the rows view: media url string of the list, Short_Movie[] in the list order,
@@ -408,7 +414,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      * @param Movie $movie
      * @return string|null null - the first series
      */
-    protected static function get_series_to_play($plugin, $movie)
+    public static function get_series_to_play($plugin, $movie)
     {
         $last = null;
         foreach ($plugin->get_vod_history($movie->get_id()) as $row) {
@@ -995,7 +1001,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * Stickers of the movie in a row: favorite, otherwise in the play list
+     * Stickers of the movie in a row: watched in the top left corner; favorite, otherwise in the play list in the top
+     * right corner
      *
      * @param Short_Movie $movie
      * @param array $fav_ids favorite movie ids as keys
@@ -1006,9 +1013,13 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     {
         $stickers = array();
         if (isset($fav_ids[$movie->id])) {
-            $stickers = $this->get_rows_sticker('star.png');
+            $stickers = $this->get_rows_sticker('fav_on.png', false, self::STICKER_OUTLINE_ICON);
         } else if (isset($list_ids[$movie->id])) {
             $stickers = $this->get_rows_sticker('play_small.png');
+        }
+
+        if ($this->is_movie_watched($movie->id)) {
+            $stickers = array_merge($stickers, $this->get_rows_sticker('eye_show.png', true, self::STICKER_OUTLINE_ICON));
         }
 
         // the watched part at the bottom of the poster
@@ -1055,19 +1066,39 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * Icon in the top right corner of a poster
+     * The movie was watched to the end (the last viewing of a series: its last played episode)
+     *
+     * @param string $movie_id
+     * @return bool
+     */
+    protected function is_movie_watched($movie_id)
+    {
+        if (is_null($this->rows_last_viewed)) {
+            $this->rows_last_viewed = $this->plugin->get_vod_last_viewed();
+        }
+
+        return isset($this->rows_last_viewed[$movie_id]) && $this->rows_last_viewed[$movie_id][COLUMN_WATCHED];
+    }
+
+    /**
+     * Icon in the top corner of a poster
      *
      * @param string $image
+     * @param bool $left the top left corner, otherwise the top right one
+     * @param int|null $icon size of the icon, null - RowsItemsParams::fav_sticker_icon_width
      * @return array
      */
-    protected function get_rows_sticker($image)
+    protected function get_rows_sticker($image, $left = false, $icon = null)
     {
         $bg = RowsItemsParams::fav_sticker_bg_width;
-        $icon = RowsItemsParams::fav_sticker_icon_width;
+        if (is_null($icon)) {
+            $icon = RowsItemsParams::fav_sticker_icon_width;
+        }
+        $x = $left ? 0 : self::POSTER_WIDTH - $bg;
         return array(
-            Rows_Factory::add_regular_sticker_rect(RowsItemsParams::fav_sticker_bg_color, Rows_Factory::r(190 - $bg, 0, $bg, $bg)),
+            Rows_Factory::add_regular_sticker_rect(RowsItemsParams::fav_sticker_bg_color, Rows_Factory::r($x, 0, $bg, $bg)),
             Rows_Factory::add_regular_sticker_image(get_image_path($image),
-                Rows_Factory::r(190 - ($bg + $icon) / 2, ($bg - $icon) / 2, $icon, $icon)),
+                Rows_Factory::r($x + ($bg - $icon) / 2, ($bg - $icon) / 2, $icon, $icon)),
         );
     }
 
@@ -1246,7 +1277,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * Title, original title, year | country | genres | age | length | rating and description
+     * Title, original title, the chips of the ratings and the age with the facts (year, country, length, genres) in the
+     * colors of the series card, and the description
      *
      * @param Short_Movie $short_movie
      * @param bool|null $compact the view of the tile, null - the setting of the plugin, see get_item_id_compact()
@@ -1257,6 +1289,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         $title = $short_movie->name;
         $subtitle = '';
         $lines = array();
+        $chips = array();
+        $facts = array();
         $description = '';
 
         // the full info can be a provider request per movie, it is loaded only if enabled in the NewUI settings;
@@ -1276,7 +1310,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             array_shift($info);
             $info = array_filter(array_map('trim', $info), 'strlen');
             if (!empty($info)) {
-                $lines[] = implode(' | ', $info);
+                $lines[] = implode(' · ', $info);
             }
         } else {
             $info = $movie->get_movie_info();
@@ -1284,29 +1318,10 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $subtitle = $info[PluginMovie::name_original];
             $description = $info[PluginMovie::description];
 
-            $values = array();
-            if ($info[PluginMovie::year] > 0) {
-                $values[] = $info[PluginMovie::year];
-            }
-            $values[] = $info[PluginMovie::country];
-            $values[] = $info[PluginMovie::genres_str];
-            $values[] = $info[PluginMovie::rate_mpaa];
-            $length = $info[PluginMovie::length_min];
-            if ($length > 0) {
-                $values[] = TR::load('vod_rows_length__2', (int)($length / 60), $length % 60);
-            }
-            $rating = $info[PluginMovie::rate_imdb];
-            if (!is_numeric($rating) || (float)$rating <= 0) {
-                $rating = $info[PluginMovie::rate_kinopoisk];
-            }
-            if (!is_numeric($rating) || (float)$rating > 0) {
-                $values[] = $rating;
-            }
-
-            $values = array_filter(array_map('trim', $values), 'strlen');
-            if (!empty($values)) {
-                $lines[] = implode(' | ', $values);
-            }
+            $length = (int)$info[PluginMovie::length_min];
+            $chips = Vod_Series_Card_View::get_info_chips($info);
+            $facts = Vod_Series_Card_View::get_info_facts($info,
+                $length > 0 ? TR::load('vod_rows_length__2', (int)($length / 60), $length % 60) : '');
         }
 
         if (empty($title)) {
@@ -1324,13 +1339,26 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             array('line_spacing' => 0, 'min_font_size' => 45, 'valign' => VALIGN_BOTTOM, 'fit' => GCOMP_TEXT_FIT_APPEND_ELLIPSIS));
         $y += 56 + 7;
 
-        if (!empty($subtitle) && $subtitle !== $title) {
-            $defs[] = GComps_Factory::label(GComp_Geom::place_top_left($width, $item_h + 6, 0, $y - 3), null,
-                $subtitle, 1, self::INFO_SUBTITLE_COLOR, 36, 'info_subtitle',
-                array('line_spacing' => 0, 'min_font_size' => 20));
+        // the original title and the chips of the ratings aligned right share one line, without the title only the chips
+        $has_subtitle = !empty($subtitle) && $subtitle !== $title;
+        if ($has_subtitle || !empty($chips)) {
+            $chips_w = empty($chips) ? 0 : Vod_Series_Card_View::get_chips_width($chips);
+            if (!empty($chips)) {
+                Vod_Series_Card_View::add_chips($defs, $chips, $width - $chips_w, $y - 1);
+            }
+            if ($has_subtitle) {
+                $defs[] = GComps_Factory::label(GComp_Geom::place_top_left($width - $chips_w - ($chips_w > 0 ? 20 : 0), $item_h + 6, 0, $y - 3), null,
+                    $subtitle, 1, self::INFO_SUBTITLE_COLOR, 36, 'info_subtitle',
+                    array('line_spacing' => 0, 'min_font_size' => 20, 'fit' => GCOMP_TEXT_FIT_APPEND_ELLIPSIS));
+            }
             $y += $item_h + 15;
         } else {
             $y += 10;
+        }
+
+        if (!empty($facts)) {
+            Vod_Series_Card_View::add_facts($defs, $facts, 0, $y, $width);
+            $y += $item_h + 10;
         }
 
         foreach ($lines as $line) {
@@ -1407,39 +1435,60 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * Color keys of the movie: key icon, translated caption
+     * Keys of the movie: Play with its caption, the color keys with the icons of what they do
      *
      * @param Short_Movie $movie
-     * @return array
+     * @return array see add_key_hints()
      */
     protected function get_rows_key_hints($movie)
     {
-        $hints = array(array(PaneParams::fav_button_red, TR::load('vod_change_view')));
+        $hints = array($this->get_play_key_hint(), $this->get_view_key_hint());
         if ($this->is_filter_supported()) {
-            $hints[] = array(PaneParams::fav_button_green, TR::load(VOD_FILTER_GROUP_CAPTION));
+            $hints[] = array(PaneParams::fav_button_green, get_image_path('filter.png'), '');
         }
 
-        $hints[] = array(PaneParams::fav_button_yellow, TR::load('search'));
+        $hints[] = array(PaneParams::fav_button_yellow, get_image_path('search.png'), '');
         $hints[] = $this->get_favorite_key_hint($movie);
 
         return $hints;
     }
 
     /**
+     * @return array
+     */
+    protected function get_play_key_hint()
+    {
+        // the icon of the Watch button of the series card
+        return array('', get_image_path('play_small.png'), TR::load('vod_card_watch'));
+    }
+
+    /**
+     * The red key switches the view: its icon shows the view it switches to
+     *
+     * @return array
+     */
+    protected function get_view_key_hint()
+    {
+        return array(PaneParams::fav_button_red, get_image_path($this->is_compact_view() ? 'view_full.png' : 'view_compact.png'), '');
+    }
+
+    /**
+     * The icon shows the state: a filled heart - the movie is in favorites
+     *
      * @param Short_Movie $movie
      * @return array
      */
     protected function get_favorite_key_hint($movie)
     {
         $in_favorites = $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie->id);
-        return array(PaneParams::fav_button_blue, TR::load($in_favorites ? 'delete_from_favorite' : 'add_to_favorite'));
+        return array(PaneParams::fav_button_blue, get_image_path($in_favorites ? 'fav_on.png' : 'fav_off.png'), '');
     }
 
     /**
-     * Key icons with their captions in one line, as in the info of the TV rows screen
+     * Key images with the icons and captions in one line
      *
      * @param array $defs
-     * @param array $hints from get_rows_key_hints()
+     * @param array $hints list of array(key image or '', icon or '', caption or '')
      * @param int $y
      * @return void
      */
@@ -1447,14 +1496,29 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     {
         $x = 0;
         foreach ($hints as $hint) {
-            $defs[] = GComps_Factory::get_image_def(
-                GComp_Geom::place_top_left(PaneParams::fav_btn_width, PaneParams::fav_btn_height, $x, $y), null, $hint[0]);
-            $x += PaneParams::fav_btn_width + 1;
+            list($key, $icon, $caption) = $hint;
+            if ($key !== '') {
+                $defs[] = GComps_Factory::get_image_def(
+                    GComp_Geom::place_top_left(PaneParams::fav_btn_width, PaneParams::fav_btn_height, $x, $y), null, $key);
+                $x += PaneParams::fav_btn_width + 1;
+            }
 
-            $text_width = Text_Width::get($hint[1], PaneParams::fav_btn_font_size);
-            $defs[] = GComps_Factory::label(GComp_Geom::place_top_left($text_width, -1, $x, $y - 4), null,
-                $hint[1], 1, PaneParams::fav_btn_font_color, PaneParams::fav_btn_font_size);
-            $x += $text_width + 30;
+            if ($icon !== '') {
+                $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left(self::HINT_ICON_SIZE, self::HINT_ICON_SIZE,
+                    $x, $y + (PaneParams::fav_btn_height - self::HINT_ICON_SIZE) / 2), null, $icon);
+                $x += self::HINT_ICON_SIZE;
+                if ($caption !== '') {
+                    $x += 10;
+                }
+            }
+
+            if ($caption !== '') {
+                $text_width = Text_Width::get($caption, PaneParams::fav_btn_font_size);
+                $defs[] = GComps_Factory::label(GComp_Geom::place_top_left($text_width, -1, $x, $y - 4), null,
+                    $caption, 1, PaneParams::fav_btn_font_color, PaneParams::fav_btn_font_size);
+                $x += $text_width;
+            }
+            $x += self::HINT_GAP;
         }
     }
 

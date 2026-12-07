@@ -119,7 +119,9 @@ class RowsItemsParams
     const sel_icon_dy               = 0;
     const inactive_icon_dx          = 0;
     const inactive_icon_dy          = 0;
-    const fav_sticker_icon_url		= 'star.png';
+    const fav_sticker_icon_url		= 'fav_on.png';
+    // the heart is drawn up to the edges of its image, the icon of the favorites sticker is smaller than the others
+    const fav_sticker_fav_icon_size	= 28;
     const fav_sticker_bg_width		= 40;
     const fav_sticker_bg_height		= 40;
     const fav_sticker_icon_width	= 36;

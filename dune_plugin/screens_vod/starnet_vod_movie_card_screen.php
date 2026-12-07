@@ -26,6 +26,7 @@
 require_once 'lib/abstract_controls_screen.php';
 require_once 'lib/gcomps_factory.php';
 require_once 'lib/text_width.php';
+require_once 'vod_series_card_view.php';
 
 /**
  * Card of a movie in the rows view of VOD (r25+), a gcomps screen as the card of the firmware's own catalog:
@@ -33,6 +34,9 @@ require_once 'lib/text_width.php';
  * The plugin draws the selection itself, the keys change the components by change_gcomps.
  * The "episodes" item shows the list of the seasons or the series in the right panel instead of the info, the focus
  * goes there by ENTER or the right key; a season opens its series in the same panel, a series starts the playback.
+ *
+ * A movie with seasons or several series gets the series page instead (Vod_Series_Card_View): the info and the buttons
+ * at the top, the line of the seasons and the row of the episodes under them; UP/DOWN go between the three zones.
  */
 class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
 {
@@ -46,6 +50,11 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     const MENU_EPISODES = 2;
     const MENU_SELECT = 3;
     const MENU_MAX_ITEMS = 4;
+    // a button of the series page only, not an item of the menu of a movie
+    const MENU_WATCHED = 10;
+
+    const KEY_GREEN_ICON_URL = 'plugin_file://%shell_ext%/icons/green.png';
+    const KEY_BLUE_ICON_URL = 'plugin_file://%shell_ext%/icons/blue.png';
 
     const FOCUS_MENU = 0;
     const FOCUS_LIST = 1;
@@ -154,6 +163,41 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
      */
     protected $season_sel = 0;
 
+    /**
+     * Series page: where the focus is, Vod_Series_Card_View::ZONE_*
+     *
+     * @var int
+     */
+    protected $series_zone = Vod_Series_Card_View::ZONE_BUTTONS;
+
+    /**
+     * Series page: the selected button, MENU_*
+     *
+     * @var int
+     */
+    protected $series_btn = self::MENU_WATCH;
+
+    /**
+     * Series page: index of the open season
+     *
+     * @var int
+     */
+    protected $series_season = 0;
+
+    /**
+     * Series page: index of the selected episode in the open season
+     *
+     * @var int
+     */
+    protected $series_ep = 0;
+
+    /**
+     * Series page: first shown line of the description
+     *
+     * @var int
+     */
+    protected $series_desc_top = 0;
+
     ///////////////////////////////////////////////////////////////////////
 
     /**
@@ -177,7 +221,7 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
 
         $actions = array();
         foreach (array(GUI_EVENT_KEY_UP, GUI_EVENT_KEY_DOWN, GUI_EVENT_KEY_LEFT, GUI_EVENT_KEY_RIGHT, GUI_EVENT_KEY_ENTER, GUI_EVENT_KEY_RETURN,
-                     GUI_EVENT_KEY_PLAY, GUI_EVENT_KEY_P_PLUS, GUI_EVENT_KEY_P_MINUS) as $key) {
+                     GUI_EVENT_KEY_PLAY, GUI_EVENT_KEY_P_PLUS, GUI_EVENT_KEY_P_MINUS, GUI_EVENT_KEY_D_BLUE, GUI_EVENT_KEY_B_GREEN) as $key) {
             $actions[$key] = User_Input_Handler_Registry::create_action($this, $key, null, $params);
         }
 
@@ -232,6 +276,10 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         $this->list_top = isset($state['list_top']) ? max(0, (int)$state['list_top']) : 0;
         $this->season_sel = isset($state['season_sel']) ? max(0, (int)$state['season_sel']) : 0;
 
+        if ($this->is_series_view($movie)) {
+            $this->load_series_state($movie, $state);
+        }
+
         return array(
             PluginFolderView::multiple_views_supported => false,
             PluginFolderView::archive => null,
@@ -256,6 +304,14 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         $movie_id = safe_get_value($user_input, PARAM_MOVIE_ID);
         if (empty($movie_id)) {
             return null;
+        }
+
+        $movie = $this->plugin->vod->get_loaded_movie($movie_id);
+        if ($this->is_series_view($movie)) {
+            $action = $this->handle_series_input($movie, $user_input, $plugin_cookies);
+            if ($action !== false) {
+                return $action;
+            }
         }
 
         $in_list = $this->focus === self::FOCUS_LIST;
@@ -322,6 +378,10 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
 
                 return $this->menu_sel === self::MENU_WATCH || $this->menu_sel === self::MENU_SELECT
                     ? $this->scroll_description($direction) : null;
+
+            case GUI_EVENT_KEY_D_BLUE:
+                // both layouts: the series page passes the key here
+                return $this->toggle_favorite($movie_id);
 
             case GUI_EVENT_KEY_PLAY:
                 if ($in_list && $this->list_level === self::LEVEL_SERIES) {
@@ -640,10 +700,8 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         $in_favorites = $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie_id);
         $this->plugin->change_vod_favorites($in_favorites ? PLUGIN_FAVORITES_OP_REMOVE : PLUGIN_FAVORITES_OP_ADD, $movie_id);
 
-        $message = Action_Factory::show_title_dialog(TR::t('information'), $in_favorites ? TR::t('deleted_from_favorite') : TR::t('added_to_favorite'));
-
-        // all folders except this card
-        return Action_Factory::invalidate_folders(array(self::make_vod_media_url_str($movie_id)), $this->make_change_menu_action($movie_id, $message), true);
+        // all folders except this card; the changed caption of the item shows the result, no message
+        return Action_Factory::invalidate_folders(array(self::make_vod_media_url_str($movie_id)), $this->make_change_menu_action($movie_id), true);
     }
 
     /**
@@ -653,6 +711,13 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
      */
     protected function make_change_menu_action($movie_id, $post_action = null)
     {
+        $movie = $this->plugin->vod->get_loaded_movie($movie_id);
+        if ($this->is_series_view($movie)) {
+            $change = GComps_Factory::get_change_def('page', null, null, null, null,
+                Vod_Series_Card_View::get_defs($this->get_series_data($movie_id, $movie)), GCOMP_TRANSITION_NONE);
+            return Action_Factory::change_gcomps(array($change), $post_action, 0, $this->get_sel_state());
+        }
+
         $changes = array(
             GComps_Factory::get_change_def('menu', null, null, null, null, $this->get_menu_children($movie_id), GCOMP_TRANSITION_NONE),
             GComps_Factory::get_change_def('right', null, null, null, null, $this->get_right_children($movie_id), GCOMP_TRANSITION_NONE),
@@ -691,7 +756,569 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
             'list_sel' => $this->list_sel,
             'list_top' => $this->list_top,
             'season_sel' => $this->season_sel,
+            'series_zone' => $this->series_zone,
+            'series_btn' => $this->series_btn,
+            'series_season' => $this->series_season,
+            'series_ep' => $this->series_ep,
+            'series_desc_top' => $this->series_desc_top,
         ));
+    }
+
+    ///////////////////////////////////////////////////////////////////////
+    // Series page
+
+    /**
+     * A movie with seasons or several series gets the series page
+     *
+     * @param Movie|null $movie
+     * @return bool
+     */
+    protected function is_series_view($movie)
+    {
+        return !is_null($movie) && ($movie->has_seasons() || count($movie->get_series_list()) > 1);
+    }
+
+    /**
+     * @param Movie $movie
+     * @return Movie_Season[] the seasons in their order, none for a movie without seasons
+     */
+    protected static function get_card_seasons($movie)
+    {
+        return $movie->has_seasons() ? array_values($movie->get_seasons_list()) : array();
+    }
+
+    /**
+     * Ids of the series of a season in their order, all series of a movie without seasons
+     *
+     * @param Movie $movie
+     * @param int $season_index
+     * @return string[]
+     */
+    protected static function get_season_series_ids($movie, $season_index)
+    {
+        $seasons = self::get_card_seasons($movie);
+        $season_id = isset($seasons[$season_index]) ? (string)$seasons[$season_index]->id : null;
+
+        $ids = array();
+        foreach ($movie->get_series_list() as $series_id => $series) {
+            if (is_null($season_id) || $series->season_id === $season_id) {
+                $ids[] = (string)$series_id;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * The series "Watch" plays: the last watched one, the next one if it is watched to the end, else the first
+     *
+     * @param Movie $movie
+     * @return array index of its season, index in the season; -1, -1 if the movie has no series
+     */
+    protected function get_offered_episode($movie)
+    {
+        $series_id = Starnet_Vod_Movie_List_Screen::get_series_to_play($this->plugin, $movie);
+        $season_count = max(1, count(self::get_card_seasons($movie)));
+        for ($season = 0; $season < $season_count; $season++) {
+            $ids = self::get_season_series_ids($movie, $season);
+            if (empty($ids)) continue;
+
+            $pos = is_null($series_id) ? 0 : array_search((string)$series_id, $ids, true);
+            if ($pos !== false) {
+                return array($season, $pos);
+            }
+        }
+
+        return array(-1, -1);
+    }
+
+    /**
+     * Episode the row selects when a season is opened: the offered one if it is of this season, else the first not
+     * watched one, else the first
+     *
+     * @param Movie $movie
+     * @param int $season_index
+     * @param array $history series id => history row
+     * @return int
+     */
+    protected function get_default_episode($movie, $season_index, $history)
+    {
+        list($offered_season, $offered_ep) = $this->get_offered_episode($movie);
+        if ($offered_season === $season_index) {
+            return $offered_ep;
+        }
+
+        foreach (self::get_season_series_ids($movie, $season_index) as $i => $series_id) {
+            if (!isset($history[$series_id]) || !$history[$series_id][COLUMN_WATCHED]) {
+                return $i;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * @param string $movie_id
+     * @return array series id => history row
+     */
+    protected function get_series_history($movie_id)
+    {
+        $history = array();
+        foreach ($this->plugin->get_vod_history($movie_id) as $row) {
+            $history[(string)$row[COLUMN_SERIES_ID]] = $row;
+        }
+
+        return $history;
+    }
+
+    /**
+     * The state of the series page from the selection of the reloaded screen, the offered episode without it
+     *
+     * @param Movie $movie
+     * @param array|null $state
+     * @return void
+     */
+    protected function load_series_state($movie, $state)
+    {
+        $season_count = count(self::get_card_seasons($movie));
+        if (isset($state['series_zone'])) {
+            $this->series_zone = (int)$state['series_zone'];
+            $this->series_btn = (int)$state['series_btn'];
+            $this->series_season = max(0, min(max(0, $season_count - 1), (int)$state['series_season']));
+            $this->series_ep = max(0, (int)$state['series_ep']);
+            $this->series_desc_top = isset($state['series_desc_top']) ? max(0, (int)$state['series_desc_top']) : 0;
+        } else {
+            list($season, $ep) = $this->get_offered_episode($movie);
+            $this->series_zone = Vod_Series_Card_View::ZONE_BUTTONS;
+            $this->series_btn = self::MENU_WATCH;
+            $this->series_season = max(0, $season);
+            $this->series_ep = max(0, $ep);
+            $this->series_desc_top = 0;
+        }
+
+        if (!in_array($this->series_btn, $this->get_series_buttons($movie), true)) {
+            $this->series_btn = self::MENU_WATCH;
+        }
+        $this->series_ep = min($this->series_ep, max(0, count(self::get_season_series_ids($movie, $this->series_season)) - 1));
+        if (!in_array($this->series_zone, $this->get_series_zones($movie), true)) {
+            $this->series_zone = Vod_Series_Card_View::ZONE_BUTTONS;
+        }
+    }
+
+    /**
+     * @param Movie $movie
+     * @return int[] buttons of the series page in their order, MENU_*
+     */
+    protected function get_series_buttons($movie)
+    {
+        $ids = array(self::MENU_WATCH);
+        list($qualities, $audios) = $this->get_choices($movie);
+        if (count($qualities) > 1 || count($audios) > 1) {
+            $ids[] = self::MENU_SELECT;
+        }
+        if (!is_null($this->get_selected_series_id($movie))) {
+            $ids[] = self::MENU_WATCHED;
+        }
+        $ids[] = self::MENU_FAVORITE;
+
+        return $ids;
+    }
+
+    /**
+     * @param Movie $movie
+     * @return int[] zones the focus can go to, from the top
+     */
+    protected function get_series_zones($movie)
+    {
+        $zones = array(Vod_Series_Card_View::ZONE_BUTTONS);
+        if (count(self::get_card_seasons($movie)) > 1) {
+            $zones[] = Vod_Series_Card_View::ZONE_SEASONS;
+        }
+        if (count(self::get_season_series_ids($movie, $this->series_season)) > 0) {
+            $zones[] = Vod_Series_Card_View::ZONE_EPISODES;
+        }
+
+        return $zones;
+    }
+
+    /**
+     * Keys of the series page
+     *
+     * @param Movie $movie
+     * @param object $user_input
+     * @param object $plugin_cookies
+     * @return array|null|false false - not a key of the page, the common handling goes on
+     */
+    protected function handle_series_input($movie, $user_input, &$plugin_cookies)
+    {
+        $movie_id = $movie->get_id();
+        $zone = $this->series_zone;
+        $control_id = $user_input->control_id;
+
+        switch ($control_id) {
+            case GUI_EVENT_KEY_LEFT:
+            case GUI_EVENT_KEY_RIGHT:
+                $delta = $control_id === GUI_EVENT_KEY_LEFT ? -1 : 1;
+                if ($zone === Vod_Series_Card_View::ZONE_BUTTONS) {
+                    $ids = $this->get_series_buttons($movie);
+                    $pos = array_search($this->series_btn, $ids, true);
+                    $pos = $pos === false ? 0 : $pos + $delta;
+                    if (!isset($ids[$pos])) {
+                        return null;
+                    }
+                    $this->series_btn = $ids[$pos];
+                } else if ($zone === Vod_Series_Card_View::ZONE_SEASONS) {
+                    $season = $this->series_season + $delta;
+                    if ($season < 0 || $season >= count(self::get_card_seasons($movie))) {
+                        return null;
+                    }
+                    $this->series_season = $season;
+                    $this->series_ep = $this->get_default_episode($movie, $season, $this->get_series_history($movie_id));
+                } else {
+                    return $this->move_series_episode($movie, $delta);
+                }
+                return $this->make_change_menu_action($movie_id);
+
+            case GUI_EVENT_KEY_UP:
+            case GUI_EVENT_KEY_DOWN:
+                $zones = $this->get_series_zones($movie);
+                $pos = array_search($zone, $zones, true);
+                $pos = $pos === false ? 0 : $pos + ($control_id === GUI_EVENT_KEY_UP ? -1 : 1);
+                if (!isset($zones[$pos])) {
+                    return null;
+                }
+                $this->series_zone = $zones[$pos];
+                return $this->make_change_menu_action($movie_id);
+
+            case GUI_EVENT_KEY_P_PLUS:
+            case GUI_EVENT_KEY_P_MINUS:
+                $direction = $control_id === GUI_EVENT_KEY_P_PLUS ? -1 : 1;
+                if ($zone === Vod_Series_Card_View::ZONE_EPISODES) {
+                    return $this->move_series_episode($movie, $direction * Vod_Series_Card_View::ROW_VISIBLE);
+                }
+                return $this->scroll_series_description($movie, $direction);
+
+            case GUI_EVENT_KEY_B_GREEN:
+                return $this->toggle_episode_watched($movie);
+
+            case GUI_EVENT_KEY_RETURN:
+                if ($zone === Vod_Series_Card_View::ZONE_BUTTONS) {
+                    return Action_Factory::close_and_run();
+                }
+                $this->series_zone = Vod_Series_Card_View::ZONE_BUTTONS;
+                $this->series_btn = self::MENU_WATCH;
+                return $this->make_change_menu_action($movie_id);
+
+            case GUI_EVENT_KEY_PLAY:
+                if ($zone === Vod_Series_Card_View::ZONE_EPISODES) {
+                    return $this->play_series_episode($movie, $user_input, $plugin_cookies);
+                }
+                return $this->play($movie_id, $user_input, $plugin_cookies);
+
+            case GUI_EVENT_KEY_ENTER:
+                if ($zone === Vod_Series_Card_View::ZONE_EPISODES) {
+                    return $this->play_series_episode($movie, $user_input, $plugin_cookies);
+                }
+
+                if ($zone === Vod_Series_Card_View::ZONE_SEASONS) {
+                    $this->series_zone = Vod_Series_Card_View::ZONE_EPISODES;
+                    return $this->make_change_menu_action($movie_id);
+                }
+
+                if ($this->series_btn === self::MENU_FAVORITE) {
+                    return $this->toggle_favorite($movie_id);
+                }
+
+                if ($this->series_btn === self::MENU_WATCHED) {
+                    return $this->toggle_episode_watched($movie);
+                }
+
+                if ($this->series_btn === self::MENU_SELECT) {
+                    return $this->make_select_menu($movie_id, safe_get_value($user_input, PARAM_PLAYLIST_ID));
+                }
+
+                return $this->watch($movie_id, $user_input, $plugin_cookies);
+        }
+
+        return false;
+    }
+
+    /**
+     * @param Movie $movie
+     * @param int $delta
+     * @return array|null
+     */
+    protected function move_series_episode($movie, $delta)
+    {
+        $count = count(self::get_season_series_ids($movie, $this->series_season));
+        $ep = max(0, min($count - 1, $this->series_ep + $delta));
+        if ($ep === $this->series_ep) {
+            return null;
+        }
+
+        $this->series_ep = $ep;
+        return $this->make_change_menu_action($movie->get_id());
+    }
+
+    /**
+     * P+/P- outside the row of the episodes: the description by a page, the last line of the page stays on the screen
+     *
+     * @param Movie $movie
+     * @param int $direction -1 up, 1 down
+     * @return array|null
+     */
+    protected function scroll_series_description($movie, $direction)
+    {
+        list(, $visible, $lines) = Vod_Series_Card_View::get_desc_layout($this->get_series_data($movie->get_id(), $movie));
+        $max_top = max(0, count($lines) - $visible);
+        $top = max(0, min($max_top, $this->series_desc_top + $direction * max(1, $visible - 1)));
+        if ($top === $this->series_desc_top) {
+            return null;
+        }
+
+        $this->series_desc_top = $top;
+        return $this->make_change_menu_action($movie->get_id());
+    }
+
+    /**
+     * @param Movie $movie
+     * @return string|null id of the selected episode of the open season (the focus can be elsewhere)
+     */
+    protected function get_selected_series_id($movie)
+    {
+        $ids = self::get_season_series_ids($movie, $this->series_season);
+        return isset($ids[$this->series_ep]) ? $ids[$this->series_ep] : null;
+    }
+
+    /**
+     * "Watched" mark of the selected episode on or off (the green key, the "Watched" button): off removes its history
+     * (the position too), on marks it watched to the end. The history and other lists under the card get the change,
+     * the card redraws the row and the buttons
+     *
+     * @param Movie $movie
+     * @return array|null
+     */
+    protected function toggle_episode_watched($movie)
+    {
+        $movie_id = $movie->get_id();
+        $series_id = $this->get_selected_series_id($movie);
+        if (is_null($series_id)) {
+            return null;
+        }
+
+        if ($this->plugin->get_vod_history_params($movie_id, $series_id, COLUMN_WATCHED)) {
+            $this->plugin->remove_vod_history_part($movie_id, $series_id);
+        } else {
+            $this->plugin->set_vod_history($movie_id, $series_id, array(COLUMN_WATCHED => 1, COLUMN_TIMESTAMP => time()));
+        }
+
+        // all folders except this card
+        return Action_Factory::invalidate_folders(array(self::make_vod_media_url_str($movie_id)), $this->make_change_menu_action($movie_id), true);
+    }
+
+    /**
+     * @param Movie $movie
+     * @param object $user_input
+     * @param object $plugin_cookies
+     * @return array|null
+     */
+    protected function play_series_episode($movie, $user_input, &$plugin_cookies)
+    {
+        $ids = self::get_season_series_ids($movie, $this->series_season);
+        if (!isset($ids[$this->series_ep])) {
+            return null;
+        }
+
+        return Starnet_Vod_Movie_List_Screen::play_series($this->plugin, $movie->get_id(), $ids[$this->series_ep], $user_input, $plugin_cookies);
+    }
+
+    /**
+     * Label of a season tab: its number, the place in the list for a season without a numeric id
+     *
+     * @param Movie_Season $season
+     * @param int $index
+     * @return string
+     */
+    protected static function get_season_label($season, $index)
+    {
+        $id = trim((string)$season->id);
+        return ctype_digit($id) ? (string)(int)$id : (string)($index + 1);
+    }
+
+    /**
+     * "S1 E3", "E3" without seasons
+     *
+     * @param Movie $movie
+     * @param int $season_index
+     * @param int $ep_index
+     * @return string
+     */
+    protected static function get_episode_code($movie, $season_index, $ep_index)
+    {
+        $seasons = self::get_card_seasons($movie);
+        $code = 'E' . ($ep_index + 1);
+        return isset($seasons[$season_index]) ? 'S' . self::get_season_label($seasons[$season_index], $season_index) . " $code" : $code;
+    }
+
+    /**
+     * The title of an episode: its name with the number in front unless the name already has it ("Серия 5")
+     *
+     * @param string $name
+     * @param int $num
+     * @return string
+     */
+    protected static function get_episode_title($name, $num)
+    {
+        // the providers give the name as the marker of 'vod_screen_series__1' ("Эпизод: %s") or already loaded:
+        // the firmware does not translate a marker glued to the number, and the prefix says nothing in the row
+        $name = trim(str_replace(array("\r", "\n"), ' ', TR::translate((string)$name)));
+        $prefix = trim(TR::load('vod_screen_series__1', ''));
+        if ($prefix !== '' && strpos($name, $prefix) === 0) {
+            $name = trim(substr($name, strlen($prefix)));
+        }
+
+        // no title, only a number: "Эпизод: 2"
+        if ($name === '' || ctype_digit($name)) {
+            return TR::load('vod_screen_series__1', $name === '' ? $num : $name);
+        }
+
+        return preg_match('/(^|\D)0*' . $num . '(\D|$)/', $name) ? $name : "$num. $name";
+    }
+
+    /**
+     * The line under an episode: watched or what is left of it
+     *
+     * @param array|null $row history row
+     * @return array the text, the watched part 0..1
+     */
+    protected static function get_episode_progress($row)
+    {
+        if (empty($row)) {
+            return array('', 0);
+        }
+
+        if ($row[COLUMN_WATCHED]) {
+            return array(TR::load('vod_card_watched'), 0);
+        }
+
+        $duration = (int)$row[COLUMN_DURATION];
+        $position = max(0, min((int)$row[COLUMN_POSITION], $duration));
+        if ($duration <= 0 || $position <= 0) {
+            return array('', 0);
+        }
+
+        $left = TR::load('vod_card_min__1', (int)ceil(($duration - $position) / 60));
+        $total = TR::load('vod_card_min__1', (int)round($duration / 60));
+        return array(TR::load('vod_card_left__2', $left, $total), $position / $duration);
+    }
+
+    /**
+     * "8 сезонов": the form of the word by the count, the forms are "one|few|many" (ru), "one|other" (en) or one form
+     *
+     * @param int $count
+     * @param string $forms_key
+     * @return string
+     */
+    protected static function get_count_text($count, $forms_key)
+    {
+        $forms = explode('|', TR::load($forms_key));
+        if (count($forms) >= 3) {
+            $n10 = $count % 10;
+            $n100 = $count % 100;
+            if ($n10 === 1 && $n100 !== 11) {
+                $form = $forms[0];
+            } else if ($n10 >= 2 && $n10 <= 4 && ($n100 < 12 || $n100 > 14)) {
+                $form = $forms[1];
+            } else {
+                $form = $forms[2];
+            }
+        } else if (count($forms) === 2) {
+            $form = $count === 1 ? $forms[0] : $forms[1];
+        } else {
+            $form = $forms[0];
+        }
+
+        return "$count " . trim($form);
+    }
+
+    /**
+     * What Vod_Series_Card_View draws
+     *
+     * @param string $movie_id
+     * @param Movie $movie
+     * @return array
+     */
+    protected function get_series_data($movie_id, $movie)
+    {
+        $info = $movie->get_movie_info();
+        $seasons = self::get_card_seasons($movie);
+        $history = $this->get_series_history($movie_id);
+
+        $chips = Vod_Series_Card_View::get_info_chips($info);
+        $facts = Vod_Series_Card_View::get_info_facts($info);
+
+        $buttons = array();
+        foreach ($this->get_series_buttons($movie) as $id) {
+            if ($id === self::MENU_WATCH) {
+                list($season, $ep) = $this->get_offered_episode($movie);
+                $caption = $ep < 0 ? TR::load('vod_card_watch') : TR::load('vod_card_watch_episode__1', self::get_episode_code($movie, $season, $ep));
+                $buttons[] = array($id, $caption, get_image_path('play_small.png'));
+            } else if ($id === self::MENU_SELECT) {
+                $buttons[] = array($id, $this->get_select_caption($movie_id), '');
+            } else if ($id === self::MENU_WATCHED) {
+                // what the button (and the green key) does with the selected episode
+                $series_id = $this->get_selected_series_id($movie);
+                $watched = isset($history[$series_id]) && $history[$series_id][COLUMN_WATCHED];
+                // icon only buttons: the icon shows the state (the episode is watched, the series is in favorites)
+                $buttons[] = array($id, '', get_image_path($watched ? 'eye_show.png' : 'eye_hide.png'), Vod_Series_Card_View::BTN_SOLO_ICON,
+                    self::KEY_GREEN_ICON_URL);
+            } else if ($this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie_id)) {
+                $buttons[] = array($id, '', get_image_path('fav_on.png'), Vod_Series_Card_View::BTN_SOLO_ICON,
+                    self::KEY_BLUE_ICON_URL);
+            } else {
+                $buttons[] = array($id, '', get_image_path('fav_off.png'), Vod_Series_Card_View::BTN_SOLO_ICON,
+                    self::KEY_BLUE_ICON_URL);
+            }
+        }
+
+        $labels = array();
+        foreach ($seasons as $i => $season) {
+            $labels[] = self::get_season_label($season, $i);
+        }
+
+        $series_list = $movie->get_series_list();
+        $episodes = array();
+        foreach (self::get_season_series_ids($movie, $this->series_season) as $i => $series_id) {
+            $series = $series_list[$series_id];
+            list($line, $share) = self::get_episode_progress(isset($history[$series_id]) ? $history[$series_id] : null);
+            $episodes[] = array(
+                'title' => self::get_episode_title($series->name, $i + 1),
+                'line' => $line,
+                'poster' => is_string($series->poster) ? $series->poster : '',
+                'watched' => isset($history[$series_id]) && $history[$series_id][COLUMN_WATCHED],
+                'share' => $share,
+            );
+        }
+
+        return array(
+            'title' => (string)safe_get_value($info, PluginMovie::name, ''),
+            'chips' => $chips,
+            'facts' => $facts,
+            'cast_label' => rtrim(TR::load('vod_card_cast'), ': '),
+            'cast' => trim((string)safe_get_value($info, PluginMovie::actors_str, '')),
+            'desc' => trim(str_replace(array("\r", "\n"), ' ', (string)safe_get_value($info, PluginMovie::description, ''))),
+            'desc_top' => $this->series_desc_top,
+            'poster' => (string)safe_get_value($info, PluginMovie::poster_url, ''),
+            'buttons' => $buttons,
+            'btn_sel' => $this->series_btn,
+            'season_word' => TR::load('vod_card_season'),
+            'seasons' => $labels,
+            'season_sel' => $this->series_season,
+            'count' => self::get_count_text(count($episodes), 'vod_card_episodes_forms'),
+            'episodes' => $episodes,
+            'ep_sel' => $this->series_ep,
+            'zone' => $this->series_zone,
+        );
     }
 
     ///////////////////////////////////////////////////////////////////////
@@ -704,6 +1331,13 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
      */
     protected function get_window($movie_id, $info)
     {
+        $movie = $this->plugin->vod->get_loaded_movie($movie_id);
+        if ($this->is_series_view($movie)) {
+            $page = GComps_Factory::get_panel_def('page', GComp_Geom::place_top_left(1920, 1080, 0, 0), null,
+                Vod_Series_Card_View::get_defs($this->get_series_data($movie_id, $movie)));
+            return GComps_Factory::get_window_def(array($page), null, null, self::BACKGROUND_COLOR);
+        }
+
         $poster_url = safe_get_value($info, PluginMovie::poster_url, '');
 
         $defs = array();
@@ -939,7 +1573,7 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         $length = (int)safe_get_value($info, PluginMovie::length_min, -1);
         $length_text = $length > 0 ? TR::load('vod_rows_length__2', (int)($length / 60), $length % 60) : '';
         if (!empty($values) || $length_text !== '') {
-            $y = self::add_left_right_line($defs, implode(' | ', $values), self::TEXT_COLOR, $length_text, $y);
+            $y = self::add_left_right_line($defs, implode(' · ', $values), self::TEXT_COLOR, $length_text, $y);
         }
 
         // year and country on the left, the rating on the right
@@ -952,6 +1586,9 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
             $values[] = $country;
         }
         $rating = safe_get_value($info, PluginMovie::rate_imdb, '');
+        if (is_numeric($rating)) {
+            $rating = number_format((float)$rating, 1, '.', '');
+        }
         if (!empty($values) || (is_numeric($rating) && (float)$rating > 0)) {
             $is_rated = is_numeric($rating) && (float)$rating > 0;
             if ($is_rated) {

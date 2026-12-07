@@ -351,7 +351,8 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
         }
 
         return array(
-            array(PaneParams::fav_button_red, TR::load('vod_change_view')),
+            $this->get_play_key_hint(),
+            $this->get_view_key_hint(),
             $this->get_favorite_key_hint($movie),
         );
     }

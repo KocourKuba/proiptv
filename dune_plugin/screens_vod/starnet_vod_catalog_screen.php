@@ -1285,14 +1285,14 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             return array();
         }
 
-        $hints = array(array(PaneParams::fav_button_red, TR::load('vod_change_view')));
+        $hints = array($this->get_play_key_hint(), $this->get_view_key_hint());
         if ($this->info_row_group === VOD_HISTORY_GROUP_ID) {
-            $hints[] = array(PaneParams::fav_button_green, TR::load('delete'));
+            $hints[] = array(PaneParams::fav_button_green, get_image_path('remove.png'), '');
         } else if ($this->is_filter_supported()) {
-            $hints[] = array(PaneParams::fav_button_green, TR::load(VOD_FILTER_GROUP_CAPTION));
+            $hints[] = array(PaneParams::fav_button_green, get_image_path('filter.png'), '');
         }
 
-        $hints[] = array(PaneParams::fav_button_yellow, TR::load('search'));
+        $hints[] = array(PaneParams::fav_button_yellow, get_image_path('search.png'), '');
         $hints[] = $this->get_favorite_key_hint($movie);
 
         return $hints;

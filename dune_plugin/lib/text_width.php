@@ -37,9 +37,10 @@ class Text_Width
     /**
      * @param string $text utf-8
      * @param int $font_size
+     * @param bool $exact true: the plain sum of the advances, for placing labels one after another
      * @return int
      */
-    public static function get($text, $font_size)
+    public static function get($text, $font_size, $exact = false)
     {
         $widths = get_font_widths();
         $width = 0;
@@ -49,10 +50,11 @@ class Text_Width
         }
 
         foreach ($chars as $char) {
-            $width += round((isset($widths[$char]) ? $widths[$char] : FONT_WIDTH_AVG) * $font_size / 1000);
+            $advance = (isset($widths[$char]) ? $widths[$char] : FONT_WIDTH_AVG) * $font_size / 1000;
+            $width += $exact ? $advance : round($advance);
         }
 
-        return (int)ceil($width * self::MARGIN);
+        return $exact ? (int)round($width) : (int)ceil($width * self::MARGIN);
     }
 
     /**

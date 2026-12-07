@@ -1364,10 +1364,10 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
         $fav_stickers[] = Rows_Factory::add_regular_sticker_image(
             get_image_path($rowItemsParams::fav_sticker_icon_url),
             Rows_Factory::r(
-                $rowItemsParams::icon_width - ($rowItemsParams::fav_sticker_bg_width + $rowItemsParams::fav_sticker_icon_width) / 2,
-                ($rowItemsParams::fav_sticker_bg_height - $rowItemsParams::fav_sticker_icon_height) / 2,
-                $rowItemsParams::fav_sticker_icon_width,
-                $rowItemsParams::fav_sticker_icon_height
+                $rowItemsParams::icon_width - ($rowItemsParams::fav_sticker_bg_width + $rowItemsParams::fav_sticker_fav_icon_size) / 2,
+                ($rowItemsParams::fav_sticker_bg_height - $rowItemsParams::fav_sticker_fav_icon_size) / 2,
+                $rowItemsParams::fav_sticker_fav_icon_size,
+                $rowItemsParams::fav_sticker_fav_icon_size
             )
         );
 

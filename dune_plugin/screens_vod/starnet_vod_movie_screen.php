@@ -65,8 +65,9 @@ class Starnet_Vod_Movie_Screen extends Abstract_Controls_Screen
         if (is_null($movie)) {
             $movie = new Movie($media_url->movie_id, $this->plugin);
             hd_debug_print('empty movie or no series data');
+            // a movie without data has no movie_info: the firmware fails on the missing name ("Application error")
+            $movie->set_data(TR::t('err_load_vod'), '', TR::t('warn_msg5'), '', -1, -1, '', '', '', '', '', '', '', '');
             $movie_info = $movie->get_movie_info();
-            $movie_info[PluginMovie::description] = TR::t('warn_msg5');
             return array(
                 PluginFolderView::multiple_views_supported => false,
                 PluginFolderView::archive => null,
