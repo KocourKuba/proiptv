@@ -533,6 +533,7 @@ vod_card_favorite_add_hint = Drücken Sie Enter, um den Film zu den Favoriten hi
 vod_card_favorite_remove_hint = Drücken Sie Enter, um den Film aus den Favoriten zu entfernen
 vod_card_kp = KP
 vod_card_left__2 = noch %s von %s
+vod_card_length = Dauer:
 vod_card_min__1 = %s Min.
 vod_card_season = Staffel
 vod_card_series = Folgen

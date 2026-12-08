@@ -375,9 +375,17 @@ class jellyfin_api
             $command_url .= '?' . http_build_query($query);
         }
 
-        $response = $this->curl_wrapper->download_content($command_url, Curl_Wrapper::RET_ARRAY, Curl_Wrapper::CACHE_RESPONSE);
+        $response = $this->curl_wrapper->download_content($command_url, Curl_Wrapper::RET_RAW, Curl_Wrapper::CACHE_RESPONSE);
         if ($response !== false) {
-            return $response;
+            // json_decode of the firmware php (32 bit) clamps an integer beyond 32 bits to PHP_INT_MAX:
+            // the tick counts (100 ns units) are read as strings
+            $decoded = json_decode(preg_replace('/("\w*Ticks"):(\d{10,})/', '$1:"$2"', $response), true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+            hd_debug_print('failed to decode json (error: ' . json_last_error() . ')');
+            hd_debug_print("doc: $response", true);
+            return array();
         }
 
         // token revoked or expired during the session, log in again and repeat once

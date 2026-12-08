@@ -533,6 +533,7 @@ vod_card_favorite_add_hint = Press Enter to add the movie to Favorites
 vod_card_favorite_remove_hint = Press Enter to remove the movie from Favorites
 vod_card_kp = KP
 vod_card_left__2 = %s of %s left
+vod_card_length = Length:
 vod_card_min__1 = %s min
 vod_card_season = Season
 vod_card_series = Series

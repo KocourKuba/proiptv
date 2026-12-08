@@ -1110,7 +1110,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             $this->get_rows_info_height(),
             0,
             $this->get_rows_info_width(),
-            $this->get_rows_info_height() - self::INFO_Y,
+            $this->get_rows_info_rect_height(),
             self::INFO_X,
             self::INFO_Y,
             $has_art ? self::ART_WIDTH : 0,

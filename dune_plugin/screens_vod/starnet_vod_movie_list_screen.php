@@ -70,15 +70,20 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     // info of the focused movie and its art, the same geometry as the catalog
     const INFO_X = 100;
     const INFO_Y = 40;
-    // up to the art: the posters are portrait, they take only the right part of the art area
-    const INFO_WIDTH = 1270;
+    // up to 50 px before a portrait poster at the right of the art (1920 - 400): the shell puts the info ~30 px right of INFO_X
+    const INFO_WIDTH = 1340;
     const INFO_HEIGHT = 600;
-    const ART_WIDTH = 1280;
-    const ART_HEIGHT = 720;
+    // the art ends where the rows begin (INFO_HEIGHT), so a poster is seen whole; 16:9 for a landscape art
+    const ART_WIDTH = 1067;
+    const ART_HEIGHT = 600;
     const ROW_HEIGHT = 302;
     // compact view: no art, the info takes the full width and the rows of posters start higher
     const COMPACT_INFO_WIDTH = 1720;
-    const COMPACT_INFO_HEIGHT = 390;
+    // the title, the original title, two lines of the facts and up to four lines of the description
+    const COMPACT_INFO_HEIGHT = 460;
+    // the shell puts the compact rows ~35 px below the info, the full ones right under it: the compact info
+    // reaches down to the title of the first row, so its hints sit above it as in the full view
+    const COMPACT_INFO_EXTRA = 35;
 
     const INFO_TITLE_COLOR = '#FFFFE0FF';
     const INFO_SUBTITLE_COLOR = '#808080FF';
@@ -91,13 +96,13 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     const POSTER_HEIGHT = 285;
     // img/fav_on.png, img/eye_show.png: outline icons up to the edges of their 48x48, smaller than the star in the sticker
     const STICKER_OUTLINE_ICON = 28;
-    const POSTER_PROGRESS_HEIGHT = 6;
-    const PROGRESS_DONE_COLOR = '#FFFFFFFF';
+    const POSTER_PROGRESS_HEIGHT = 12;
+    const PROGRESS_DONE_COLOR = '#3CB043FF';
     const PROGRESS_REST_COLOR = '#404040FF';
     // the watched part in the info
     const INFO_PROGRESS_ROW_HEIGHT = 44;
     const INFO_PROGRESS_WIDTH = 320;
-    const INFO_PROGRESS_HEIGHT = 6;
+    const INFO_PROGRESS_HEIGHT = 12;
 
     const ROWS_LOADING_URL = 'plugin_file://%shell_ext%/icons/loading_movie_poster_noalpha.png';
     const ROWS_FAILED_URL = 'plugin_file://%shell_ext%/icons/no_movie_poster.png';
@@ -872,7 +877,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $count === 0 ? 0 : $this->get_rows_info_height(),
             0,
             $this->get_rows_info_width(),
-            $this->get_rows_info_height() - self::INFO_Y,
+            $this->get_rows_info_rect_height(),
             self::INFO_X,
             self::INFO_Y,
             $has_art ? self::ART_WIDTH : 0,
@@ -1245,6 +1250,18 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
+     * Height of the info drawn by the shell: from INFO_Y to the rows, in the compact view down to the title of the first row
+     *
+     * @param bool|null $compact null - the setting of the plugin, see is_compact_view()
+     * @return int
+     */
+    protected function get_rows_info_rect_height($compact = null)
+    {
+        return $this->get_rows_info_height($compact) - self::INFO_Y
+            + ($this->is_compact_view($compact) ? self::COMPACT_INFO_EXTRA : 0);
+    }
+
+    /**
      * Timer of the rows view while the list has more pages: loads the next page when the focus
      * is in the last rows and reloads the folder with it (the focus stays), otherwise waits again
      *
@@ -1329,7 +1346,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         }
 
         $width = $this->get_rows_info_width($compact);
-        $height = $this->get_rows_info_height($compact) - self::INFO_Y;
+        $height = $this->get_rows_info_rect_height($compact);
         $item_h = 40;
         $defs = array();
 
@@ -1356,8 +1373,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $y += 10;
         }
 
-        if (!empty($facts)) {
-            Vod_Series_Card_View::add_facts($defs, $facts, 0, $y, $width);
+        foreach (Vod_Series_Card_View::get_facts_lines($facts) as $line) {
+            Vod_Series_Card_View::add_facts($defs, $line, 0, $y, $width);
             $y += $item_h + 10;
         }
 
@@ -1386,7 +1403,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $y -= 10;
             // the room above the hints of the color keys and the watched part
             $desc_height = $bottom_y - 10;
-            $max_lines = (int)(($desc_height - $y - self::INFO_TEXT_SIZE) / (self::INFO_TEXT_SIZE + 5));
+            // n lines take n * (size + spacing) - spacing
+            $max_lines = (int)(($desc_height - $y + 5) / (self::INFO_TEXT_SIZE + 5));
             if ($max_lines > 0) {
                 $defs[] = GComps_Factory::label(GComp_Geom::place_top_left($width, -1, 0, $y), null,
                     $description, $max_lines, self::INFO_TEXT_COLOR, self::INFO_TEXT_SIZE, 'info_desc',
@@ -1420,7 +1438,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      */
     protected function add_info_progress(&$defs, $progress, $y)
     {
-        $bar_y = $y + (int)((self::INFO_PROGRESS_ROW_HEIGHT - self::INFO_PROGRESS_HEIGHT) / 2);
+        // the middle of the letters of the label is lower than the middle of its row
+        $bar_y = $y + (int)((self::INFO_PROGRESS_ROW_HEIGHT - self::INFO_PROGRESS_HEIGHT) / 2) + 6;
         $defs[] = GComps_Factory::get_rect_def(
             GComp_Geom::place_top_left(self::INFO_PROGRESS_WIDTH, self::INFO_PROGRESS_HEIGHT, 0, $bar_y), null, self::PROGRESS_REST_COLOR);
         $defs[] = GComps_Factory::get_rect_def(

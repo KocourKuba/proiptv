@@ -32,12 +32,14 @@ require_once 'lib/text_width.php';
  * seasons and the row of the episodes under them. Only draws what the card screen gives it, the keys are of the screen.
  *
  * The data (all texts are ready to show, TR::load):
- *   title, chips (list of texts), facts, cast_label, cast, desc, desc_top (first shown line of desc), poster,
+ *   title, chips (list of texts), details (list of array(label, value, max lines)), desc, desc_top (first shown line of desc), poster,
  *   buttons: list of array(id, caption, icon or '', icon size or 0 for BTN_ICON), btn_sel: id of the selected button,
  *   season_word, seasons: list of tab labels (fewer than two: no tabs), season_sel: index of the open season,
  *   count: the count of the episodes of the open season,
  *   episodes: list of array(title, line, poster, watched, share), ep_sel: index of the selected episode,
- *   zone: ZONE_BUTTONS, ZONE_SEASONS or ZONE_EPISODES - where the focus is
+ *   zone: ZONE_BUTTONS, ZONE_SEASONS or ZONE_EPISODES - where the focus is,
+ *   menu: null or the open menu of a button: btn (its id), items (list of array(caption, checked, starts a group)),
+ *   sel (index of the selected item), top (index of the first shown item)
  */
 class Vod_Series_Card_View
 {
@@ -45,15 +47,18 @@ class Vod_Series_Card_View
     const ZONE_SEASONS = 1;
     const ZONE_EPISODES = 2;
 
-    const MARGIN_X = 130;
-    const TEXT_W = 1210;
+    const MARGIN_X = 50;
+    // up to 50 px before the poster (POSTER_X)
+    const TEXT_W = 1400;
 
     const POSTER_W = 420;
     const POSTER_H = 630;
-    const POSTER_X = 1400;
-    const POSTER_Y = 50;
+    // in the top right corner of the screen, as the art in the info of the rows
+    const POSTER_X = 1500;
+    const POSTER_Y = 0;
 
-    const TITLE_Y = 56;
+    // the top of the letters of the title 50 px under the top of the screen
+    const TITLE_Y = 30;
     const TITLE_SIZE = 64;
     const TITLE_MIN_SIZE = 48;
 
@@ -61,17 +66,28 @@ class Vod_Series_Card_View
     const CHIP_PAD = 12;
     const CHIP_GAP = 10;
     const CHIP_SIZE = 26;
+    const SUBTITLE_SIZE = 34;
 
     const TEXT_SIZE = 30;
     const LINE_STEP = 46;
     const DESC_STEP = 37;
     // the whole description is wrapped, P+/P- scroll it
     const DESC_MAX_LINES = 100;
+    // the lines of the details: 'Year:', 'Country:', ..., a long value goes on under itself
+    const DETAIL_STEP = 40;
+    const DETAIL_GAP = 12;
     const SCROLL_W = 4;
     const SCROLL_TRACK_COLOR = '#FFFFFF30';
     const SCROLL_THUMB_COLOR = '#FFFFFFC0';
 
-    const BTN_Y = 545;
+    const BTN_Y = 585;
+    // a movie without episodes: the buttons at the bottom, the watched part above them
+    const SINGLE_BTN_Y = 950;
+    const PROGRESS_W = 320;
+    const PROGRESS_STEP = 50;
+    const PROGRESS_BAR_H = 12;
+    // the middle of the text of a TEXT_SIZE label below its top
+    const PROGRESS_TEXT_MID = 27;
     const BTN_H = 64;
     const BTN_PAD = 28;
     const BTN_GAP = 16;
@@ -88,19 +104,19 @@ class Vod_Series_Card_View
     const BTN_TEXT_UP = 4;
     const BTN_RADIUS = 12;
 
-    const TABS_Y = 633;
+    const TABS_Y = 673;
     const TAB_H = 52;
     const TAB_PAD = 14;
     const TAB_GAP = 8;
     const COUNT_SIZE = 26;
 
-    const ROW_Y = 705;
+    const ROW_Y = 745;
     const STILL_W = 384;
     const STILL_H = 216;
     const STILL_STEP = 408;
     const ROW_VISIBLE = 4;
     const RING_W = 6;
-    const BAR_H = 6;
+    const BAR_H = 12;
     const MARK_SIZE = 44;
     const MARK_INSET = 12;
     const MARK_ICON = 30;
@@ -119,12 +135,25 @@ class Vod_Series_Card_View
     const SURFACE_COLOR = '#FFFFFF24';
     const NO_PHOTO_COLOR = '#262626FF';
     const RING_COLOR = '#FFFFFFFF';
-    const BAR_DONE_COLOR = '#FFFFFFFF';
+    const BAR_DONE_COLOR = '#3CB043FF';
     const BAR_REST_COLOR = '#404040FF';
 
     const POSTER_LOADING_URL = 'plugin_file://%shell_ext%/icons/loading_movie_poster.png';
     const POSTER_FAILED_URL = 'plugin_file://%shell_ext%/icons/no_movie_poster.png';
     const STUB_URL = 'plugin_file://icons/vod_folder.png';
+
+    // the menu of a button ('Version'): a column over the button, its left edge at the button
+    const MENU_ITEM_H = 56;
+    const MENU_PAD = 8;
+    const MENU_GAP = 10;
+    const MENU_TOP = 40;
+    const MENU_TEXT_PAD = 20;
+    const MENU_CHECK = 36;
+    const MENU_CHECK_GAP = 12;
+    const MENU_MIN_W = 300;
+    const MENU_COLOR = '#262626FF';
+    const MENU_SEP_COLOR = '#FFFFFF30';
+    const MENU_CHECK_URL = 'check.png';
 
     /**
      * First shown episode of a row of $count with $sel selected: the selection goes in the first two places, then the
@@ -160,28 +189,44 @@ class Vod_Series_Card_View
             array('min_font_size' => self::TITLE_MIN_SIZE, 'fit' => GCOMP_TEXT_FIT_APPEND_ELLIPSIS));
         $y += self::TITLE_SIZE + 26;
 
-        if (!empty($data['chips'])) {
-            self::add_chips($defs, $data['chips'], $x, $y);
+        // the original title on the left and the chips aligned right share a line, as in the info of the rows
+        $subtitle = isset($data['subtitle']) ? $data['subtitle'] : '';
+        if (!empty($data['chips']) || $subtitle !== '') {
+            $chips_w = 0;
+            if (!empty($data['chips'])) {
+                $chips_w = self::get_chips_width($data['chips']);
+                self::add_chips($defs, $data['chips'], $x + self::TEXT_W - $chips_w, $y);
+            }
+            if ($subtitle !== '') {
+                $defs[] = self::make_centered_label($subtitle, $x, $y, self::TEXT_W - $chips_w - ($chips_w > 0 ? 20 : 0), self::CHIP_H,
+                    self::TEXT3_COLOR, self::SUBTITLE_SIZE, HALIGN_LEFT);
+            }
             $y += self::CHIP_H + 16;
         }
 
-        if (!empty($data['facts'])) {
-            self::add_facts($defs, $data['facts'], $x, $y, self::TEXT_W);
-            $y += self::LINE_STEP;
-        }
-
-        if ($data['cast'] !== '') {
-            $label_w = Text_Width::get($data['cast_label'], self::TEXT_SIZE);
-            $defs[] = self::make_label($data['cast_label'], $x, $y, $label_w, self::TEXT3_COLOR, self::TEXT_SIZE);
-            $cast_x = $label_w + 12;
-            $defs[] = self::make_label($data['cast'], $x + $cast_x, $y, self::TEXT_W - $cast_x, self::TEXT2_COLOR, self::TEXT_SIZE);
-            $y += self::LINE_STEP;
+        // the labels in yellow, the values after them in one column
+        list($value_x, $details) = self::get_details_layout($data);
+        foreach ($details as $detail) {
+            list($label, $lines) = $detail;
+            $defs[] = self::make_label($label, $x, $y, $value_x - self::DETAIL_GAP, self::HIGHLIGHT_COLOR, self::TEXT_SIZE);
+            foreach ($lines as $line) {
+                $defs[] = self::make_label($line, $x + $value_x, $y, self::TEXT_W - $value_x, self::TEXT2_COLOR, self::TEXT_SIZE);
+                $y += self::DETAIL_STEP;
+            }
         }
 
         self::add_description($defs, $data);
-        self::add_buttons($defs, $data);
-        self::add_seasons($defs, $data);
-        self::add_episodes($defs, $data);
+        $btn_places = self::add_buttons($defs, $data);
+        if (empty($data['single'])) {
+            self::add_seasons($defs, $data);
+            self::add_episodes($defs, $data);
+        } else if (!empty($data['progress'])) {
+            self::add_progress($defs, $data['progress']);
+        }
+        // the last: over everything else
+        if (!empty($data['menu']) && isset($btn_places[$data['menu']['btn']])) {
+            self::add_menu($defs, $data, $btn_places[$data['menu']['btn']]);
+        }
 
         return $defs;
     }
@@ -242,6 +287,40 @@ class Vod_Series_Card_View
     }
 
     /**
+     * @param array $data
+     * @return int top of the buttons: under the description, at the bottom for a movie without episodes
+     */
+    protected static function get_btn_y($data)
+    {
+        return empty($data['single']) ? self::BTN_Y : self::SINGLE_BTN_Y;
+    }
+
+    /**
+     * The watched part of a movie above its buttons: a bar and the text
+     *
+     * @param array $defs
+     * @param array $progress array(text, part 0..1)
+     * @return void
+     */
+    protected static function add_progress(&$defs, $progress)
+    {
+        list($text, $part) = $progress;
+        $y = self::SINGLE_BTN_Y - self::PROGRESS_STEP;
+        $x = self::MARGIN_X;
+        if ($part > 0) {
+            // centered on the middle of the text of the label (measured on the screen)
+            $bar_y = $y + self::PROGRESS_TEXT_MID - self::PROGRESS_BAR_H / 2;
+            $defs[] = GComps_Factory::get_rect_def(GComp_Geom::place_top_left(self::PROGRESS_W, self::PROGRESS_BAR_H, $x, $bar_y), null, self::BAR_REST_COLOR);
+            $defs[] = GComps_Factory::get_rect_def(GComp_Geom::place_top_left(max(4, (int)(self::PROGRESS_W * $part)), self::PROGRESS_BAR_H, $x, $bar_y),
+                null, self::BAR_DONE_COLOR);
+            $x += self::PROGRESS_W + 24;
+        }
+        if ($text !== '') {
+            $defs[] = self::make_label($text, $x, $y, self::TEXT_W - ($x - self::MARGIN_X), self::TEXT2_COLOR, self::TEXT_SIZE);
+        }
+    }
+
+    /**
      * @param string[] $chips
      * @return int the width add_chips() takes, without the gap after the last chip
      */
@@ -277,6 +356,23 @@ class Vod_Series_Card_View
     }
 
     /**
+     * The facts in their lines: the year and the country, the length and the genres on the next line (a long list of
+     * the countries left no room for them)
+     *
+     * @param array $facts from get_info_facts()
+     * @return array lines for add_facts(), the empty ones left out
+     */
+    public static function get_facts_lines($facts)
+    {
+        $lines = array(array(), array());
+        foreach ((array)$facts as $fact) {
+            $lines[$fact[1] ? 0 : 1][] = $fact;
+        }
+
+        return array_values(array_filter($lines));
+    }
+
+    /**
      * One line of facts separated by dots, each in its own color; what does not fit gets an ellipsis
      *
      * @param array $defs
@@ -307,6 +403,31 @@ class Vod_Series_Card_View
     }
 
     /**
+     * The details with their values broken into lines
+     *
+     * @param array $data
+     * @return array x of the values from the left of the text, list of array(label, lines)
+     */
+    protected static function get_details_layout($data)
+    {
+        $label_w = 0;
+        foreach ($data['details'] as $detail) {
+            $label_w = max($label_w, Text_Width::get($detail[0], self::TEXT_SIZE));
+        }
+        $value_x = $label_w + self::DETAIL_GAP;
+
+        $details = array();
+        foreach ($data['details'] as $detail) {
+            $lines = Text_Width::wrap($detail[1], self::TEXT_SIZE, self::TEXT_W - $value_x, max(1, $detail[2]));
+            if (!empty($lines)) {
+                $details[] = array($detail[0], $lines);
+            }
+        }
+
+        return array($value_x, $details);
+    }
+
+    /**
      * Where the description goes: it takes the place between the lines above it (the ratings, the facts and the cast
      * may be missing) and the buttons
      *
@@ -315,19 +436,21 @@ class Vod_Series_Card_View
      */
     public static function get_desc_layout($data)
     {
+        list(, $details) = self::get_details_layout($data);
         $y = self::TITLE_Y + self::TITLE_SIZE + 26;
-        if (!empty($data['chips'])) {
+        if (!empty($data['chips']) || (isset($data['subtitle']) && $data['subtitle'] !== '')) {
             $y += self::CHIP_H + 16;
         }
-        if (!empty($data['facts'])) {
-            $y += self::LINE_STEP;
+        foreach ($details as $detail) {
+            $y += count($detail[1]) * self::DETAIL_STEP;
         }
-        if ($data['cast'] !== '') {
-            $y += self::LINE_STEP;
-        }
-        $y += 8;
+        $y += 16;
 
-        $visible = max(0, (int)((self::BTN_Y - 24 - $y) / self::DESC_STEP));
+        $bottom = self::get_btn_y($data) - 24;
+        if (!empty($data['single']) && !empty($data['progress'])) {
+            $bottom -= self::PROGRESS_STEP;
+        }
+        $visible = max(0, (int)(($bottom - $y) / self::DESC_STEP));
         $lines = $data['desc'] === '' ? array() : Text_Width::wrap($data['desc'], self::TEXT_SIZE, self::TEXT_W, self::DESC_MAX_LINES);
 
         return array($y, $visible, $lines);
@@ -369,11 +492,13 @@ class Vod_Series_Card_View
     /**
      * @param array $defs
      * @param array $data
-     * @return void
+     * @return array id => array(x, width) of the buttons
      */
     protected static function add_buttons(&$defs, $data)
     {
+        $places = array();
         $x = self::MARGIN_X;
+        $btn_y = self::get_btn_y($data);
         foreach ($data['buttons'] as $button) {
             list($id, $caption, $icon) = $button;
             $icon_size = empty($button[3]) ? self::BTN_ICON : $button[3];
@@ -385,14 +510,15 @@ class Vod_Series_Card_View
                 $key_w = empty($key_icon) ? 0 : self::BTN_KEY_ICON - self::BTN_KEY_BORDER + self::BTN_KEY_GAP;
                 $pad = (self::BTN_H - $icon_size) / 2;
                 $w = $key_w + $icon_size + 2 * $pad;
-                self::add_plate($defs, $x, self::BTN_Y, $w, self::BTN_H, self::BTN_RADIUS, $focused);
+                self::add_plate($defs, $x, $btn_y, $w, self::BTN_H, self::BTN_RADIUS, $focused);
                 if (!empty($key_icon)) {
                     // the key image has a wide transparent border: it starts outside the padding
                     $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left(self::BTN_KEY_ICON, self::BTN_KEY_ICON,
-                        $x + $pad - self::BTN_KEY_BORDER, self::BTN_Y + (self::BTN_H - self::BTN_KEY_ICON) / 2), null, $key_icon, true);
+                        $x + $pad - self::BTN_KEY_BORDER, $btn_y + (self::BTN_H - self::BTN_KEY_ICON) / 2), null, $key_icon, true);
                 }
                 $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left($icon_size, $icon_size,
-                    $x + $pad + $key_w, self::BTN_Y + $pad), null, $icon, true);
+                    $x + $pad + $key_w, $btn_y + $pad), null, $icon, true);
+                $places[$id] = array($x, $w);
                 $x += $w + self::BTN_GAP;
                 continue;
             }
@@ -401,15 +527,95 @@ class Vod_Series_Card_View
             $icon_w = empty($icon) ? 0 : $icon_size + self::BTN_ICON_GAP;
             $w = $text_w + $icon_w + 2 * self::BTN_PAD;
 
-            self::add_plate($defs, $x, self::BTN_Y, $w, self::BTN_H, self::BTN_RADIUS, $focused);
+            self::add_plate($defs, $x, $btn_y, $w, self::BTN_H, self::BTN_RADIUS, $focused);
             if (!empty($icon)) {
                 $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left($icon_size, $icon_size, $x + self::BTN_PAD,
-                    self::BTN_Y + (self::BTN_H - $icon_size) / 2), null, $icon, true);
+                    $btn_y + (self::BTN_H - $icon_size) / 2), null, $icon, true);
             }
-            $defs[] = self::make_centered_label($caption, $x + self::BTN_PAD + $icon_w, self::BTN_Y - self::BTN_TEXT_UP, $text_w + 4, self::BTN_H,
+            $defs[] = self::make_centered_label($caption, $x + self::BTN_PAD + $icon_w, $btn_y - self::BTN_TEXT_UP, $text_w + 4, self::BTN_H,
                 $focused ? self::ON_ACCENT_COLOR : self::TEXT1_COLOR, self::TEXT_SIZE);
 
+            $places[$id] = array($x, $w);
             $x += $w + self::BTN_GAP;
+        }
+
+        return $places;
+    }
+
+    /**
+     * How many items of a button menu fit between the top of the screen and the buttons
+     *
+     * @param bool $single the card of a movie without episodes: the buttons are at the bottom
+     * @return int
+     */
+    public static function get_menu_visible($single)
+    {
+        $btn_y = $single ? self::SINGLE_BTN_Y : self::BTN_Y;
+        return max(1, (int)floor(($btn_y - self::MENU_GAP - self::MENU_TOP - 2 * self::MENU_PAD) / self::MENU_ITEM_H));
+    }
+
+    /**
+     * The open menu of a button: an opaque column right over the button, the selected item in the accent colour, the
+     * check at the current choice, a line between the groups, a scroll bar when not all items fit
+     *
+     * @param array $defs
+     * @param array $data
+     * @param array $place array(x, width) of the button
+     * @return void
+     */
+    protected static function add_menu(&$defs, $data, $place)
+    {
+        $menu = $data['menu'];
+        $items = $menu['items'];
+        $count = count($items);
+        $visible = min($count, self::get_menu_visible(!empty($data['single'])));
+        $top = max(0, min($count - $visible, (int)$menu['top']));
+        $scroll = $count > $visible;
+
+        $text_w = 0;
+        foreach ($items as $item) {
+            $text_w = max($text_w, Text_Width::get($item[0], self::TEXT_SIZE));
+        }
+        $text_x = self::MENU_TEXT_PAD + self::MENU_CHECK + self::MENU_CHECK_GAP;
+        $w = max(self::MENU_MIN_W, $place[1], $text_x + $text_w + self::MENU_TEXT_PAD + ($scroll ? 2 * self::SCROLL_W : 0));
+        $w = min($w, 1920 - self::MARGIN_X - $place[0]);
+        $h = $visible * self::MENU_ITEM_H + 2 * self::MENU_PAD;
+        $x = $place[0];
+        $y = self::get_btn_y($data) - self::MENU_GAP - $h;
+
+        self::add_plate($defs, $x, $y, $w, $h, self::BTN_RADIUS, 'menu');
+
+        $item_x = $x + self::MENU_PAD;
+        $item_w = $w - 2 * self::MENU_PAD - ($scroll ? 2 * self::SCROLL_W : 0);
+        for ($i = $top; $i < $top + $visible; $i++) {
+            list($caption, $checked, $group) = $items[$i];
+            $item_y = $y + self::MENU_PAD + ($i - $top) * self::MENU_ITEM_H;
+            $selected = $i === (int)$menu['sel'];
+            if ($selected) {
+                self::add_plate($defs, $item_x, $item_y, $item_w, self::MENU_ITEM_H, self::BTN_RADIUS, true);
+            } else if ($group && $i > $top) {
+                $defs[] = GComps_Factory::get_rect_def(GComp_Geom::place_top_left($item_w - 2 * self::MENU_TEXT_PAD, 2,
+                    $item_x + self::MENU_TEXT_PAD, $item_y - 1), null, self::MENU_SEP_COLOR);
+            }
+            if ($checked) {
+                $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left(self::MENU_CHECK, self::MENU_CHECK,
+                    $x + self::MENU_TEXT_PAD, $item_y + (self::MENU_ITEM_H - self::MENU_CHECK) / 2), null,
+                    get_image_path(self::MENU_CHECK_URL), true);
+            }
+            $defs[] = self::make_centered_label($caption, $x + $text_x, $item_y - self::BTN_TEXT_UP,
+                $item_w - ($text_x - self::MENU_PAD) - self::MENU_TEXT_PAD, self::MENU_ITEM_H,
+                $selected ? self::ON_ACCENT_COLOR : self::TEXT1_COLOR, self::TEXT_SIZE, HALIGN_LEFT);
+        }
+
+        if ($scroll) {
+            $track_h = $h - 2 * self::MENU_PAD;
+            $bar_x = $x + $w - self::MENU_PAD - self::SCROLL_W;
+            $thumb_h = max(20, (int)($track_h * $visible / $count));
+            $thumb_y = (int)(($track_h - $thumb_h) * $top / max(1, $count - $visible));
+            $defs[] = GComps_Factory::get_rect_def(GComp_Geom::place_top_left(self::SCROLL_W, $track_h, $bar_x, $y + self::MENU_PAD),
+                null, self::SCROLL_TRACK_COLOR);
+            $defs[] = GComps_Factory::get_rect_def(GComp_Geom::place_top_left(self::SCROLL_W, $thumb_h, $bar_x, $y + self::MENU_PAD + $thumb_y),
+                null, self::SCROLL_THUMB_COLOR);
         }
     }
 
@@ -609,13 +815,19 @@ class Vod_Series_Card_View
      * @param int $w at least 2 * $radius
      * @param int $h at least 2 * $radius
      * @param int $radius 12, the radius of the card_circle_* images
-     * @param bool $accent the accent colour, else the surface one
+     * @param bool|string $accent true - the accent colour, false - the surface one, 'menu' - the opaque one of a menu
      * @return void
      */
     protected static function add_plate(&$defs, $x, $y, $w, $h, $radius, $accent)
     {
-        $color = $accent ? self::ACCENT_COLOR : self::SURFACE_COLOR;
-        $circle = get_image_path('card_circle_' . ($accent ? 'accent' : 'surface') . "_$radius.png");
+        if ($accent === 'menu') {
+            $kind = 'menu';
+            $color = self::MENU_COLOR;
+        } else {
+            $kind = $accent ? 'accent' : 'surface';
+            $color = $accent ? self::ACCENT_COLOR : self::SURFACE_COLOR;
+        }
+        $circle = get_image_path("card_circle_{$kind}_$radius.png");
         $d = 2 * $radius;
 
         if ($w > $d) {
