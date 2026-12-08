@@ -171,7 +171,9 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV, TR::t('add_to_favorite'));
         $actions[GUI_EVENT_KEY_D_BLUE] = $add_to_favorite;
         $actions[GUI_EVENT_KEY_DUNE] = $add_to_favorite;
-        $actions[GUI_EVENT_KEY_C_YELLOW] = User_Input_Handler_Registry::create_action($this, ACTION_SHOW_SEARCH_DLG, TR::t('search'));
+        // the search history with its new search, as the yellow key of the catalog
+        $actions[GUI_EVENT_KEY_C_YELLOW] = Action_Factory::open_folder(
+            Default_Dune_Plugin::get_group_media_url_str(VOD_SEARCH_GROUP_ID), TR::t(VOD_SEARCH_GROUP_CAPTION));
 
         // the rows view has the filter here, "add to list" is in the popup menu there
         if ($is_rows_view) {
@@ -273,23 +275,6 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
 
             case ACTION_OPEN_FOLDER:
                 return $this->make_open_card_action($movie);
-
-            case ACTION_SHOW_SEARCH_DLG:
-                $defs = array();
-                Control_Factory::add_text_field($defs, $this, ACTION_NEW_SEARCH, '', $movie->name,
-                    false, false, true, true, Control_Factory::DLG_MAX_CONTROLS_WIDTH, false, true);
-                Control_Factory::add_vgap($defs, 500);
-                return Action_Factory::show_dialog($defs, TR::t('search'));
-
-            case ACTION_NEW_SEARCH:
-                $search_string = $user_input->{ACTION_NEW_SEARCH};
-                $this->plugin->arrange_settings_values(VOD_SEARCH_LIST, $search_string, Ordered_Array::TOP);
-                return Action_Factory::close_dialog_and_run(
-                    Action_Factory::invalidate_folders(
-                        array(Default_Dune_Plugin::get_group_media_url_str(VOD_SEARCH_GROUP_ID)),
-                        static::make_search_action($this->plugin, $search_string, TR::t('search__1', $search_string))
-                    )
-                );
 
             case ACTION_ADD_FAV:
                 $is_in_favorites = $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie_id);
