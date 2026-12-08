@@ -494,7 +494,7 @@
           }
         ],
         "playlist_mirrors": {
-          "epg.one": "http://epg.one",
+          "epg.one": "http://cdn.epg.one",
           "github": "https://raw.githubusercontent.com/KocourKuba/epgone_mirror/master/playlists"
         },
         "playlists": {

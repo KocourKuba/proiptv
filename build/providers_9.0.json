@@ -165,12 +165,12 @@
   "xmltv_sources": {
     "iEdem/iLook": {
       "name": "iEdem/iLook",
-      "url_path": "http://epg.one/epg2.xml.gz",
+      "url_path": "http://cdn.epg.one/epg2.xml.gz",
       "cache_time": "auto"
     },
     "iEdem/iLook (square icons)": {
       "name": "iEdem/iLook (square icons)",
-      "url_path": "http://epg.one/epg.xml.gz",
+      "url_path": "http://cdn.epg.one/epg.xml.gz",
       "cache_time": "auto"
     },
     "Iptvx.One": {
@@ -564,7 +564,7 @@
           }
         ],
         "playlist_mirrors": {
-          "epg.one": "http://epg.one",
+          "epg.one": "http://cdn.epg.one",
           "github": "https://raw.githubusercontent.com/KocourKuba/epgone_mirror/master/playlists"
         },
         "playlists": {
