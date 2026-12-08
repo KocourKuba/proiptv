@@ -75,7 +75,7 @@ class Vod_Series_Card_View
     const DESC_MAX_LINES = 100;
     // the lines of the details: 'Year:', 'Country:', ..., a long value goes on under itself
     const DETAIL_STEP = 40;
-    const DETAIL_GAP = 12;
+    const DETAIL_GAP = 16;
     const SCROLL_W = 4;
     const SCROLL_TRACK_COLOR = '#FFFFFF30';
     const SCROLL_THUMB_COLOR = '#FFFFFFC0';
@@ -152,6 +152,8 @@ class Vod_Series_Card_View
     const MENU_CHECK_GAP = 12;
     const MENU_MIN_W = 300;
     const MENU_COLOR = '#262626FF';
+    // the plates of the key hints in the info of the rows: a translucent colour is shown much dimmer there
+    const HINT_PLATE_COLOR = '#363636FF';
     const MENU_SEP_COLOR = '#FFFFFF30';
     const MENU_CHECK_URL = 'check.png';
 
@@ -208,7 +210,8 @@ class Vod_Series_Card_View
         list($value_x, $details) = self::get_details_layout($data);
         foreach ($details as $detail) {
             list($label, $lines) = $detail;
-            $defs[] = self::make_label($label, $x, $y, $value_x - self::DETAIL_GAP, self::HIGHLIGHT_COLOR, self::TEXT_SIZE);
+            // the box reaches the values: a label a few pixels wider than estimated is not cut
+            $defs[] = self::make_label($label, $x, $y, $value_x, self::HIGHLIGHT_COLOR, self::TEXT_SIZE);
             foreach ($lines as $line) {
                 $defs[] = self::make_label($line, $x + $value_x, $y, self::TEXT_W - $value_x, self::TEXT2_COLOR, self::TEXT_SIZE);
                 $y += self::DETAIL_STEP;
@@ -410,9 +413,14 @@ class Vod_Series_Card_View
      */
     protected static function get_details_layout($data)
     {
+        // the values start after the longest label of the lines shown: a missing value (the length of a series)
+        // does not push the others away, the width of each language's labels is measured
         $label_w = 0;
         foreach ($data['details'] as $detail) {
-            $label_w = max($label_w, Text_Width::get($detail[0], self::TEXT_SIZE));
+            if ((string)$detail[1] !== '') {
+                // the plain width of the font: the margin of the wrapping estimate would only widen the gap
+                $label_w = max($label_w, Text_Width::get($detail[0], self::TEXT_SIZE, true));
+            }
         }
         $value_x = $label_w + self::DETAIL_GAP;
 
@@ -815,14 +823,18 @@ class Vod_Series_Card_View
      * @param int $w at least 2 * $radius
      * @param int $h at least 2 * $radius
      * @param int $radius 12, the radius of the card_circle_* images
-     * @param bool|string $accent true - the accent colour, false - the surface one, 'menu' - the opaque one of a menu
+     * @param bool|string $accent true - the accent colour, false - the surface one, 'menu' - the opaque one of a menu,
+     *                            'hint' - the one of the key hints in the rows info
      * @return void
      */
-    protected static function add_plate(&$defs, $x, $y, $w, $h, $radius, $accent)
+    public static function add_plate(&$defs, $x, $y, $w, $h, $radius, $accent)
     {
         if ($accent === 'menu') {
             $kind = 'menu';
             $color = self::MENU_COLOR;
+        } else if ($accent === 'hint') {
+            $kind = 'hint';
+            $color = self::HINT_PLATE_COLOR;
         } else {
             $kind = $accent ? 'accent' : 'surface';
             $color = $accent ? self::ACCENT_COLOR : self::SURFACE_COLOR;

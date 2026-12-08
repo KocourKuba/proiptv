@@ -642,7 +642,7 @@ class Starnet_Epfs_Handler
     }
 
     /**
-     * Media libraries of the strip: the own library (of the active playlist, when it is shown) first. With the
+     * Media libraries of the strip: the own library (of the active playlist, when it has VOD) first. With the
      * option "show all media libraries" on, the other shown libraries follow in the order of the show settings
      * dialog (user's choice, 2026-11-29)
      *
@@ -656,7 +656,9 @@ class Starnet_Epfs_Handler
         $libraries = array();
         $own_id = $plugin->get_active_playlist_id();
         $own_id = is_null($own_id) ? null : (string)$own_id;
-        if (!is_null($own_id) && !empty($cfg[$own_id])) {
+        // the own library is always shown as "Media library": the ticks of the show settings choose only the
+        // libraries of the other playlists (a playlist unticked there and made active lost its library)
+        if (!is_null($own_id) && isset($cfg[$own_id])) {
             $libraries[] = $own_id;
         }
 

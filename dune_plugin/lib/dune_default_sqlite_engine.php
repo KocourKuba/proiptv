@@ -1016,6 +1016,16 @@ class Dune_Default_Sqlite_Engine
     }
 
     /**
+     * The settings db of a playlist is open: it is not before the first playlist is added and loaded
+     *
+     * @return bool
+     */
+    public function is_playlist_settings_open()
+    {
+        return !empty($this->sql_playlist_settings);
+    }
+
+    /**
      * Get settings for selected playlist
      *
      * @param string $name

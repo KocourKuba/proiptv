@@ -110,7 +110,10 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     const ROWS_ART_MASK = 'vod_rows_mask.png';
     // the icon of a color key hint (img/*.png 48x48 or 50x50)
     const HINT_ICON_SIZE = 34;
-    const HINT_GAP = 30;
+    const HINT_GAP = 16;
+    // the transparent border around the key in the image of a color key (52x50)
+    const HINT_KEY_BORDER = 8;
+    const HINT_KEY_GAP = 8;
 
     /**
      * Movies of the rows view: media url string of the list, Short_Movie[] in the list order,
@@ -1473,7 +1476,9 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      */
     protected function get_view_key_hint()
     {
-        return array(PaneParams::fav_button_red, get_image_path($this->is_compact_view() ? 'view_full.png' : 'view_compact.png'), '');
+        $compact = $this->is_compact_view();
+        return array(PaneParams::fav_button_red, get_image_path($compact ? 'view_full.png' : 'view_compact.png'), '',
+            get_image_path($compact ? 'view_compact.png' : 'view_full.png'));
     }
 
     /**
@@ -1485,14 +1490,15 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     protected function get_favorite_key_hint($movie)
     {
         $in_favorites = $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie->id);
-        return array(PaneParams::fav_button_blue, get_image_path($in_favorites ? 'fav_on.png' : 'fav_off.png'), '');
+        return array(PaneParams::fav_button_blue, get_image_path($in_favorites ? 'fav_on.png' : 'fav_off.png'), '',
+            get_image_path($in_favorites ? 'fav_off.png' : 'fav_on.png'));
     }
 
     /**
      * Key images with the icons and captions in one line
      *
      * @param array $defs
-     * @param array $hints list of array(key image or '', icon or '', caption or '')
+     * @param array $hints list of array(key image or '', icon or '', caption or '' [, icon of the other state])
      * @param int $y
      * @return void
      */
@@ -1501,13 +1507,38 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         $x = 0;
         foreach ($hints as $hint) {
             list($key, $icon, $caption) = $hint;
+            // every hint on a plate as the buttons of the movie card. The key image has a transparent border of
+            // HINT_KEY_BORDER: it starts at the edge of the plate, the key itself after the padding
+            $text_width = $caption === '' ? 0 : Text_Width::get($caption, PaneParams::fav_btn_font_size);
+            $plate_w = self::HINT_KEY_BORDER;
+            if ($key !== '') {
+                $plate_w = PaneParams::fav_btn_width - self::HINT_KEY_BORDER + self::HINT_KEY_GAP;
+            }
+            if ($icon !== '') {
+                $plate_w += self::HINT_ICON_SIZE + ($caption !== '' ? 10 : 0);
+            }
+            $plate_w += $text_width + self::HINT_KEY_BORDER + ($caption !== '' ? 4 : 0);
+            Vod_Series_Card_View::add_plate($defs, $x, $y, $plate_w, PaneParams::fav_btn_height,
+                Vod_Series_Card_View::BTN_RADIUS, 'hint');
+            $plate_x = $x;
+
             if ($key !== '') {
                 $defs[] = GComps_Factory::get_image_def(
                     GComp_Geom::place_top_left(PaneParams::fav_btn_width, PaneParams::fav_btn_height, $x, $y), null, $key);
-                $x += PaneParams::fav_btn_width + 1;
+                $x += PaneParams::fav_btn_width - self::HINT_KEY_BORDER + self::HINT_KEY_GAP;
+            } else {
+                $x += self::HINT_KEY_BORDER;
             }
 
             if ($icon !== '') {
+                if (isset($hint[3])) {
+                    // after the shell rereads the epfs files it loads only the images of the info shown right after a
+                    // move of the focus (device, r25): the icon of the other state is sent too, invisible, so that the
+                    // info after the key finds it loaded
+                    $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left(self::HINT_ICON_SIZE, self::HINT_ICON_SIZE,
+                        $x, $y + (PaneParams::fav_btn_height - self::HINT_ICON_SIZE) / 2), null, $hint[3],
+                        false, true, null, null, null, 0);
+                }
                 $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left(self::HINT_ICON_SIZE, self::HINT_ICON_SIZE,
                     $x, $y + (PaneParams::fav_btn_height - self::HINT_ICON_SIZE) / 2), null, $icon);
                 $x += self::HINT_ICON_SIZE;
@@ -1517,12 +1548,10 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             }
 
             if ($caption !== '') {
-                $text_width = Text_Width::get($caption, PaneParams::fav_btn_font_size);
-                $defs[] = GComps_Factory::label(GComp_Geom::place_top_left($text_width, -1, $x, $y - 4), null,
+                $defs[] = GComps_Factory::label(GComp_Geom::place_top_left($text_width + 4, -1, $x, $y - 4), null,
                     $caption, 1, PaneParams::fav_btn_font_color, PaneParams::fav_btn_font_size);
-                $x += $text_width;
             }
-            $x += self::HINT_GAP;
+            $x = $plate_x + $plate_w + self::HINT_GAP;
         }
     }
 

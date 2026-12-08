@@ -30,6 +30,7 @@ require_once 'lib/epfs/rows_factory.php';
 require_once 'lib/epfs/rows_json_writer.php';
 require_once 'lib/gcomps_factory.php';
 require_once 'lib/user_input_handler_registry.php';
+require_once 'screens_vod/vod_series_card_view.php';
 
 class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
 {
@@ -59,6 +60,13 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
     private $show_continues = true;
 
     private $toggle_move = false;
+
+    // the key hints of favorites are icons of this size
+    const HINT_ICON_SIZE = 34;
+    const HINT_GAP = 16;
+    // the transparent border around the key in the image of a color key (52x50)
+    const HINT_KEY_BORDER = 8;
+    const HINT_KEY_GAP = 8;
 
     /**
      * Constants of RowsItemsParams, read once through reflection and reused.
@@ -198,8 +206,19 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             $media_url = MediaURL::decode();
         }
 
-        $fav_id = $this->plugin->get_fav_id();
         $control_id = $user_input->control_id;
+
+        // php_server may have been started by the media libraries strip: the TV playlist of this process is not
+        // loaded yet and the info, the popup menu, the favorites query its db. A playlist that has just failed
+        // to load is not downloaded again on every key.
+        if (!$this->plugin->is_channels_loaded() && !$this->plugin->is_channels_load_failed()
+            && !in_array($control_id, array(GUI_EVENT_TIMER, ACTION_RELOAD, ACTION_SHORTCUT, ACTION_EMPTY))) {
+            hd_debug_print("TV playlist is not loaded, it is loaded for '$control_id'");
+            $this->plugin->load_channels($plugin_cookies);
+        }
+
+        // the timer of a fresh process comes before the playlist is loaded (it reloads the entry handler)
+        $fav_id = $this->plugin->is_playlist_settings_open() ? $this->plugin->get_fav_id() : null;
 
         switch ($control_id) {
             case GUI_EVENT_TIMER:
@@ -271,18 +290,27 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 // Only the action map and the info panel depend on this flag -
                 // not one row of the pane. Rebuilding the whole epfs file for
                 // it costs seconds on a large playlist, so just swap the
-                // behaviour; the info panel is re-requested on its own.
+                // behaviour. The shell keeps the info of a tile and does not redraw an info sent with a key: the
+                // cleared cache makes it request the info of the focused channel again, with the key hints of the
+                // new mode
                 $this->toggle_move = !$this->toggle_move;
-                return Action_Factory::change_behaviour($this->do_get_action_map());
+                return Action_Factory::clear_rows_info_cache(Action_Factory::change_behaviour($this->do_get_action_map()));
 
             case ACTION_ITEM_UP:
             case ACTION_ITEM_DOWN:
             case ACTION_ITEM_TOP:
             case ACTION_ITEM_BOTTOM:
                 hd_debug_print(json_format_unescaped($media_url), true);
-                if ($media_url->{PARAM_GROUP_ID} == $fav_id) {
+                $group_id = safe_get_value($media_url, PARAM_GROUP_ID);
+                if ($group_id == $fav_id) {
                     $this->plugin->change_tv_favorites($control_id, $media_url->{PARAM_CHANNEL_ID});
                     return Action_Factory::invalidate_epfs_folders($plugin_cookies);
+                }
+
+                // the yellow key in a row of a regular category: the channel search
+                if (($control_id === ACTION_ITEM_DOWN || $control_id === ACTION_ITEM_BOTTOM)
+                    && self::is_regular_group_id($group_id, $fav_id)) {
+                    return $this->plugin->new_search($this);
                 }
                 break;
 
@@ -684,6 +712,35 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
     protected static function is_search_group_id($group_id)
     {
         return is_string($group_id) && strncmp($group_id, self::SEARCH_GROUP_ID, strlen(self::SEARCH_GROUP_ID)) === 0;
+    }
+
+    /**
+     * The search item of a popup menu: in a regular category the yellow key opens the search, the item tells it
+     *
+     * @param MediaURL $media_url the selected channel or row
+     * @param string $fav_id the favorites group of the playlist
+     * @return string
+     */
+    protected static function get_search_caption($media_url, $fav_id)
+    {
+        return self::is_regular_group_id(safe_get_value($media_url, PARAM_GROUP_ID), $fav_id)
+            ? TR::t('search_yellow') : TR::t('search');
+    }
+
+    /**
+     * A row of a category of the playlist (all channels included): not the favorites, the history, the changed
+     * channels or a search result
+     *
+     * @param string|null $group_id
+     * @param string $fav_id the favorites group of the playlist
+     * @return bool
+     */
+    protected static function is_regular_group_id($group_id, $fav_id)
+    {
+        return is_string($group_id) && $group_id !== '' && $group_id !== $fav_id
+            && $group_id !== TV_FAV_GROUP_ID && $group_id !== TV_FAV_COMMON_GROUP_ID
+            && $group_id !== TV_HISTORY_GROUP_ID && $group_id !== TV_CHANGED_CHANNELS_GROUP_ID
+            && !self::is_search_group_id($group_id);
     }
 
     /**
@@ -1501,7 +1558,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 }
 
                 $lines = min(2, count($lines));
-                $geom = GComp_Geom::place_top_left(PaneParams::info_width + 100, PaneParams::prog_item_height, 0, $next_pos_y + ($lines > 1 ? 20 : 0));
+                $geom = GComp_Geom::place_top_left(PaneParams::info_width, PaneParams::prog_item_height, 0, $next_pos_y + ($lines > 1 ? 20 : 0));
                 $defs[] = GComps_Factory::label($geom,
                     null,
                     $prog_title,
@@ -1541,13 +1598,12 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
         );
 
         $dx_icon = 53;
-        $dx_text = 108;
         $dy_icon = 530;
         $dy_txt = $dy_icon - 4;
         $dx = 0;
         hd_debug_print("newUI: $group_id");
         $in_fav = $this->plugin->is_channel_in_order($fav_id, $channel_id);
-        if ($group_id === TV_HISTORY_GROUP_ID || $group_id === TV_ALL_CHANNELS_GROUP_ID || $group_id === TV_CHANGED_CHANNELS_GROUP_ID) {
+        if ($group_id === TV_CHANGED_CHANNELS_GROUP_ID) {
             // blue button image (D)
             $defs[] = GComps_Factory::get_image_def(GComp_Geom::place_top_left(PaneParams::fav_btn_width, PaneParams::fav_btn_height, $dx, $dy_icon),
                 null,
@@ -1555,117 +1611,67 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             );
             $dx += $dx_icon;
 
-            if ($group_id === TV_CHANGED_CHANNELS_GROUP_ID) {
-                $btn_label = TR::t('clear_changed');
-            } else {
-                $btn_label =  $in_fav ? TR::t('delete_from_favorite') : TR::t('add_to_favorite');
-            }
-
             $defs[] = GComps_Factory::label(GComp_Geom::place_top_left(PaneParams::info_width, -1, $dx, $dy_txt), // label
                 null,
-                $btn_label,
+                TR::t('clear_changed'),
                 1,
                 PaneParams::fav_btn_font_color,
                 PaneParams::fav_btn_font_size
             );
         } else {
+            // the keys with icons instead of captions: the red key switches the mode of moving in favorites, the
+            // green and yellow ones move by one place or to the edge (a key that cannot move the channel is dimmed),
+            // the blue one adds to favorites or removes from them
+            $hints = array();
             if ($group_id === $fav_id) {
                 $order = $this->plugin->get_channels_order($group_id);
                 $is_first_channel = ($channel_id === reset($order));
-                // red button image (A) 52x50
-                $defs[] = GComps_Factory::get_image_def(
-                    GComp_Geom::place_top_left(PaneParams::fav_btn_width, PaneParams::fav_btn_height, $dx, $dy_icon),
-                    null,
-                    PaneParams::fav_button_red,
-                    false,
-                    true,
-                    null,
-                    null,
-                    null,
-                    255
-                );
-                $dx += $dx_icon;
-
-                // red button text
-                $defs[] = GComps_Factory::label(
-                    GComp_Geom::place_top_left(PaneParams::info_width, -1, $dx, $dy_txt), // label
-                    null,
-                    TR::t('toggle_move'),
-                    1,
-                    PaneParams::fav_btn_font_color,
-                    PaneParams::fav_btn_font_size
-                );
-                $dx += $dx_text;
-
-                // green button image (B) 52x50
-                $defs[] = GComps_Factory::get_image_def(
-                    GComp_Geom::place_top_left(PaneParams::fav_btn_width, PaneParams::fav_btn_height, $dx, $dy_icon),
-                    null,
-                    PaneParams::fav_button_green,
-                    false,
-                    true,
-                    null,
-                    null,
-                    null,
-                    $is_first_channel ? 99 : 255
-                );
-                $dx += $dx_icon;
-
-                // green button text
-                $defs[] = GComps_Factory::label(
-                    GComp_Geom::place_top_left(PaneParams::info_width, -1, $dx, $dy_txt), // label
-                    null,
-                    $this->toggle_move ? TR::t('top') : TR::t('left'),
-                    1,
-                    $is_first_channel ? PaneParams::fav_btn_disabled_font_color : PaneParams::fav_btn_font_color,
-                    PaneParams::fav_btn_font_size
-                );
-                $dx += $dx_text;
-
                 $is_last_channel = ($channel_id === end($order));
-                // yellow button image (C)
+                $hints[] = array(PaneParams::fav_button_red, 'move.png', null, false);
+                $hints[] = array(PaneParams::fav_button_green,
+                    $this->toggle_move ? 'arrow_begin_btn.png' : 'arrow_left_btn.png',
+                    $this->toggle_move ? 'arrow_left_btn.png' : 'arrow_begin_btn.png',
+                    $is_first_channel);
+                $hints[] = array(PaneParams::fav_button_yellow,
+                    $this->toggle_move ? 'arrow_end_btn.png' : 'arrow_right_btn.png',
+                    $this->toggle_move ? 'arrow_right_btn.png' : 'arrow_end_btn.png',
+                    $is_last_channel);
+            } else if (self::is_regular_group_id($group_id, $fav_id)) {
+                $hints[] = array(PaneParams::fav_button_yellow, 'search.png', null, false);
+            }
+            $hints[] = array(PaneParams::fav_button_blue,
+                $in_fav ? 'fav_on.png' : 'fav_off.png',
+                $in_fav ? 'fav_off.png' : 'fav_on.png',
+                false);
+
+            // every key with its icon on a plate as the buttons of the movie card. The key image has a transparent
+            // border of HINT_KEY_BORDER: it starts at the edge of the plate, the key itself after the padding
+            $icon_dy = $dy_icon + (PaneParams::fav_btn_height - self::HINT_ICON_SIZE) / 2;
+            $icon_dx = PaneParams::fav_btn_width - self::HINT_KEY_BORDER + self::HINT_KEY_GAP;
+            $plate_w = $icon_dx + self::HINT_ICON_SIZE + self::HINT_KEY_BORDER;
+            foreach ($hints as $hint) {
+                list($key, $icon, $other_icon, $disabled) = $hint;
+                Vod_Series_Card_View::add_plate($defs, $dx, $dy_icon, $plate_w, PaneParams::fav_btn_height,
+                    Vod_Series_Card_View::BTN_RADIUS, 'hint');
+                if ($other_icon !== null) {
+                    // after the shell rereads the epfs files it loads only the images of the info shown right after
+                    // a move of the focus (device, r25): the icon of the other state is sent too, invisible, so that
+                    // the info of the next state finds it loaded
+                    $defs[] = GComps_Factory::get_image_def(
+                        GComp_Geom::place_top_left(self::HINT_ICON_SIZE, self::HINT_ICON_SIZE, $dx + $icon_dx, $icon_dy),
+                        null, get_image_path($other_icon), false, true, null, null, null, 0);
+                }
+
+                $alpha = $disabled ? 99 : 255;
                 $defs[] = GComps_Factory::get_image_def(
                     GComp_Geom::place_top_left(PaneParams::fav_btn_width, PaneParams::fav_btn_height, $dx, $dy_icon),
-                    null,
-                    PaneParams::fav_button_yellow,
-                    1,
-                    false,
-                    null,
-                    null,
-                    null,
-                    $is_last_channel ? 99 : 255
-                );
-                $dx += $dx_icon;
+                    null, $key, false, true, null, null, null, $alpha);
 
-                // yellow button text
-                $defs[] = GComps_Factory::label(
-                    GComp_Geom::place_top_left(PaneParams::info_width, -1, $dx, $dy_txt), // label
-                    null,
-                    $this->toggle_move ? TR::t('bottom') : TR::t('right'),
-                    1,
-                    $is_last_channel ? PaneParams::fav_btn_disabled_font_color : PaneParams::fav_btn_font_color,
-                    PaneParams::fav_btn_font_size
-                );
-                $dx += $dx_text;
+                $defs[] = GComps_Factory::get_image_def(
+                    GComp_Geom::place_top_left(self::HINT_ICON_SIZE, self::HINT_ICON_SIZE, $dx + $icon_dx, $icon_dy),
+                    null, get_image_path($icon), false, true, null, null, null, $alpha);
+                $dx += $plate_w + self::HINT_GAP;
             }
-
-            // blue button image (D)
-            $defs[] = GComps_Factory::get_image_def(
-                GComp_Geom::place_top_left(PaneParams::fav_btn_width, PaneParams::fav_btn_height, $dx, $dy_icon),
-                null,
-                PaneParams::fav_button_blue
-            );
-            $dx += $dx_icon;
-
-            // blue button text
-            $defs[] = GComps_Factory::label(
-                GComp_Geom::place_top_left(PaneParams::info_width, -1, $dx, $dy_txt), // label
-                null,
-                $in_fav ? TR::t('delete_from_favorite') : TR::t('add_to_favorite'),
-                1,
-                PaneParams::fav_btn_font_color,
-                PaneParams::fav_btn_font_size
-            );
         }
 
         ///////////// Enclosing panel ////////////////
@@ -1779,7 +1785,8 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                 $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, $action, $caption, PaneParams::fav_button_blue);
             }
 
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($this->plugin->new_search($this), TR::t('search'), 'search.png');
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($this->plugin->new_search($this),
+                self::get_search_caption($media_url, $fav_id), 'search.png');
         } else if (self::is_search_group_id(safe_get_value($media_url, COLUMN_GROUP_ID))) {
             // popup menu for the row of a search folder: nothing to edit there
             $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($this->plugin->new_search($this), TR::t('new_search'), 'search.png');
@@ -1795,7 +1802,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             }
 
             $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($this->plugin->new_search($this),
-                TR::t('search'), 'search.png');
+                self::get_search_caption($media_url, $fav_id), 'search.png');
 
             $menu_items[] = Control_Factory::menu_separator();
 

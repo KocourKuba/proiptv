@@ -71,11 +71,14 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
         Control_Factory::add_image_button($defs, $this, self::CONTROL_HISTORY_CHANGE_FOLDER,
             TR::t('setup_history_folder_path'), $display_path, $folder_icon);
 
-        Control_Factory::add_image_button($defs, $this, self::CONTROL_COPY_TO_DATA,
-            TR::t('setup_copy_to_data'), TR::t('apply'), $refresh_icon);
+        // copying between the selected folder and the plugin folder makes sense only when they differ
+        if ($history_path !== get_slash_trailed_path(get_data_path(HISTORY_SUBDIR))) {
+            Control_Factory::add_image_button($defs, $this, self::CONTROL_COPY_TO_DATA,
+                TR::t('setup_copy_to_data'), TR::t('apply'), $refresh_icon);
 
-        Control_Factory::add_image_button($defs, $this, self::CONTROL_COPY_TO_PLUGIN,
-            TR::t('setup_copy_to_plugin'), TR::t('apply'), $refresh_icon);
+            Control_Factory::add_image_button($defs, $this, self::CONTROL_COPY_TO_PLUGIN,
+                TR::t('setup_copy_to_plugin'), TR::t('apply'), $refresh_icon);
+        }
 
         //////////////////////////////////////
         // XMLTV cache dir
@@ -146,10 +149,12 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
                 $history_path = $this->plugin->get_history_path();
                 $default_path = get_slash_trailed_path(get_data_path(HISTORY_SUBDIR));
                 hd_debug_print("copy to: $history_path");
+                if ($history_path === $default_path) {
+                    // the copy buttons are not shown for the default folder
+                    break;
+                }
+
                 try {
-                    if ($history_path === $default_path) {
-                        throw new Exception("Cannot copy $history_path to itself!\nPlease change folder to other than default.");
-                    }
                     HD::copy_data($default_path, "/_" . PARAM_TV_HISTORY_ITEMS . "$/", $history_path);
                     $post_action = Action_Factory::show_title_dialog(TR::t('information'), TR::t('setup_copy_done'));
                 } catch (Exception $ex) {
@@ -162,10 +167,12 @@ class Starnet_Setup_Folders_Screen extends Abstract_Controls_Screen
                 $history_path = $this->plugin->get_history_path();
                 $default_path = get_slash_trailed_path(get_data_path(HISTORY_SUBDIR));
                 hd_debug_print("copy to: $default_path");
+                if ($history_path === $default_path) {
+                    // the copy buttons are not shown for the default folder
+                    break;
+                }
+
                 try {
-                    if ($history_path === $default_path) {
-                        throw new Exception("Cannot copy $history_path to itself!");
-                    }
                     HD::copy_data($history_path, '/_' . PARAM_TV_HISTORY_ITEMS . '$/', $default_path);
                     $post_action = Action_Factory::show_title_dialog(TR::t('information'), TR::t('setup_copy_done'));
                 } catch (Exception $ex) {

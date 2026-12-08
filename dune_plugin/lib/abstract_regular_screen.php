@@ -88,7 +88,8 @@ abstract class Abstract_Regular_Screen extends Abstract_Screen
      */
     protected function load_folder_view_index()
     {
-        if ($this->view_idx_local) {
+        // screens of the first setup (file chooser, providers list) are shown before any playlist is loaded
+        if ($this->view_idx_local && $this->plugin->is_playlist_settings_open()) {
             return $this->plugin->get_setting(static::ID . "_view_idx", 0);
         }
 
@@ -101,7 +102,7 @@ abstract class Abstract_Regular_Screen extends Abstract_Screen
      */
     protected function save_folder_view_index($idx)
     {
-        if ($this->view_idx_local) {
+        if ($this->view_idx_local && $this->plugin->is_playlist_settings_open()) {
             $this->plugin->set_setting(static::ID . "_view_idx", $idx);
         } else {
             $this->plugin->set_parameter(static::ID . "_view_idx", $idx);

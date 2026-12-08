@@ -1114,6 +1114,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $base_name = $this->get_playlist_cache_filepath(true);
         $m3u_file = $base_name . '.m3u8';
         $m3u_db_file = $base_name . '.db';
+        // init_playlist_db() may call this twice: an error of the first call must not be added to the second one
+        Dune_Last_Error::clear_last_error(LAST_ERROR_PLAYLIST);
         try {
             $playlist_id = $this->get_active_playlist_id();
             if (!$this->is_playlist_entry_exist($playlist_id)) {
@@ -1206,6 +1208,11 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                         $logfile = "Copy error: " . $errors['type'] . "\n" . $errors['message'];
                     }
                 } else {
+                    // "direct url" chosen but the url is not entered: the request is never sent
+                    if ($provider->GetPlaylistIptvId() === DIRECT_PLAYLIST_ID && trim((string)$provider->GetPlaylistIptvUrl()) === '') {
+                        throw new Exception(TR::load('err_empty_playlist_url'));
+                    }
+
                     if (!$provider->request_provider_token()) {
                         throw new Exception('Unable to get provider info to download: ' . json_encode($playlist_params));
                     }
@@ -4983,13 +4990,14 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      */
     public function init_vod_context($force = false)
     {
+        // the active playlist id is read from the params db: a fresh php process has none open yet
+        $this->init_plugin();
         $playlist_id = $this->get_active_playlist_id();
         if (!$force && $this->vod_context !== null && $this->vod_context->playlist_id === $playlist_id) {
             return $this->vod_context->enabled;
         }
 
         hd_debug_print(null, true);
-        $this->init_plugin();
 
         // the settings db of the active playlist is shared with TV, it is already inited if TV is loaded
         $playlist_id = $this->get_active_playlist_id();
@@ -5307,6 +5315,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      */
     public function select_vod_playlist($playlist_id)
     {
+        // the active playlist id is read from the params db: a fresh php process has none open yet
+        $this->init_plugin();
         if (empty($playlist_id) || $playlist_id === $this->get_active_playlist_id()) {
             return $this->init_vod_context();
         }
@@ -5316,7 +5326,6 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         hd_debug_print("Select VOD of playlist: $playlist_id");
-        $this->init_plugin();
         $context = $this->get_vod_context($playlist_id);
         return !is_null($context) && $context->enabled;
     }

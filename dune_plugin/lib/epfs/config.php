@@ -37,7 +37,10 @@ class PaneParams
 	const info_dy					    = 40;
     const pane_width                    = 1790;
     const pane_height                   = 640;
-	const info_width				    = 670;
+	// up to where the video becomes visible through the mask (user's choice): the window starts at 1920 - vod_width = 800,
+	// img/mask.png (1280 px wide, scaled to vod_width) is darker than alpha 200 up to x ~985. The shell puts the info
+	// ~30 px right of info_dx
+	const info_width				    = 855;
 	const info_height				    = 640;
 	const vod_width				        = 1120;
 	const vod_height				    = 630;
@@ -128,8 +131,9 @@ class RowsItemsParams
     const fav_sticker_icon_height	= 36;
     const fav_sticker_bg_color		= '#40404080';
     const fav_sticker_logo_bg_color	= '#FFFFFFFF';
-    const view_total_color	        = '#6A6A6ACF';
-    const view_viewed_color	        = '#EFAA16FF';
+    // as the watched part of the media library posters (Starnet_Vod_Movie_List_Screen::PROGRESS_*_COLOR)
+    const view_total_color	        = '#404040FF';
+    const view_viewed_color	        = '#3CB043FF';
     const view_progress_height      = 10;
     const icon_prop 				= 0.6;
     const icon_prop_sq 				= 1;
