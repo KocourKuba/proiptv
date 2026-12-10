@@ -34,18 +34,6 @@
         "epg_end": "time_to"
       }
     },
-    "iptvx.one": {
-      "json_source": "https://epg.iptvx.one/api/id/{EPG_ID}.json",
-      "parser": {
-        "epg_root": "ch_programme",
-        "epg_name": "title",
-        "epg_desc": "description",
-        "epg_start": "start",
-        "epg_end": "stop",
-        "epg_time_format": "{DAY}-{MONTH}-{YEAR} {HOUR}:{MIN}",
-        "epg_timezone": 3
-      }
-    },
     "itvlive": {
       "json_source": "http://api.itv.live/epg/{EPG_ID}",
       "parser": {
@@ -192,12 +180,12 @@
   "xmltv_sources": {
     "iEdem/iLook": {
       "name": "iEdem/iLook",
-      "url_path": "http://cdn.epg.one/epg2.xml.gz",
+      "url_path": "http://epg.one/epg2.xml.gz",
       "cache_time": "auto"
     },
     "iEdem/iLook (square icons)": {
       "name": "iEdem/iLook (square icons)",
-      "url_path": "http://cdn.epg.one/epg.xml.gz",
+      "url_path": "http://epg.one/epg.xml.gz",
       "cache_time": "auto"
     },
     "Iptvx.One": {
@@ -334,11 +322,6 @@
       "provider_url": "https://1cent.tv/",
       "config": {
         "id_parser": "/^(?<scheme>https?):\\/\\/(?<domain>.+)\\/(?<id>.+)\\/.+\\.m3u8\\?.+$/",
-        "epg_presets": [
-          {
-            "name": "iptvx.one"
-          }
-        ],
         "playlists": {
           "default": {
             "name": "Default",
@@ -653,7 +636,7 @@
           }
         ],
         "playlist_mirrors": {
-          "epg.one": "http://cdn.epg.one",
+          "epg.one": "http://epg.one",
           "github": "https://raw.githubusercontent.com/KocourKuba/epgone_mirror/master/playlists"
         },
         "playlists": {
@@ -771,9 +754,6 @@
           {
             "name": "proiptv",
             "alias": "glanz"
-          },
-          {
-            "name": "iptvx.one"
           }
         ],
         "playlists": {
@@ -962,11 +942,6 @@
       "provider_url": "https://iptv-play.ru/",
       "config": {
         "id_parser": "/^(?<scheme>https?):\\/\\/(?<domain>.+)\\/(?<id>.+)\\/.+$/",
-        "epg_presets": [
-          {
-            "name": "iptvx.one"
-          }
-        ],
         "playlists": {
           "default": {
             "name": "Default",
@@ -1224,11 +1199,6 @@
       "provider_url": "https://nasharu.tv/",
       "api_url": "http://nasharu.tv/iptv",
       "config": {
-        "epg_presets": [
-          {
-            "name": "iptvx.one"
-          }
-        ],
         "playlists": {
           "default": {
             "name": "Default",
@@ -1541,11 +1511,6 @@
       "provider_url": "https://satq.tv/",
       "config": {
         "id_parser": "/^(?<scheme>https?:\\/\\/)(?<domain>.+)\\/(?<id>.+)\\/.+?token=(?<token>.+)$/",
-        "epg_presets": [
-          {
-            "name": "iptvx.one"
-          }
-        ],
         "playlists": {
           "default": {
             "name": "Default",
