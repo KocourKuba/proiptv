@@ -1451,6 +1451,11 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             return null;
         }
 
+        // rows of the epfs cache stay on screen after a failed playlist load, the channels table is gone then
+        if (!$this->plugin->is_playlist_channels_loaded()) {
+            return null;
+        }
+
         $channel_row = $this->plugin->get_channel_info($channel_id);
         if (empty($channel_row)) {
             hd_debug_print("Unknown channel $channel_id");
@@ -1543,13 +1548,8 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
 
             $title = safe_get_value($epg_data, PluginTvEpgProgram::name);
             if (!empty($title)) {
-                $lines = array_slice(explode("\n",
-                    iconv('Windows-1251', 'UTF-8',
-                        wordwrap(iconv('UTF-8', 'Windows-1251',
-                            trim(preg_replace('/([!?])\.+\s*$/', '$1', $title))),
-                            40, "\n", true)
-                    )),
-                    0, 2);
+                // utf-8 wrap: titles may hold chars outside cp1251 ('┊', emoji), iconv to cp1251 fails on them
+                $lines = array_slice(wrap_string_to_array(preg_replace('/([!?])\.+\s*$/', '$1', $title), 40), 0, 2);
 
                 $prog_title = implode("\n", $lines);
 
