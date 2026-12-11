@@ -49,6 +49,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     // must match Desc_Parser::API, the plugin never loads a parser of another level
     const DESC_PARSER_API = 1;
     const DESC_PARSER_END = '// end of Desc_Parser';
+    // downloaded parser is checked for an update once a day, after a failed download again in 12 hours
+    const DESC_PARSER_CACHE_TTL = 86400;
+    const DESC_PARSER_RETRY_TTL = 43200;
     const ARCHIVE_URL_PREFIX = 'https://iptv.proiptv.info/res';
     const ARCHIVE_ID = 'common';
     const PARSE_CONFIG = "%s_parse_config.json";
@@ -1046,6 +1049,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      * Load EPG description parser (rules and the code applying them).
      * The parser is updated on the server without a new plugin release: the newest revision
      * of the downloaded and the installed file is used. Debug build always uses the installed one.
+     * The downloaded copy lives DESC_PARSER_CACHE_TTL; when it expires and the download fails
+     * it is kept for DESC_PARSER_RETRY_TTL more. Without a downloaded copy the installed one is used
+     * and a failed download is retried after DESC_PARSER_RETRY_TTL.
      *
      * @return void
      */
@@ -1059,16 +1065,40 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         if (!HD::get_manifest_info_value('debug')) {
             $installed_rev = self::get_desc_parser_revision(file_get_contents($parser_file));
             $cached_file = get_data_path('desc_parser.php');
-            $url = sprintf(self::DESC_PARSER_URL, self::DESC_PARSER_API);
-            $content = Curl_Wrapper::getInstance()->download_content($url);
-            if (self::get_desc_parser_revision($content) !== false) {
-                // written aside and renamed: a half written file must never be included
-                $tmp_file = "$cached_file.tmp";
-                if (file_put_contents($tmp_file, $content) !== false) {
-                    rename($tmp_file, $cached_file);
-                }
+            $now = time();
+            // without a cached copy the time of the last failed download is kept by this marker
+            $failed_marker = get_data_path('desc_parser.failed');
+            $cached_exists = file_exists($cached_file);
+            if ($cached_exists) {
+                $ttl = self::DESC_PARSER_CACHE_TTL;
+                $age = $now - filemtime($cached_file);
+            } else if (file_exists($failed_marker)) {
+                $ttl = self::DESC_PARSER_RETRY_TTL;
+                $age = $now - filemtime($failed_marker);
             } else {
-                hd_debug_print("Description parser is not available from $url");
+                $ttl = 0;
+                $age = 0;
+            }
+
+            // mtime in the future (clock was not set when it was written) is treated as expired
+            if ($age < 0 || $age >= $ttl) {
+                $url = sprintf(self::DESC_PARSER_URL, self::DESC_PARSER_API);
+                $content = Curl_Wrapper::getInstance()->download_content($url);
+                if (self::get_desc_parser_revision($content) !== false) {
+                    // written aside and renamed: a half written file must never be included
+                    $tmp_file = "$cached_file.tmp";
+                    if (file_put_contents($tmp_file, $content) !== false && rename($tmp_file, $cached_file)) {
+                        if (file_exists($failed_marker)) {
+                            unlink($failed_marker);
+                        }
+                    }
+                } else if ($cached_exists) {
+                    hd_debug_print("Description parser is not available from $url, cached copy kept for 12 hours");
+                    touch($cached_file, $now - self::DESC_PARSER_CACHE_TTL + self::DESC_PARSER_RETRY_TTL);
+                } else {
+                    hd_debug_print("Description parser is not available from $url, next try in 12 hours");
+                    touch($failed_marker, $now);
+                }
             }
 
             $cached_rev = file_exists($cached_file) ? self::get_desc_parser_revision(file_get_contents($cached_file)) : false;
