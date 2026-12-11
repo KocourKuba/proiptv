@@ -35,6 +35,8 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
 
     const ACTION_VOD_PLAYLIST_SELECTED = 'vod_playlist_selected';
     const ACTION_VOD_CATEGORY_MODE_SELECTED = 'vod_category_mode_selected';
+    const ACTION_OPEN_FILTER = 'category_list_open_filter';
+    const ACTION_SHOW_SEARCH = 'category_list_show_search';
 
     /**
      * @inheritDoc
@@ -57,6 +59,18 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
         $actions[GUI_EVENT_KEY_CLEAR] = User_Input_Handler_Registry::create_action($this, ACTION_ITEMS_CLEAR);
         $actions[GUI_EVENT_KEY_POPUP_MENU] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_POPUP_MENU);
 
+        // the filter and the search are keys, not items of the list
+        $filter = $this->plugin->vod->get_special_groups()->get(VOD_FILTER_GROUP_ID);
+        if (!empty($filter) && !$filter[ACTION_DISABLED]) {
+            $actions[GUI_EVENT_KEY_B_GREEN] = User_Input_Handler_Registry::create_action($this, self::ACTION_OPEN_FILTER,
+                TR::t(VOD_FILTER_GROUP_CAPTION));
+        }
+        $search = $this->plugin->vod->get_special_groups()->get(VOD_SEARCH_GROUP_ID);
+        if (!empty($search) && !$search[ACTION_DISABLED]) {
+            $actions[GUI_EVENT_KEY_C_YELLOW] = User_Input_Handler_Registry::create_action($this, self::ACTION_SHOW_SEARCH,
+                TR::t(VOD_SEARCH_GROUP_CAPTION));
+        }
+
         return $actions;
     }
 
@@ -70,12 +84,20 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
             return Action_Factory::invalidate_folders(array(self::make_group_media_url_str(VOD_GROUP_ID)));
         }
 
+        $parent_media_url = MediaURL::decode($user_input->parent_media_url);
+        if ($user_input->control_id === self::ACTION_OPEN_FILTER) {
+            return Starnet_Vod_Filter_Screen::make_show_history_action(safe_get_value($parent_media_url, PARAM_PLAYLIST_ID));
+        }
+
+        if ($user_input->control_id === self::ACTION_SHOW_SEARCH) {
+            return Starnet_Vod_Search_Screen::make_show_history_action(safe_get_value($parent_media_url, PARAM_PLAYLIST_ID));
+        }
+
         if (!isset($user_input->selected_media_url)) {
             hd_debug_print('user input selected media url not set', true);
             return null;
         }
 
-        $parent_media_url = MediaURL::decode($user_input->parent_media_url);
         $selected_media_url = MediaURL::decode($user_input->selected_media_url);
         $group_id = safe_get_value($selected_media_url, COLUMN_GROUP_ID);
 
@@ -243,13 +265,9 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
                             break;
 
                         case VOD_FILTER_GROUP_ID:
-                            $color = DEF_LABEL_TEXT_COLOR_LIGHTGREEN;
-                            $item_detailed_info = TR::t('filters');
-                            break;
-
                         case VOD_SEARCH_GROUP_ID:
-                            $color = DEF_LABEL_TEXT_COLOR_LIGHTGREEN;
-                            $item_detailed_info = TR::t(VOD_SEARCH_GROUP_CAPTION);
+                            // green and yellow keys of the screen
+                            $skip = true;
                             break;
 
                         default:

@@ -200,6 +200,39 @@ class Control_Factory
     }
 
     /**
+     * List button as in the dialogs of the shell (choose_tv_app of shell_ext): the caption is smart label markup
+     * (<text>, <icon>, <gap>) aligned to the left, the button is as high as the line
+     *
+     * @param array &$defs
+     * @param User_Input_Handler $handler
+     * @param string $name
+     * @param string $caption smart label markup, plain text in it must be escaped
+     * @param array|null $add_params
+     * @param int $width
+     * @param int $height
+     * @return void
+     */
+    public static function add_smart_label_button(&$defs, $handler, $name, $caption, $add_params = null,
+                                                  $width = self::DLG_CONTROLS_WIDTH, $height = 44)
+    {
+        $defs[] = array(
+            GuiControlDef::name => $name,
+            GuiControlDef::title => null,
+            GuiControlDef::kind => GUI_CONTROL_BUTTON,
+            GuiControlDef::params => array(
+                'button_caption_centered' => 'no',
+                'button_style' => 'smart_label',
+                'button_height' => $height,
+            ),
+            GuiControlDef::specific_def => array(
+                GuiButtonDef::caption => $caption,
+                GuiButtonDef::width => $width,
+                GuiButtonDef::push_action => self::apply_action($handler, $name, $add_params)
+            ),
+        );
+    }
+
+    /**
      * @param array &$defs
      * @param User_Input_Handler $handler
      * @param string $name

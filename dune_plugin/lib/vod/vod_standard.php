@@ -788,10 +788,11 @@ class vod_standard extends Abstract_Vod
 
     /**
      * @param Starnet_Vod_Filter_Screen $parent
-     * @param int $initial
+     * @param int $initial id of the edited filter, -1 - a new one
+     * @param array|null $add_params params of the apply action: the VOD context and the dialog below it
      * @return array|null
      */
-    public function AddFilterUI($parent, $initial = -1)
+    public function AddFilterUI($parent, $initial = -1, $add_params = null)
     {
         if (empty($this->vod_filters)) {
             return null;
@@ -868,9 +869,9 @@ class vod_standard extends Abstract_Vod
             return null;
         }
 
-        Control_Factory::add_close_dialog_and_apply_button($defs, $parent, ACTION_RUN_FILTER, TR::t('ok'),
-            array(ACTION_ITEMS_EDIT => $initial)
-        );
+        $apply_params = is_array($add_params) ? $add_params : array();
+        $apply_params[ACTION_ITEMS_EDIT] = $initial;
+        Control_Factory::add_close_dialog_and_apply_button($defs, $parent, ACTION_RUN_FILTER, TR::t('ok'), $apply_params);
         Control_Factory::add_cancel_button($defs);
         Control_Factory::add_vgap($defs, 10);
         return Action_Factory::show_dialog($defs, TR::t('filter'));

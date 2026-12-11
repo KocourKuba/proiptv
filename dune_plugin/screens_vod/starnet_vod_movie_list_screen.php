@@ -174,9 +174,8 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV, TR::t('add_to_favorite'));
         $actions[GUI_EVENT_KEY_D_BLUE] = $add_to_favorite;
         $actions[GUI_EVENT_KEY_DUNE] = $add_to_favorite;
-        // the search history with its new search, as the yellow key of the catalog
-        $actions[GUI_EVENT_KEY_C_YELLOW] = Action_Factory::open_folder(
-            Default_Dune_Plugin::get_group_media_url_str(VOD_SEARCH_GROUP_ID), TR::t(VOD_SEARCH_GROUP_CAPTION));
+        // the search history dialog with its new search, as the yellow key of the catalog
+        $actions[GUI_EVENT_KEY_C_YELLOW] = Starnet_Vod_Search_Screen::make_show_history_action();
 
         // the rows view has the filter here, "add to list" is in the popup menu there
         if ($is_rows_view) {
@@ -218,7 +217,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      */
     protected static function make_open_filter_action()
     {
-        return Action_Factory::open_folder(Default_Dune_Plugin::get_group_media_url_str(VOD_FILTER_GROUP_ID), TR::t(VOD_FILTER_GROUP_CAPTION));
+        return Starnet_Vod_Filter_Screen::make_show_history_action();
     }
 
     /**
@@ -975,7 +974,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         $items = array();
         for ($i = $from; $i < $to; $i++) {
             $movie = $movies[$i];
-            $stickers = $this->get_rows_movie_stickers($movie, $fav_ids, $list_ids);
+            $stickers = $this->get_rows_movie_stickers($movie, $fav_ids, $list_ids, $i === $from);
             $items[] = Rows_Factory::add_regular_item($this->make_rows_item_id($i), self::get_rows_poster($movie), null, $stickers);
         }
 
@@ -1000,15 +999,16 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      * @param Short_Movie $movie
      * @param array $fav_ids favorite movie ids as keys
      * @param array $list_ids movie ids of the play list group as keys
+     * @param bool $preload the item also loads the images of the info, see get_preload_stickers()
      * @return array|null
      */
-    protected function get_rows_movie_stickers($movie, $fav_ids, $list_ids)
+    protected function get_rows_movie_stickers($movie, $fav_ids, $list_ids, $preload = false)
     {
-        $stickers = array();
+        $stickers = $preload ? self::get_preload_stickers() : array();
         if (isset($fav_ids[$movie->id])) {
-            $stickers = $this->get_rows_sticker('fav_on.png', false, self::STICKER_OUTLINE_ICON);
+            $stickers = array_merge($stickers, $this->get_rows_sticker('fav_on.png', false, self::STICKER_OUTLINE_ICON));
         } else if (isset($list_ids[$movie->id])) {
-            $stickers = $this->get_rows_sticker('play_small.png');
+            $stickers = array_merge($stickers, $this->get_rows_sticker('play_small.png'));
         }
 
         if ($this->is_movie_watched($movie->id)) {
@@ -1492,6 +1492,36 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         $in_favorites = $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie->id);
         return array(PaneParams::fav_button_blue, get_image_path($in_favorites ? 'fav_on.png' : 'fav_off.png'), '',
             get_image_path($in_favorites ? 'fav_off.png' : 'fav_on.png'));
+    }
+
+    /**
+     * Stickers that load the images of the info hints and the movie card with the posters: all of them in the last
+     * pixel of the poster. The shell loads the images of the first info only after the posters of the rows, so the
+     * plates were drawn without their round corners and the keys without their icons for a while (device, r25).
+     * Images loaded once stay in the image memory of the shell for all screens
+     *
+     * @return array
+     */
+    protected static function get_preload_stickers()
+    {
+        $images = array(
+            PaneParams::fav_button_red, PaneParams::fav_button_green, PaneParams::fav_button_yellow,
+            PaneParams::fav_button_blue,
+        );
+        foreach (array('view_full', 'view_compact', 'fav_off', 'filter', 'search') as $name) {
+            $images[] = get_image_path("$name.png");
+        }
+        foreach (array('menu', 'accent', 'surface', 'hint') as $kind) {
+            $images[] = get_image_path("card_circle_{$kind}_" . Vod_Series_Card_View::BTN_RADIUS . '.png');
+        }
+
+        $stickers = array();
+        $r = Rows_Factory::r(self::POSTER_WIDTH - 1, self::POSTER_HEIGHT - 1, 1, 1);
+        foreach ($images as $url) {
+            $stickers[] = Rows_Factory::add_regular_sticker_image($url, $r);
+        }
+
+        return $stickers;
     }
 
     /**

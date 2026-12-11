@@ -278,7 +278,7 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
         $items = array();
         foreach ($library['movies'] as $i => $movie) {
             $items[] = Rows_Factory::add_regular_item($this->make_item_id($row_id, $i), self::get_rows_poster($movie), null,
-                $this->get_rows_movie_stickers($movie, $fav_ids, $list_ids));
+                $this->get_rows_movie_stickers($movie, $fav_ids, $list_ids, $i === 0));
         }
         $this->rows_last_viewed = null;
 

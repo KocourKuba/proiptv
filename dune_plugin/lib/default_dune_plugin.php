@@ -3584,12 +3584,6 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             case VOD_HISTORY_GROUP_ID:
                 return Starnet_Vod_History_Screen::make_group_media_url_str(VOD_HISTORY_GROUP_ID);
 
-            case VOD_SEARCH_GROUP_ID:
-                return Starnet_Vod_Search_Screen::make_group_media_url_str(VOD_SEARCH_GROUP_ID);
-
-            case VOD_FILTER_GROUP_ID:
-                return Starnet_Vod_Filter_Screen::make_group_media_url_str();
-
             case VOD_LIST_GROUP_ID:
                 return Starnet_Vod_List_Screen::make_group_media_url_str(VOD_LIST_GROUP_ID);
         }

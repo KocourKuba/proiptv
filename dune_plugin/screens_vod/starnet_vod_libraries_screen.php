@@ -31,7 +31,7 @@ require_once 'lib/list_utils.php';
  * Media libraries of all playlists that have VOD. The selected one is opened in its own VOD context,
  * the active TV playlist is not changed.
  * The blue key sets which media libraries are shown and in what order (PARAM_VOD_LIBRARIES_VIEW).
- * The popup menu opens the search history of the media libraries (Starnet_Vod_Merged_Search_History_Screen), a movie
+ * The popup menu shows the search history dialog of the media libraries (Starnet_Vod_Merged_Search_History_Screen), a movie
  * is searched in the media libraries selected there, with the external search mechanism.
  */
 class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
@@ -101,9 +101,8 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
 
         if ($user_input->control_id === ACTION_SHOW_SEARCH_DLG) {
             // from the catalog of the TV section (NewUI) the found movies keep the rows view
-            return Action_Factory::open_folder(
-                Starnet_Vod_Merged_Search_History_Screen::make_media_url_str((bool)safe_get_value($user_input, PARAM_FROM_TV, 0)),
-                TR::t('vod_search_libraries'));
+            return Starnet_Vod_Merged_Search_History_Screen::make_show_libraries_history_action(
+                (bool)safe_get_value($user_input, PARAM_FROM_TV, 0));
         }
 
         if ($user_input->control_id === self::ACTION_OPEN_EPF_LIBRARY) {

@@ -28,7 +28,7 @@ require_once 'lib/vod/vod_category.php';
 require_once 'starnet_vod_search_screen.php';
 
 /**
- * Search history of 'Search in media libraries': the same list as the search history of one media library
+ * Search history of 'Search in media libraries': the same dialog as the search history of one media library
  * ('New search' and the queries, edit, order, delete), but the queries are kept apart from the history of every
  * media library, in the plugin parameter PARAM_VOD_MERGED_SEARCH_LIST (json list), and the query is searched in
  * the media libraries selected in the show settings (Starnet_Vod_Libraries_Screen::make_search_action())
@@ -38,12 +38,15 @@ class Starnet_Vod_Merged_Search_History_Screen extends Starnet_Vod_Search_Screen
     const ID = 'vod_merged_search_history';
 
     /**
-     * @param bool $from_tv the screen is opened from the catalog of the TV section: the found movies keep the rows view
-     * @return false|string
+     * Action that shows the search history dialog of the media libraries
+     *
+     * @param bool $from_tv the search is started from the catalog of the TV section: the found movies keep the rows view
+     * @return array|null
      */
-    public static function make_media_url_str($from_tv = false)
+    public static function make_show_libraries_history_action($from_tv = false)
     {
-        return MediaURL::encode(array(PARAM_SCREEN_ID => static::ID, PARAM_FROM_TV => $from_tv ? 1 : 0));
+        return User_Input_Handler_Registry::create_screen_action(static::ID, self::ACTION_SHOW_HISTORY, null,
+            array(PARAM_FROM_TV => $from_tv ? 1 : 0));
     }
 
     /**
@@ -57,6 +60,22 @@ class Starnet_Vod_Merged_Search_History_Screen extends Starnet_Vod_Search_Screen
         $this->plugin->init_plugin();
 
         return parent::handle_user_input($user_input, $plugin_cookies);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    protected function get_context_params($user_input)
+    {
+        return array(PARAM_FROM_TV => (int)safe_get_value($user_input, PARAM_FROM_TV, 0));
+    }
+
+    /**
+     * @inheritDoc
+     */
+    protected function get_dialog_title()
+    {
+        return TR::t('vod_search_libraries');
     }
 
     /**
@@ -146,14 +165,6 @@ class Starnet_Vod_Merged_Search_History_Screen extends Starnet_Vod_Search_Screen
     /**
      * @inheritDoc
      */
-    protected function make_item_media_url_str($query)
-    {
-        return MediaURL::encode(array(PARAM_SCREEN_ID => static::ID, 'genre_id' => $query));
-    }
-
-    /**
-     * @inheritDoc
-     */
     protected function make_run_search_action($user_input, $query)
     {
         $playlist_ids = Starnet_Vod_Libraries_Screen::get_search_playlist_ids($this->plugin);
@@ -161,20 +172,8 @@ class Starnet_Vod_Merged_Search_History_Screen extends Starnet_Vod_Search_Screen
             return Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_no_vod_libraries'));
         }
 
-        $parent_media_url = MediaURL::decode((string)safe_get_value($user_input, 'parent_media_url', ''));
-        $from_tv = (bool)safe_get_value($parent_media_url, PARAM_FROM_TV, 0);
+        $from_tv = (bool)safe_get_value($user_input, PARAM_FROM_TV, 0);
 
         return Starnet_Vod_Libraries_Screen::make_search_action($this->plugin, $query, $playlist_ids, $from_tv);
-    }
-
-    /**
-     * @inheritDoc
-     */
-    public function get_all_folder_items(MediaURL $media_url, &$plugin_cookies)
-    {
-        // the history is a plugin parameter: a fresh php process needs the plugin db
-        $this->plugin->init_plugin();
-
-        return parent::get_all_folder_items($media_url, $plugin_cookies);
     }
 }
