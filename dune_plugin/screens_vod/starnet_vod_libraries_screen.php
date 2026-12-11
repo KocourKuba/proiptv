@@ -31,7 +31,8 @@ require_once 'lib/list_utils.php';
  * Media libraries of all playlists that have VOD. The selected one is opened in its own VOD context,
  * the active TV playlist is not changed.
  * The blue key sets which media libraries are shown and in what order (PARAM_VOD_LIBRARIES_VIEW).
- * The popup menu searches a movie in the media libraries selected there, with the external search mechanism.
+ * The popup menu opens the search history of the media libraries (Starnet_Vod_Merged_Search_History_Screen), a movie
+ * is searched in the media libraries selected there, with the external search mechanism.
  */
 class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
 {
@@ -49,14 +50,6 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     const SHOW_SETUP_CONFIG_ID = 'proiptv_vod_libraries';
     // the loading window is shown for this time before the catalog is built inside its next tick
     const LOAD_TICK_MS = 300;
-
-    /**
-     * The search dialog is opened from the catalog of the TV section (NewUI): the found movies keep the rows view.
-     * The text field of the dialog sends no params, so the origin is kept here until the search runs
-     *
-     * @var bool
-     */
-    protected $search_from_rows = false;
 
     ///////////////////////////////////////////////////////////////////////
 
@@ -107,12 +100,10 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         if ($user_input->control_id === ACTION_SHOW_SEARCH_DLG) {
-            $this->search_from_rows = (bool)safe_get_value($user_input, PARAM_FROM_TV, 0);
-            return $this->show_search_dlg();
-        }
-
-        if ($user_input->control_id === ACTION_NEW_SEARCH) {
-            return $this->run_search($user_input);
+            // from the catalog of the TV section (NewUI) the found movies keep the rows view
+            return Action_Factory::open_folder(
+                Starnet_Vod_Merged_Search_History_Screen::make_media_url_str((bool)safe_get_value($user_input, PARAM_FROM_TV, 0)),
+                TR::t('vod_search_libraries'));
         }
 
         if ($user_input->control_id === self::ACTION_OPEN_EPF_LIBRARY) {
@@ -435,52 +426,21 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
-     * Standard search dialog, the movie is searched in the media libraries selected in the show settings
+     * Media libraries the search asks: the ones selected in the show settings, in the shown order
      *
-     * @return array
+     * @param Default_Dune_Plugin $plugin
+     * @return string[]
      */
-    protected function show_search_dlg()
+    public static function get_search_playlist_ids($plugin)
     {
-        $defs = array();
-        // the query typed last time, so the same search does not have to be typed again
-        Control_Factory::add_text_field($defs, $this, ACTION_NEW_SEARCH, '',
-            $this->plugin->get_parameter(PARAM_LAST_VOD_SEARCH, ''),
-            false, false, true, true, Control_Factory::DLG_MAX_CONTROLS_WIDTH, false, true);
-        Control_Factory::add_vgap($defs, 500);
-
-        return Action_Factory::show_dialog($defs, TR::t('search'));
-    }
-
-    /**
-     * @param object $user_input
-     * @return array
-     */
-    protected function run_search($user_input)
-    {
-        $search_string = trim((string)safe_get_value($user_input, ACTION_NEW_SEARCH, ''));
-        if ($search_string === '') {
-            // the search dialog stays open: the user can correct the query
-            return null;
-        }
-
-        // the next search dialog starts with this query
-        $this->plugin->set_parameter(PARAM_LAST_VOD_SEARCH, $search_string);
-
-        // only the media libraries selected in the show settings, in the shown order
         $playlist_ids = array();
-        foreach (self::get_view_config($this->plugin) as $playlist_id => $shown) {
+        foreach (self::get_view_config($plugin) as $playlist_id => $shown) {
             if ($shown) {
                 $playlist_ids[] = (string)$playlist_id;
             }
         }
 
-        if (empty($playlist_ids)) {
-            return Action_Factory::close_dialog_and_run(
-                Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_no_vod_libraries')));
-        }
-
-        return Action_Factory::close_dialog_and_run(
-            self::make_search_action($this->plugin, $search_string, $playlist_ids, $this->search_from_rows));
+        return $playlist_ids;
     }
 
     /**

@@ -320,6 +320,8 @@ const PARAM_ITEMS = 'items';
 const PARAM_LAST_PLAYLIST = 'current_playlist';
 const PARAM_LAST_TV_SEARCH = 'last_tv_search';
 const PARAM_LAST_VOD_SEARCH = 'last_vod_search';
+// search history of 'Search in media libraries' (json list), apart from the history of every media library
+const PARAM_VOD_MERGED_SEARCH_LIST = 'vod_merged_search_list';
 const PARAM_MEDIA_INFO_SAMPLE = 'media_info_sample';
 const PARAM_PLAYLIST_FIRST = 'playlist_first';
 const PARAM_SELECTED_FIRST = 'selected_first';

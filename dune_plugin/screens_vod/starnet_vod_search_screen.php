@@ -78,27 +78,28 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
     {
         $parent_media_url = MediaURL::decode($user_input->parent_media_url);
         $sel_ndx = $user_input->sel_ndx;
+        // query of the selected history item, null on 'New search'
+        $history_item = self::get_history_item($user_input);
         switch ($user_input->control_id) {
             case ACTION_SHOW_SEARCH_DLG:
                 if (!isset($user_input->parent_media_url)) break;
 
-                $media_url = MediaURL::decode($user_input->selected_media_url);
-                if ($media_url->genre_id !== Vod_Category::FLAG_SEARCH && $user_input->{ACTION_SEARCH} === ACTION_OPEN_FOLDER) {
-                    return Starnet_Vod_Movie_List_Screen::make_search_action($this->plugin, $media_url->genre_id,
-                        TR::t('search__1', $media_url->genre_id));
+                if ($history_item !== null && $user_input->{ACTION_SEARCH} === ACTION_OPEN_FOLDER) {
+                    return $this->make_run_search_action($user_input, $history_item);
                 }
 
-                if ($user_input->{ACTION_SEARCH} === ACTION_ITEMS_EDIT) {
-                    $search_string = $media_url->genre_id;
-                    $initial = $this->plugin->get_settings_value_id(VOD_SEARCH_LIST, $search_string);
+                if ($history_item !== null && $user_input->{ACTION_SEARCH} === ACTION_ITEMS_EDIT) {
+                    $search_string = $history_item;
+                    $edited = $history_item;
                 } else {
-                    $initial = -1;
+                    $edited = '';
                     // the query typed last time, so the same search does not have to be typed again
                     $search_string = $this->plugin->get_parameter(PARAM_LAST_VOD_SEARCH, '');
                 }
 
                 $defs = array();
-                $params = array(ACTION_ITEMS_EDIT => $initial);
+                // the edited query is replaced by the typed one, an empty string adds a new query
+                $params = array(ACTION_ITEMS_EDIT => $edited);
                 Control_Factory::add_text_field($defs, $this, ACTION_NEW_SEARCH, '', $search_string,
                     false, false, true, true,
                     Control_Factory::DLG_MAX_CONTROLS_WIDTH, false, true, $params);
@@ -117,40 +118,21 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
                 // the next search dialog starts with this query
                 $this->plugin->set_parameter(PARAM_LAST_VOD_SEARCH, $last_search);
 
-                if (isset($user_input->{ACTION_ITEMS_EDIT})) {
-                    $idx = (int)$user_input->{ACTION_ITEMS_EDIT};
-                } else {
-                    $idx = -1;
-                }
                 hd_debug_print("search string: $search_string", true);
-                $this->plugin->set_settings_value(VOD_SEARCH_LIST, $search_string, $idx);
-                $action = Starnet_Vod_Movie_List_Screen::make_search_action($this->plugin, $search_string,
-                    TR::t('search__1', $search_string));
+                $this->save_history_query($search_string, (string)safe_get_value($user_input, ACTION_ITEMS_EDIT, ''));
+                $action = $this->make_run_search_action($user_input, $search_string);
 
                 return Action_Factory::close_dialog_and_run(Action_Factory::invalidate_folders(array($user_input->parent_media_url), $action));
 
             case GUI_EVENT_KEY_POPUP_MENU:
-                if (isset($user_input->selected_media_url)
-                    && MediaURL::decode($user_input->selected_media_url)->genre_id !== Vod_Category::FLAG_SEARCH) {
+                if ($history_item === null) break;
 
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEM_DELETE, TR::t('delete_clear'), 'brush.png');
-                    return Action_Factory::show_popup_menu($menu_items);
-                }
-
-                break;
-
-            case GUI_EVENT_KEY_CLEAR:
-                if (!isset($user_input->selected_media_url)) break;
-
-                $media_url = MediaURL::decode($user_input->selected_media_url);
-                if ($media_url->genre_id === Vod_Category::FLAG_SEARCH) break;
-
-                $this->plugin->remove_settings_value(VOD_SEARCH_LIST, $media_url->genre_id);
-                return $this->invalidate_current_folder($parent_media_url, $plugin_cookies, $sel_ndx);
+                $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEM_DELETE, TR::t('delete_clear'), 'brush.png');
+                return Action_Factory::show_popup_menu($menu_items);
 
             case ACTION_ITEMS_EDIT:
-                $selected_media_url = MediaURL::decode($user_input->selected_media_url);
-                if ($selected_media_url->category_id === VOD_SEARCH_GROUP_ID) break;
+                // 'New search' is not editable: editing it stored the '##search##' marker as a query
+                if ($history_item === null) break;
 
                 return User_Input_Handler_Registry::create_action($this,
                     ACTION_SHOW_SEARCH_DLG,
@@ -161,29 +143,29 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
             case ACTION_ITEM_UP:
             case ACTION_ITEM_DOWN:
             case ACTION_ITEM_DELETE:
-                if (!isset($user_input->selected_media_url)) break;
+            case GUI_EVENT_KEY_CLEAR:
+                if ($history_item === null) break;
 
-                $media_url = MediaURL::decode($user_input->selected_media_url);
                 switch ($user_input->control_id) {
                     case ACTION_ITEM_UP:
                         $sel_ndx--;
                         if ($sel_ndx < 1) {
                             return null;
                         }
-                        $this->plugin->arrange_settings_values(VOD_SEARCH_LIST, $media_url->genre_id, Ordered_Array::UP);
+                        $this->move_history_query($history_item, Ordered_Array::UP);
                         break;
 
                     case ACTION_ITEM_DOWN:
-                        $max_sel = $this->plugin->get_order_count(VOD_SEARCH_LIST) + 1;
+                        $max_sel = count($this->get_history_queries()) + 1;
                         ++$sel_ndx;
                         if ($sel_ndx > $max_sel) {
                             return null;
                         }
-                        $this->plugin->arrange_settings_values(VOD_SEARCH_LIST, $media_url->genre_id, Ordered_Array::DOWN);
+                        $this->move_history_query($history_item, Ordered_Array::DOWN);
                         break;
 
-                    case ACTION_ITEM_DELETE:
-                        $this->plugin->remove_settings_value(VOD_SEARCH_LIST, $media_url->genre_id);
+                    default: // ACTION_ITEM_DELETE, GUI_EVENT_KEY_CLEAR
+                        $this->remove_history_query($history_item);
                         break;
                 }
 
@@ -191,6 +173,99 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         return null;
+    }
+
+    /**
+     * Query of the selected search history item. 'New search' is always the first item and is told apart
+     * by its position: a stored query may be anything, even the '##search##' marker of 'New search'
+     *
+     * @param object $user_input
+     * @return string|null null when 'New search' or nothing is selected
+     */
+    private static function get_history_item($user_input)
+    {
+        if (!isset($user_input->selected_media_url, $user_input->sel_ndx) || (int)$user_input->sel_ndx < 1) {
+            return null;
+        }
+
+        $media_url = MediaURL::decode($user_input->selected_media_url);
+        return isset($media_url->genre_id) ? (string)$media_url->genre_id : null;
+    }
+
+    ///////////////////////////////////////////////////////////////////////
+    // The search history and the search itself: the search in all media libraries
+    // (Starnet_Vod_Merged_Search_History_Screen) keeps its own history and runs its own search
+
+    /**
+     * Queries of the search history in the shown order
+     *
+     * @return string[]
+     */
+    protected function get_history_queries()
+    {
+        $queries = array();
+        foreach ($this->plugin->get_settings_values(VOD_SEARCH_LIST) as $item_row) {
+            if (!empty($item_row)) {
+                $queries[] = (string)$item_row[COLUMN_ITEM];
+            }
+        }
+
+        return $queries;
+    }
+
+    /**
+     * Adds the query to the end of the history or replaces the edited one with it
+     *
+     * @param string $query
+     * @param string $edited the edited query, empty string for a new one
+     * @return void
+     */
+    protected function save_history_query($query, $edited)
+    {
+        $id = $edited === '' ? false : $this->plugin->get_settings_value_id(VOD_SEARCH_LIST, $edited);
+        $this->plugin->set_settings_value(VOD_SEARCH_LIST, $query, empty($id) ? -1 : (int)$id);
+    }
+
+    /**
+     * @param string $query
+     * @return void
+     */
+    protected function remove_history_query($query)
+    {
+        $this->plugin->remove_settings_value(VOD_SEARCH_LIST, $query);
+    }
+
+    /**
+     * @param string $query
+     * @param int $direction Ordered_Array::UP or Ordered_Array::DOWN
+     * @return void
+     */
+    protected function move_history_query($query, $direction)
+    {
+        $this->plugin->arrange_settings_values(VOD_SEARCH_LIST, $query, $direction);
+    }
+
+    /**
+     * Media url of a history item, the query is its genre_id (Vod_Category::FLAG_SEARCH for 'New search')
+     *
+     * @param string $query
+     * @return string
+     */
+    protected function make_item_media_url_str($query)
+    {
+        return Starnet_Vod_Movie_List_Screen::make_vod_media_url_str(Vod_Category::FLAG_SEARCH, $query);
+    }
+
+    /**
+     * Search of the query in the media library of this screen
+     *
+     * @param object $user_input
+     * @param string $query
+     * @return array|null
+     */
+    protected function make_run_search_action($user_input, $query)
+    {
+        return Starnet_Vod_Movie_List_Screen::make_search_action($this->plugin, $query, TR::t('search__1', $query));
     }
 
     ///////////////////////////////////////////////////////////////////////
@@ -204,8 +279,7 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
         hd_debug_print($media_url, true);
 
         $items[] = array(
-            PluginRegularFolderItem::media_url => Starnet_Vod_Movie_List_Screen::make_vod_media_url_str(
-                Vod_Category::FLAG_SEARCH, Vod_Category::FLAG_SEARCH),
+            PluginRegularFolderItem::media_url => $this->make_item_media_url_str(Vod_Category::FLAG_SEARCH),
             PluginRegularFolderItem::caption => TR::t('new_search'),
             PluginRegularFolderItem::view_item_params => array(
                 ViewItemParams::icon_path => self::SEARCH_ICON_PATH,
@@ -213,13 +287,10 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
             ),
         );
 
-        foreach ($this->plugin->get_settings_values(VOD_SEARCH_LIST) as $item_row) {
-            if (empty($item_row)) continue;
-
+        foreach ($this->get_history_queries() as $query) {
             $items[] = array(
-                PluginRegularFolderItem::media_url => Starnet_Vod_Movie_List_Screen::make_vod_media_url_str(
-                    Vod_Category::FLAG_SEARCH, $item_row[COLUMN_ITEM]),
-                PluginRegularFolderItem::caption => TR::t('search__1', $item_row[COLUMN_ITEM]),
+                PluginRegularFolderItem::media_url => $this->make_item_media_url_str($query),
+                PluginRegularFolderItem::caption => TR::t('search__1', $query),
                 PluginRegularFolderItem::view_item_params => array(
                     ViewItemParams::icon_path => self::SEARCH_ICON_PATH,
                     ViewItemParams::item_detailed_icon_path => self::SEARCH_ICON_PATH,
