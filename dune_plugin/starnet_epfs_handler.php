@@ -46,6 +46,8 @@ class Starnet_Epfs_Handler
     const VOD_EPF_OPENED = 'vod_epf_opened';
     // the saved catalogs shown by the strip, rebuilt by the next update of the strip, see queue_vod_epf_refresh()
     const VOD_EPF_REFRESH = 'vod_epf_refresh';
+    // the fingerprint of the pane the saved catalogs have, see relayout_saved_vod_epfs()
+    const EPFS_WARMED_UP = 'epfs_warmed_up';
 
     /**
      * @var string
@@ -202,6 +204,10 @@ class Starnet_Epfs_Handler
             }
         }
 
+        // the other saved catalogs get the pane of the current code, the returned plugin_refresh_entry_points
+        // makes the shell read them
+        self::relayout_saved_vod_epfs($libraries);
+
         // the strip, the hint stub of every library without its catalog, the removal of the libraries that left it
         self::update_vod_strip($plugin_cookies);
     }
@@ -265,7 +271,85 @@ class Starnet_Epfs_Handler
         }
 
         hd_debug_print('the saved catalogs are switched to the ' . ($changed ? 'new view' : 'new view: nothing to switch'), true);
+        self::write_epfs_warmed_up($screen->get_epf_pane_signature());
         return $changed;
+    }
+
+    /**
+     * The saved catalogs keep the pane they were built with: a new version of the code with another geometry of the
+     * pane would be shown only after a reboot. The marker in the temp folder (removed by a reboot) holds the
+     * fingerprint of the pane the saved catalogs have; when it is missing or differs, every saved catalog gets the
+     * current pane (switch_vod_epf_views(), no provider is asked)
+     *
+     * @param string[] $libraries media libraries of the strip, one of them gives the catalog screen when it is not created yet
+     * @return void
+     */
+    private static function relayout_saved_vod_epfs($libraries)
+    {
+        $registry = User_Input_Handler_Registry::get_instance();
+        $screen = $registry->get_registered_handler(Starnet_Vod_Catalog_Screen::ID);
+        // the catalog screen is created with a VOD context, selecting it asks no provider
+        foreach ($libraries as $playlist_id) {
+            if ($screen instanceof Starnet_Vod_Catalog_Screen) break;
+
+            if (self::$plugin->select_vod_playlist($playlist_id)) {
+                $screen = $registry->get_registered_handler(Starnet_Vod_Catalog_Screen::ID);
+            }
+        }
+
+        if (!$screen instanceof Starnet_Vod_Catalog_Screen) {
+            hd_debug_print('no catalog screen, the saved catalogs are not checked', true);
+            return;
+        }
+
+        $signature = $screen->get_epf_pane_signature();
+        $path = get_temp_path(self::EPFS_WARMED_UP);
+        if (is_file($path) && file_get_contents($path) === $signature) {
+            hd_debug_print('the saved catalogs have the current pane', true);
+            return;
+        }
+
+        hd_debug_print('the pane of the saved catalogs is not known or has changed, they are laid out again', true);
+        self::switch_vod_epf_views($screen);
+    }
+
+    /**
+     * After the plugin is installed or updated the shell sends only install/update: the update_action of the epfs
+     * is not called and the shell keeps the epfs of the previous version (DUNE8K r25 2026-12-11). The flag makes the
+     * shell call update_epfs within ~1 s (the saved catalogs get the pane of the new code, see
+     * relayout_saved_vod_epfs()). The shell takes it only for the plugin of the TV section; the flag must hold a
+     * time, an empty file is not taken
+     *
+     * @return void
+     */
+    public static function request_epfs_update()
+    {
+        if (!self::$enabled || self::$plugin === null || self::get_current_epfs_plugin() !== get_plugin_name()) {
+            return;
+        }
+
+        // without a playlist update_epfs only shows the playlist load error over the screen of the plugin
+        self::$plugin->init_plugin();
+        if (self::$plugin->get_all_playlists_count() === 0) {
+            hd_debug_print('no playlists, update_epfs is not asked', true);
+            return;
+        }
+
+        hd_debug_print('ask the shell for update_epfs', true);
+        if (file_put_contents(get_temp_path(Epg_Manager_Xmltv::EPFS_UPDATE_FLAG), time() + 1) === false) {
+            hd_debug_print('failed to write ' . Epg_Manager_Xmltv::EPFS_UPDATE_FLAG);
+        }
+    }
+
+    /**
+     * @param string $signature
+     * @return void
+     */
+    private static function write_epfs_warmed_up($signature)
+    {
+        if (file_put_contents(get_temp_path(self::EPFS_WARMED_UP), $signature) === false) {
+            hd_debug_print('failed to write the epfs warmed up marker', true);
+        }
     }
 
     /**
@@ -907,6 +991,7 @@ class Starnet_Epfs_Handler
         safe_unlink(self::$dir_path . '/' . self::VOD_MENU_CONFIG);
         self::clear_vod_epf_opened();
         safe_unlink(get_temp_path(self::VOD_EPF_REFRESH));
+        safe_unlink(get_temp_path(self::EPFS_WARMED_UP));
         foreach (glob_dir(self::$dir_path, '/^' . Default_Dune_Plugin::VOD_EPF_PREFIX . '.*\.json(\.stub)?$/') as $path) {
             safe_unlink($path);
         }

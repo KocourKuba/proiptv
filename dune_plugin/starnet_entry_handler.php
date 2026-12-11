@@ -386,6 +386,12 @@ class Starnet_Entry_Handler implements User_Input_Handler
                         Starnet_Epfs_Handler::update_epfs_file($plugin_cookies, true);
                         return Action_Factory::refresh_entry_points();
 
+                    case self::ACTION_INSTALL:
+                    case self::ACTION_UPDATE:
+                        // the shell does not call update_epfs after an install or an update
+                        Starnet_Epfs_Handler::request_epfs_update();
+                        break;
+
                     case self::ACTION_UNINSTALL:
                         Default_Archive::clear_cache();
                         if (!is_color_palette_patched()) break;

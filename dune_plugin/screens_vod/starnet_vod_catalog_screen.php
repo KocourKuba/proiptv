@@ -1128,6 +1128,17 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     }
 
     /**
+     * Fingerprint of the pane of the saved catalogs in the current view: it changes with the geometry of the pane in
+     * the code or with the view, see Starnet_Epfs_Handler::relayout_saved_vod_epfs()
+     *
+     * @return string
+     */
+    public function get_epf_pane_signature()
+    {
+        return md5(json_encode(array($this->get_catalog_pane(array(), false), $this->get_catalog_pane(array(), true))));
+    }
+
+    /**
      * A saved catalog (the epfs file of a media library) in the current view: the pane of the view and the view
      * mode in the tile ids, see make_item_id(). The rows are kept, no provider is asked
      *

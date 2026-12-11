@@ -19,4 +19,5 @@ cat << EOF > "$filepath"
 }
 EOF
 
-touch "$FS_PREFIX/tmp/plugins/$plugin_name/update_epfs_if_needed_flag"
+# the shell takes the flag only when it holds a time, an empty file is ignored
+echo $(( $(date +%s) + 1 )) > "$FS_PREFIX/tmp/plugins/$plugin_name/update_epfs_if_needed_flag"
