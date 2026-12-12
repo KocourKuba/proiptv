@@ -907,6 +907,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
 
         $this->rows_last_viewed = null;
         $rows = array();
+        $built = array();
         if (!is_null($this->rows_list) && $this->rows_list['key'] === $media_url->get_raw_string()) {
             $num_rows = (int)ceil(count($this->rows_list['movies']) / self::ROWS_COLS);
             $template = Rows_Factory::regular_row_template(self::ROWS_PARAMS_ID, null, 'vod', null, null, self::ROW_HEIGHT, -1);
@@ -920,7 +921,16 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
                 $row_ndx = (int)substr($row_id, $prefix_len);
                 if ($row_ndx >= 0 && $row_ndx < $num_rows) {
                     $rows[] = $this->make_rows_row($template, $row_ndx, $fav_ids, $list_ids);
+                    $built[$row_id] = true;
                 }
+            }
+        }
+
+        // a stub without a row in the reply is asked again endlessly (a fresh php process has no list)
+        foreach ($row_ids as $row_id) {
+            if (!isset($built[$row_id])) {
+                hd_debug_print("No row for: $row_id");
+                $rows[] = Rows_Factory::empty_reply_row($row_id);
             }
         }
 

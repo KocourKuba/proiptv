@@ -258,6 +258,9 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
             $row_id = (string)substr((string)$id, $prefix_len);
             if (isset($this->merged['libraries'][(int)$row_id])) {
                 $rows[] = $this->make_library_row($row_id);
+            } else {
+                // every asked id needs a row, otherwise the shell asks again endlessly
+                $rows[] = Rows_Factory::empty_reply_row((string)$id);
             }
         }
 

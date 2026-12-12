@@ -39,6 +39,7 @@ require_once 'lib/epg/epg_manager_xmltv.php';
 require_once 'lib/perf_collector.php';
 require_once 'lib/vod/vod_context.php';
 require_once 'lib/smb_tree.php';
+require_once 'lib/epfs/rows_factory.php';
 
 class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlugin
 {
@@ -346,7 +347,12 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             return $screen->get_folder_rows($media_url, $row_ids);
         }
 
-        return array(PluginFolderRows::rows => array());
+        // every asked id needs a row, otherwise the shell asks again endlessly
+        $rows = array();
+        foreach ($row_ids as $id) {
+            $rows[] = Rows_Factory::empty_reply_row((string)$id);
+        }
+        return array(PluginFolderRows::rows => $rows);
     }
 
     /**

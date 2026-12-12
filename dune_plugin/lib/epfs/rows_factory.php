@@ -154,6 +154,21 @@ class Rows_Factory
     }
 
     /**
+     * The reply row for a row id asked by get_folder_rows() that has nothing to show. Every asked id needs a row:
+     * when a stub is left without one (empty rows array) or gets a loading stub again, the shell asks again
+     * without a limit, ~120 calls per second (r25, also 261205)
+     *
+     * @param string $id
+     * @return array
+     */
+    public static function empty_reply_row($id)
+    {
+        $row = self::vgap_row(10);
+        $row[PluginRow::id] = $id;
+        return $row;
+    }
+
+    /**
      * @param string $id
      * @param array $gcomp_defs
      * @param string $title
