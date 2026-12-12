@@ -588,6 +588,7 @@ vod_search_libraries = 在视频点播库中搜索
 vod_search_all_libraries = 在所有视频点播库中搜索
 vod_select_libraries = 选择视频点播库
 vod_url = VOD URL:
+vod_view = 视图
 vportal = VPortal:
 warn_msg2__1 = 生成播放地址时数据缺失或不完整.\n未填写账户信息，或当前订阅不包含该频道.\n %s
 warn_msg3 = 无法显示订阅详情.

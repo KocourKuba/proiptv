@@ -461,6 +461,40 @@ class Control_Factory
     }
 
     /**
+     * Popup menu of a rows (NewUI) view: the other actions first, a separator, then the items of the colour keys shown in
+     * the key hints, given by the caller in the key order (red, green, yellow, blue) with the icons of the keys.
+     * The separators at the ends of the other actions and repeated ones are dropped
+     *
+     * @param array $other_items
+     * @param array $key_items
+     * @return array
+     */
+    public static function compose_popup_menu($other_items, $key_items)
+    {
+        $menu_items = array();
+        foreach ($other_items as $item) {
+            if (isset($item[GuiMenuItemDef::is_separator])) {
+                $last = end($menu_items);
+                if ($last === false || isset($last[GuiMenuItemDef::is_separator])) {
+                    continue;
+                }
+            }
+            $menu_items[] = $item;
+        }
+
+        $last = end($menu_items);
+        if ($last !== false && isset($last[GuiMenuItemDef::is_separator])) {
+            array_pop($menu_items);
+        }
+
+        if (!empty($menu_items) && !empty($key_items)) {
+            $menu_items[] = Control_Factory::menu_separator();
+        }
+
+        return array_merge($menu_items, $key_items);
+    }
+
+    /**
      * @param string|array $img
      * @param int $img_x
      * @param int $img_y

@@ -48,6 +48,9 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     const ROW_STUBS = 9;
     const ROW_INACTIVE_HEIGHT = 300;
     const TITLE_ROW_HEIGHT = 55;
+    // the compact view: the shell puts the title of the focused row ~25 px below the top of the rows (in the full view
+    // right at it), the hints of the color keys at the bottom of the info go 20 px lower: ~5 px above the title in both
+    const COMPACT_INFO_EXTRA = 20;
     const ITEMS_ROW_PREFIX = 'r';
     const TITLE_ROW_PREFIX = 't';
     const GROUP_PREFIX = 'g';
@@ -590,44 +593,79 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
      */
     protected function create_popup_menu($user_input)
     {
-        $menu_items = array();
         $row_group = $this->get_selected_row_group($user_input);
-        $movie = isset($user_input->selected_item_id) ? $this->get_rows_movie($user_input->selected_item_id) : null;
-        if (!is_null($movie)) {
-            if ($row_group === VOD_HISTORY_GROUP_ID) {
-                $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEM_DELETE, TR::t('delete'), 'remove.png');
-            }
+        $is_tile = isset($user_input->selected_item_id);
+        $movie = $is_tile ? $this->get_rows_movie($user_input->selected_item_id) : null;
+        // on a tile of the history the green key deletes the movie (see ACTION_GREEN_KEY), not the filter
+        $on_history_tile = !is_null($movie) && $row_group === VOD_HISTORY_GROUP_ID;
 
-            $is_in_favorites = $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie->id);
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ADD_FAV,
-                $is_in_favorites ? TR::t('delete_from_favorite') : TR::t('add_to_favorite'), RowsItemsParams::fav_sticker_icon_url);
-            if ($this->is_list_supported()) {
-                $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ADD_TO_LIST, TR::t('add_to_list'));
-            }
-            $menu_items[] = Control_Factory::menu_separator();
-        } else if (!isset($user_input->selected_item_id) && $row_group === VOD_HISTORY_GROUP_ID) {
+        // the other actions first
+        $other_items = array();
+        if (!is_null($movie) && $this->is_list_supported()) {
+            $other_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ADD_TO_LIST, TR::t('add_to_list'));
+        } else if (!$is_tile && $row_group === VOD_HISTORY_GROUP_ID) {
             // on the row titles on the left
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEM_DELETE, TR::t('clear_history'), 'brush.png');
-            $menu_items[] = Control_Factory::menu_separator();
+            $other_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEM_DELETE, TR::t('clear_history'), 'brush.png');
+        }
+        $other_items[] = Control_Factory::menu_separator();
+
+        Starnet_Vod_Category_List_Screen::add_source_menu_items($other_items, $this->plugin, $this);
+
+        if ($on_history_tile && $this->is_filter_supported()) {
+            $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                self::ACTION_OPEN_FILTER, TR::t(VOD_FILTER_GROUP_CAPTION), 'filter.png');
         }
 
-        Starnet_Vod_Category_List_Screen::add_source_menu_items($menu_items, $this->plugin, $this);
-
-        // the search and the filter of this library are the yellow and green keys, the search in all libraries has none
         if ($this->is_search_supported()) {
-            $this->add_search_all_libraries_item($menu_items);
+            $this->add_search_all_libraries_item($other_items);
         }
 
         // the catalog of the strip is reloaded from the popup menu of its item in the strip (see
         // Starnet_Entry_Handler::get_topmenu_popup_action()), the catalog opened as a folder keeps the item
         $url_str = (string)safe_get_value($user_input, 'parent_media_url', '');
         if (is_null(Default_Dune_Plugin::get_vod_epf_playlist_id($url_str))) {
-            $menu_items[] = Control_Factory::menu_separator();
-            $title = TR::t('playlist_vod_reload');
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_RELOAD, $title, 'refresh.png');
+            $other_items[] = Control_Factory::menu_separator();
+            $other_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_RELOAD,
+                TR::t('playlist_vod_reload'), 'refresh.png');
         }
 
+        // then the colour keys in the key order, with their icons: the view (tiles only, the row titles on the left
+        // have no selected item), delete in the history or the filter, the search, the favorites of the movie
+        $key_items = array();
+        if ($is_tile) {
+            $key_items[] = $this->make_view_menu_item();
+        }
+
+        if ($on_history_tile) {
+            $key_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEM_DELETE, TR::t('delete'),
+                PaneParams::fav_button_green);
+        } else if ($this->is_filter_supported()) {
+            $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                self::ACTION_OPEN_FILTER, TR::t(VOD_FILTER_GROUP_CAPTION), PaneParams::fav_button_green);
+        }
+
+        if ($this->is_search_supported()) {
+            $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                self::ACTION_OPEN_GROUP, TR::t(VOD_SEARCH_GROUP_CAPTION), PaneParams::fav_button_yellow,
+                array(LIST_IDX => VOD_SEARCH_GROUP_ID));
+        }
+
+        if (!is_null($movie)) {
+            $key_items[] = $this->make_favorite_menu_item($movie->id);
+        }
+
+        $menu_items = Control_Factory::compose_popup_menu($other_items, $key_items);
         return empty($menu_items) ? null : Action_Factory::show_popup_menu($menu_items);
+    }
+
+    /**
+     * The rows start with the title of a row: in the compact view it is lower, see COMPACT_INFO_EXTRA
+     *
+     * @inheritDoc
+     */
+    protected function get_rows_info_extra($compact = null)
+    {
+        return $this->is_compact_view($compact) ? self::COMPACT_INFO_EXTRA : 0;
     }
 
     /**
@@ -1073,9 +1111,11 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     /**
      * @param array $rows
      * @param bool $is_empty
+     * @param string|null $initial_item_id the tile focused when the folder opens, null - the row titles on the left
+     * @param string|null $initial_row_id the row of $initial_item_id
      * @return array
      */
-    protected function get_catalog_pane($rows, $is_empty)
+    protected function get_catalog_pane($rows, $is_empty, $initial_item_id = null, $initial_row_id = null)
     {
         $pane = Rows_Factory::pane(
             $rows,
@@ -1084,12 +1124,15 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             null,
             !$is_empty,
             false,
-            -1,
-            null,
-            null,
+            // with the row titles on the left the shell focuses them by default (-1), a tile needs the focus off them
+            is_null($initial_item_id) ? -1 : 0,
+            $initial_item_id,
+            $initial_row_id,
             0.89,
             0.0,
-            -0.5,
+            // the compact view has room for more than one row: with -0.5 the shell put a focused row below the first one
+            // ~14 px lower than the first row (r25), -0.6 keeps the title of the focused row as far from the hints
+            $this->is_compact_view() ? -0.6 : -0.5,
             50
         );
         $pane[PluginRowsPane::horizontal_focus_end_min_offset] = 130;

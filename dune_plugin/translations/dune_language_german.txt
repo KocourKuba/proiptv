@@ -588,6 +588,7 @@ vod_search_libraries = In Mediatheken suchen
 vod_search_all_libraries = In allen Mediatheken suchen
 vod_select_libraries = Mediatheken auswählen
 vod_url = VOD-URL:
+vod_view = Ansicht
 vportal = VPortal:
 warn_msg2__1 = Fehlende oder nicht vollständige Daten für die URL-Generierung.\nMöglicherweise wurden keine Kontodaten eingegeben oder der Kanal ist im aktuellen Abonnement nicht vorhanden.\n %s
 warn_msg3 = Abonnementdetails können nicht angezeigt werden.

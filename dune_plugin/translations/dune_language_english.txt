@@ -588,6 +588,7 @@ vod_search_libraries = Search in media libraries
 vod_search_all_libraries = Search in all media libraries
 vod_select_libraries = Select media libraries
 vod_url = VOD URL:
+vod_view = View
 vportal = VPortal:
 warn_msg2__1 = Missing or incomplete data for URL generation.\nPossibly the account data was not entered or the channel is not present in the current subscription.\n %s
 warn_msg3 = Unable to display subscription details.

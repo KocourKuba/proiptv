@@ -80,7 +80,8 @@ class Starnet_Tv_Favorites_Screen extends Abstract_Preloaded_Regular_Screen
             }
 
             $remove = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DELETE, TR::t('delete'));
-            $actions[GUI_EVENT_KEY_D_BLUE] = $remove;
+            $actions[GUI_EVENT_KEY_D_BLUE] = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DELETE,
+                TR::t('delete_from_favorite'));
             $actions[GUI_EVENT_KEY_CLEAR] = $remove;
 
             $actions[GUI_EVENT_KEY_SELECT] = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_TOGGLE_MOVE);

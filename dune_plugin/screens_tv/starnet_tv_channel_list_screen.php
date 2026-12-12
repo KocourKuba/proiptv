@@ -28,6 +28,22 @@ require_once 'lib/user_input_handler_registry.php';
 
 class Starnet_Tv_Channel_List_Screen extends Abstract_Preloaded_Regular_Screen
 {
+    /**
+     * The classic view takes the colour key items of the popup menu from the action map, and the bottom key hints
+     * too: when the menu opens for a channel in favorites the blue key is captioned "Remove from favorites" and a
+     * timer brings the usual caption back, as the shell tells nothing when the selection moves
+     *
+     * @var bool
+     */
+    private $blue_removes_fav = false;
+
+    /**
+     * @var bool the action map with "Remove from favorites" is set, the timer has to restore the usual one
+     */
+    private $blue_restore_pending = false;
+
+    const BLUE_RESTORE_MS = 1000;
+
     const ID = 'tv_channel_list';
 
     /**
@@ -79,7 +95,8 @@ class Starnet_Tv_Channel_List_Screen extends Abstract_Preloaded_Regular_Screen
         $actions[GUI_EVENT_KEY_C_YELLOW] = User_Input_Handler_Registry::create_action($this,
             ACTION_EDIT_CHANNEL_DLG, TR::t('tv_screen_edit_channel'));
 
-        $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV, TR::t('add_to_favorite'));
+        $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV,
+            $this->blue_removes_fav ? TR::t('delete_from_favorite') : TR::t('add_to_favorite'));
         $actions[GUI_EVENT_KEY_D_BLUE] = $add_to_favorite;
         $actions[GUI_EVENT_KEY_DUNE] = $add_to_favorite;
 
@@ -117,8 +134,20 @@ class Starnet_Tv_Channel_List_Screen extends Abstract_Preloaded_Regular_Screen
 
         switch ($user_input->control_id) {
             case GUI_EVENT_TIMER:
-                return $this->plugin->get_indexing_poll_actions($plugin_cookies, $this->do_get_action_map($parent_media_url),
-                    self::get_playlist_error_action());
+                $poll_actions = $this->plugin->get_indexing_poll_actions($plugin_cookies,
+                    $this->do_get_action_map($parent_media_url), self::get_playlist_error_action());
+                if (!$this->blue_restore_pending) {
+                    return $poll_actions;
+                }
+
+                // the usual caption of the blue key, see $blue_removes_fav. The poll actions set the usual action
+                // map with their own timer while an xmltv source is indexed
+                $this->blue_restore_pending = false;
+                if ($this->plugin->is_indexing_poll_needed()) {
+                    return $poll_actions;
+                }
+
+                return Action_Factory::change_behaviour($this->do_get_action_map($parent_media_url), 0, $poll_actions);
 
             case GUI_EVENT_KEY_INFO:
                 return $this->plugin->do_show_channel_info($this, $channel_id, true);
@@ -171,7 +200,17 @@ class Starnet_Tv_Channel_List_Screen extends Abstract_Preloaded_Regular_Screen
                     Starnet_Edit_Channel_List_Screen::PARAM_EDIT_CHANNELS, $parent_media_url->{PARAM_GROUP_ID});
 
             case GUI_EVENT_KEY_POPUP_MENU:
-                return $this->create_popup_menu($user_input);
+                $popup = $this->create_popup_menu($user_input);
+                if (!$this->plugin->is_channel_in_order($fav_id, $channel_id)) {
+                    return $popup;
+                }
+
+                // the blue key item of the menu says "Remove from favorites" for a channel in favorites
+                $this->blue_removes_fav = true;
+                $action_map = $this->do_get_action_map($parent_media_url);
+                $this->blue_removes_fav = false;
+                $this->blue_restore_pending = true;
+                return Action_Factory::change_behaviour($action_map, self::BLUE_RESTORE_MS, $popup);
 
             case ACTION_EDIT_CHANNEL_DLG:
                 return $this->plugin->do_edit_channel_parameters($this, $channel_id);

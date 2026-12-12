@@ -28,6 +28,22 @@ require_once 'lib/user_input_handler_registry.php';
 
 class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
 {
+    /**
+     * The classic view takes the colour key items of the popup menu from the action map, and the bottom key hints
+     * too: when the menu opens for a channel in favorites the blue key is captioned "Remove from favorites" and a
+     * timer brings the usual caption back, as the shell tells nothing when the selection moves
+     *
+     * @var bool
+     */
+    private $blue_removes_fav = false;
+
+    /**
+     * @var bool the action map with "Remove from favorites" is set, the timer has to restore the usual one
+     */
+    private $blue_restore_pending = false;
+
+    const BLUE_RESTORE_MS = 1000;
+
     const ID = 'tv_history';
 
     ///////////////////////////////////////////////////////////////////////
@@ -65,9 +81,11 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
 
         $actions[GUI_EVENT_KEY_RETURN] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_RETURN);
         $actions[GUI_EVENT_KEY_TOP_MENU] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_TOP_MENU);
+        $actions[GUI_EVENT_TIMER] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_TIMER);
 
         if ($this->plugin->get_tv_history_count() !== 0) {
-            $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV, TR::t('add_to_favorite'));
+            $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV,
+                $this->blue_removes_fav ? TR::t('delete_from_favorite') : TR::t('add_to_favorite'));
             $remove = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DELETE, TR::t('delete'));
 
             $actions[GUI_EVENT_KEY_CLEAR] = $remove;
@@ -97,6 +115,16 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
                 $actions[] = User_Input_Handler_Registry::create_screen_action(Starnet_Tv_Groups_Screen::ID, ACTION_INVALIDATE);
             }
             return Action_Factory::composite($actions);
+        }
+
+        if ($user_input->control_id === GUI_EVENT_TIMER) {
+            if (!$this->blue_restore_pending) {
+                return null;
+            }
+
+            // the usual caption of the blue key, see $blue_removes_fav
+            $this->blue_restore_pending = false;
+            return Action_Factory::change_behaviour($this->do_get_action_map());
         }
 
         if (!isset($user_input->selected_media_url)) {
@@ -145,7 +173,17 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
                     Action_Factory::show_confirmation_dialog(TR::t('yes_no_confirm_clear_all_msg'), $this, ACTION_CONFIRM_CLEAR_DLG_APPLY),
                     TR::t('clear_history_title'), 'brush.png');
 
-                return Action_Factory::show_popup_menu($menu_items);
+                $popup = Action_Factory::show_popup_menu($menu_items);
+                if (!$this->plugin->is_channel_in_order($fav_id, $selected_media_url->{PARAM_CHANNEL_ID})) {
+                    return $popup;
+                }
+
+                // the blue key item of the menu says "Remove from favorites" for a channel in favorites
+                $this->blue_removes_fav = true;
+                $action_map = $this->do_get_action_map();
+                $this->blue_removes_fav = false;
+                $this->blue_restore_pending = true;
+                return Action_Factory::change_behaviour($action_map, self::BLUE_RESTORE_MS, $popup);
 
             case ACTION_SHORTCUT:
                 return self::close_and_run_screen_action(Starnet_Tv_Groups_Screen::ID, ACTION_SHORTCUT,

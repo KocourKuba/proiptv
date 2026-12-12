@@ -45,10 +45,13 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 
     // the collected first page of every media library is kept in the temp folder, so the merged result list
     // opens without asking the providers again and continues from them only when the user scrolls to the end.
-    // A search is used only when it is marked complete, it lives SEARCH_CACHE_TTL after its last use, the
-    // folder is cleared on reboot and the stale searches are dropped when a new one starts
+    // A search is used only when it is marked complete. Started again within the time of the request cache (the
+    // download settings, see get_search_cache_ttl()) from the end of the search, it opens this result at once,
+    // later it is searched again. An open list keeps using its result whatever its age, so the search never runs
+    // again by itself. The files are dropped SEARCH_CACHE_KEEP after the search when a new one starts and on reboot
     const SEARCH_CACHE_SUBDIR = 'vod_search';
-    const SEARCH_CACHE_TTL = 3600;
+    // the longest time of the request cache: no fresh search is older, an open list keeps its result this long
+    const SEARCH_CACHE_KEEP = 86400;
 
     /**
      * Collected result of the current search:
@@ -122,6 +125,12 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         // drop the stale collected searches before the new one is written: a cancelled search leaves its
         // file behind until it ages out
         self::cleanup_search_cache(dirname(self::make_search_cache_path($search_string, $playlist_ids)), '');
+
+        // the same search collected before and still fresh: its result opens without asking the providers again
+        if (self::load_search_cache($plugin, $search_string, $playlist_ids, true)) {
+            hd_debug_print("Search result is taken from the cache: $search_string");
+            return self::make_open_result_action($plugin, $search_string, $playlist_ids);
+        }
 
         return self::show_search_dialog($plugin, self::make_search_state($plugin, $search_string, $playlist_ids));
     }
@@ -424,11 +433,37 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         // reached with two or more libraries, or with a single found movie whose fields could not be
         // carried in the params (json_encode failed): the cache already holds that page, so it opens
         self::complete_search_cache($search_string, $playlist_ids);
+
+        return Action_Factory::close_dialog_and_run(self::make_open_result_action($plugin, $search_string, $playlist_ids));
+    }
+
+    /**
+     * Opens the collected result: in the rows view a catalog with a row per media library, a list otherwise
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param string $search_string
+     * @param string[] $playlist_ids
+     * @return array
+     */
+    private static function make_open_result_action($plugin, $search_string, $playlist_ids)
+    {
         $media_url_str = $plugin->is_vod_rows_enabled()
             ? Starnet_Vod_Merged_Rows_Screen::make_media_url_str($search_string, $playlist_ids)
             : self::make_media_url_str($search_string, $playlist_ids);
 
-        return Action_Factory::close_dialog_and_run(Action_Factory::open_folder($media_url_str, $caption));
+        return Action_Factory::open_folder($media_url_str, self::make_caption($search_string));
+    }
+
+    /**
+     * Life of a collected search from the end of the search: the time of the request cache from the download settings
+     * (1 - 24 hours), so a search result is kept as long as the provider responses
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @return int seconds
+     */
+    private static function get_search_cache_ttl($plugin)
+    {
+        return max(1, (int)$plugin->get_parameter(PARAM_CURL_FILE_CACHE_TIME, 4)) * 3600;
     }
 
     /**
@@ -444,8 +479,8 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     public static function get_collected_libraries($plugin, $search_string, $playlist_ids)
     {
         if (is_null(self::$search) || self::$search['key'] !== self::make_key($search_string, $playlist_ids)) {
-            if (!self::load_search_cache($search_string, $playlist_ids)) {
-                self::start_search($plugin, $search_string, $playlist_ids);
+            if (!self::load_search_cache($plugin, $search_string, $playlist_ids, false)) {
+                self::set_lost_search($search_string, $playlist_ids);
             }
         }
 
@@ -496,10 +531,10 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 
         // the first page collected by the progress dialog: the result list opens with it without a provider
         // request. The provider is asked for that page again only to continue from it when the user scrolls,
-        // and the collected ids filter the repeat. Without a fresh cache the result is collected here
+        // and the collected ids filter the repeat. The list uses its result whatever its age
         if (is_null(self::$search) || self::$search['key'] !== self::make_key($search_string, $playlist_ids)) {
-            if (!self::load_search_cache($search_string, $playlist_ids)) {
-                self::start_search($this->plugin, $search_string, $playlist_ids);
+            if (!self::load_search_cache($this->plugin, $search_string, $playlist_ids, false)) {
+                self::set_lost_search($search_string, $playlist_ids);
             }
         }
 
@@ -568,38 +603,22 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * New search: the first part of every library. Used only when there is no fresh result collected by
-     * the progress dialog
+     * The result of an open list whose collected search is gone (another search dropped it after a day, or the
+     * file is broken): the list stays empty, the search is not run again behind the user's back. Starting the
+     * search again shows the progress dialog
      *
-     * @param Default_Dune_Plugin $plugin
      * @param string $search_string
      * @param string[] $playlist_ids
      * @return void
      */
-    private static function start_search($plugin, $search_string, $playlist_ids)
+    private static function set_lost_search($search_string, $playlist_ids)
     {
+        hd_debug_print("Media library search result is gone, the list is empty: $search_string");
         self::$search = array(
             'key' => self::make_key($search_string, $playlist_ids),
             'libraries' => array(),
             'movies' => array(),
         );
-
-        foreach ($playlist_ids as $playlist_id) {
-            if (empty($playlist_id)) continue;
-
-            $info = Starnet_Vod_Libraries_Screen::get_library_info($plugin, $playlist_id);
-            // 'fetched' => true: nothing is collected before this request, so the page that comes next is
-            // page 1 and a page with no new movies is the end of the library
-            self::$search['libraries'][$playlist_id] = array(
-                'loaded' => false,
-                'fetched' => true,
-                'done' => false,
-                'name' => $info[PARAM_NAME],
-                'ids' => array(),
-            );
-        }
-
-        self::fetch_next($plugin, $search_string);
     }
 
     /**
@@ -646,7 +665,7 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 
     /**
      * Path of the cache file of the search. The first page of every media library is kept in the temp folder
-     * for SEARCH_CACHE_TTL, so the result list shows it without asking the providers for that page;
+     * (see SEARCH_CACHE_SUBDIR), so the result list shows it without asking the providers for that page;
      * the libraries keep paging from them when the user scrolls to the end of the list
      *
      * @param string $search_string
@@ -799,7 +818,7 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * Drops the collected searches that are already stale, so the temp folder does not grow
+     * Drops the collected searches older than SEARCH_CACHE_KEEP, so the temp folder does not grow
      *
      * @param string $dir
      * @param string $keep_path
@@ -814,7 +833,7 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         }
 
         foreach ($files as $file) {
-            if ($file !== $keep_path && time() - (int)@filemtime($file) > self::SEARCH_CACHE_TTL) {
+            if ($file !== $keep_path && time() - (int)@filemtime($file) > self::SEARCH_CACHE_KEEP) {
                 safe_unlink($file);
             }
         }
@@ -822,14 +841,16 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 
     /**
      * Restores the first page collected by the progress dialog. A missing, unfinished (not marked complete,
-     * the number of movies does not match or a media library is missing) or expired cache returns false and
-     * the result is collected from the providers again. Using the cache extends its life while the list is open
+     * the number of movies does not match or a media library is missing) cache returns false, an expired one
+     * only when $check_ttl is set (a new start of the search). Using the cache does not extend its life
      *
+     * @param Default_Dune_Plugin $plugin
      * @param string $search_string
      * @param string[] $playlist_ids
+     * @param bool $check_ttl the search is started again: an expired result is searched anew
      * @return bool
      */
-    private static function load_search_cache($search_string, $playlist_ids)
+    private static function load_search_cache($plugin, $search_string, $playlist_ids, $check_ttl)
     {
         $path = self::make_search_cache_path($search_string, $playlist_ids);
         $cache = self::read_search_cache_file($path);
@@ -842,19 +863,15 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
             return false;
         }
 
-        // the cache expires after SEARCH_CACHE_TTL of no use, not after the search has finished
-        $mtime = @filemtime($path);
-        if ($mtime === false || time() - $mtime > self::SEARCH_CACHE_TTL) {
-            hd_debug_print("Media library search cache is expired: $path");
-            // do not drop a file that another request has replaced in the meantime. The stat cache must be
-            // cleared first, otherwise filemtime() returns the very value it is compared against
-            clearstatcache();
-            if (@filemtime($path) === $mtime) {
-                // the file can be replaced between the check and the unlink
-                @unlink($path);
+        // a new start of the search: the result expires the time of the request cache after the search
+        // (complete_search_cache() is the last write of the file, reading it does not touch it). The file is kept:
+        // the new search overwrites it, a list still open on it keeps working until then
+        if ($check_ttl) {
+            $mtime = @filemtime($path);
+            if ($mtime === false || time() - $mtime > self::get_search_cache_ttl($plugin)) {
+                hd_debug_print("Media library search cache is expired: $path");
+                return false;
             }
-
-            return false;
         }
 
         // save_search_cache() stores a name for every library it ticks: a file that lacks one has lost
@@ -923,13 +940,6 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
                 . count(self::$search['movies']) . ', expected: ' . $cache['count']);
             self::$search = null;
             return false;
-        }
-
-        // the list is in use: keep the collected page while the user scrolls it. touch() would create
-        // an empty file when another request has already dropped it, so the file must still be there
-        clearstatcache();
-        if (file_exists($path)) {
-            @touch($path);
         }
 
         return true;

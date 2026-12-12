@@ -44,6 +44,21 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
     protected $merged;
 
     /**
+     * The focused tile of the shown search: 'key' - media url string, 'row' - row index, 'tail' - tile in the row
+     *
+     * @var array|null
+     */
+    protected $focused;
+
+    /**
+     * The view switch reopens the folder (see ACTION_CHANGE_VIEW): the next view focuses the tile that had the focus,
+     * otherwise the shell puts it on the row titles. The tile id has the view in it, so it is made anew
+     *
+     * @var bool
+     */
+    protected $restore_focus = false;
+
+    /**
      * @param string $search_string
      * @param string[] $playlist_ids
      * @return false|string
@@ -74,6 +89,7 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
         $actions[GUI_EVENT_KEY_PLAY] = User_Input_Handler_Registry::create_action($this, ACTION_PLAY_ITEM);
         $actions[GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE);
         $actions[GUI_EVENT_KEY_A_RED] = User_Input_Handler_Registry::create_action($this, self::ACTION_CHANGE_VIEW);
+        $actions[GUI_EVENT_KEY_POPUP_MENU] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_POPUP_MENU);
 
         $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV);
         $actions[GUI_EVENT_KEY_D_BLUE] = $add_to_favorite;
@@ -104,8 +120,24 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
             case GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE:
                 return $this->update_rows_info($user_input);
 
+            case GUI_EVENT_KEY_POPUP_MENU:
+                // the view switch and the favorites of the movie: the search result has no source, filter or reload of
+                // its own. The row titles on the left (no selected item) have no menu
+                if (!isset($user_input->selected_item_id)) {
+                    return null;
+                }
+                // only the colour keys, in the key order: the view, the favorites. The movie selects the VOD context of
+                // its playlist, the favorites are of its media library
+                $key_items = array($this->make_view_menu_item());
+                $movie = $this->get_rows_movie($user_input->selected_item_id);
+                if (!is_null($movie)) {
+                    $key_items[] = $this->make_favorite_menu_item($movie->id);
+                }
+                return Action_Factory::show_popup_menu(Control_Factory::compose_popup_menu(array(), $key_items));
+
             case self::ACTION_CHANGE_VIEW:
                 $this->plugin->toggle_parameter(PARAM_VOD_CATALOG_COMPACT, false);
+                $this->restore_focus = true;
                 // the catalogs of the strip follow the view, as with the red key of a movie list: the shell rereads
                 // the epfs files only for the pane it shows, so this screen is closed for the reread and opened again
                 $catalog = User_Input_Handler_Registry::get_instance()->get_registered_handler(Starnet_Vod_Catalog_Screen::ID);
@@ -184,13 +216,25 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
         }
         $rows[] = Rows_Factory::vgap_row(80, 80);
 
+        $initial_item_id = null;
+        $initial_row_id = null;
+        if ($this->restore_focus) {
+            $this->restore_focus = false;
+            $focused = $this->focused;
+            if (!is_null($focused) && $focused['key'] === $this->merged['key']
+                && isset($this->merged['libraries'][(int)$focused['row']])) {
+                $initial_item_id = $this->make_item_id($focused['row'], $focused['tail']);
+                $initial_row_id = self::ITEMS_ROW_PREFIX . $focused['row'];
+            }
+        }
+
         return array(
             PluginFolderView::view_kind => PLUGIN_FOLDER_VIEW_ROWS,
             PluginFolderView::multiple_views_supported => false,
             PluginFolderView::folder_type => null,
             PluginFolderView::archive => null,
             PluginFolderView::data => array(
-                PluginRowsFolderView::pane => $this->get_catalog_pane($rows, $is_empty),
+                PluginRowsFolderView::pane => $this->get_catalog_pane($rows, $is_empty, $initial_item_id, $initial_row_id),
                 PluginRowsFolderView::actions => $this->get_action_map($media_url, $plugin_cookies),
                 PluginRowsFolderView::timer => null,
                 PluginRowsFolderView::sel_state => $sel_state,
@@ -321,6 +365,10 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
         }
 
         list($row_id, $tail) = self::parse_item_id($user_input->item_id);
+        if (!is_null($this->merged)) {
+            $this->focused = array('key' => $this->merged['key'], 'row' => $row_id, 'tail' => $tail);
+        }
+
         if ($tail === self::ITEM_MORE) {
             if (is_null($this->merged) || !isset($this->merged['libraries'][(int)$row_id])) {
                 return null;

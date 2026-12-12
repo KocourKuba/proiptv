@@ -81,9 +81,6 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     const COMPACT_INFO_WIDTH = 1720;
     // the title, the original title, two lines of the facts and up to four lines of the description
     const COMPACT_INFO_HEIGHT = 460;
-    // the shell puts the compact rows ~35 px below the info, the full ones right under it: the compact info
-    // reaches down to the title of the first row, so its hints sit above it as in the full view
-    const COMPACT_INFO_EXTRA = 35;
 
     const INFO_TITLE_COLOR = '#FFFFE0FF';
     const INFO_SUBTITLE_COLOR = '#808080FF';
@@ -309,15 +306,32 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
                     Default_Dune_Plugin::get_group_media_url_str(VOD_LIST_GROUP_ID), TR::t('movie_list')));
 
             case GUI_EVENT_KEY_POPUP_MENU:
-                $menu_items = array();
-                if ($this->is_rows_view() && $this->is_list_supported()) {
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ADD_TO_LIST, TR::t('add_to_list'));
+                $is_rows_view = $this->is_rows_view();
+                $other_items = array();
+                if ($is_rows_view && $this->is_list_supported()) {
+                    $other_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ADD_TO_LIST, TR::t('add_to_list'));
                 }
-                $cnt = $this->plugin->get_order_count(VOD_LIST_GROUP_ID);
-                if ($cnt) {
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                if ($this->plugin->get_order_count(VOD_LIST_GROUP_ID)) {
+                    $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
                         ACTION_JUMP_TO_CHANNEL_IN_GROUP, TR::t('jump_to_list_group'));
                 }
+
+                // the colour keys of the rows view (their hints): view, filter, search, favorites
+                $key_items = array();
+                if ($is_rows_view) {
+                    $key_items[] = $this->make_view_menu_item();
+                    if ($this->is_filter_supported()) {
+                        $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                            self::ACTION_OPEN_FILTER, TR::t(VOD_FILTER_GROUP_CAPTION), PaneParams::fav_button_green);
+                    }
+                    $key_items[] = User_Input_Handler_Registry::create_popup_item_ext(
+                        Starnet_Vod_Search_Screen::make_show_history_action(), TR::t(VOD_SEARCH_GROUP_CAPTION),
+                        PaneParams::fav_button_yellow);
+                    $key_items[] = $this->make_favorite_menu_item($movie_id);
+                }
+
+                $menu_items = Control_Factory::compose_popup_menu($other_items, $key_items);
+                // the classic view keeps its menu as it was: the system adds the colour keys there itself
                 return Action_Factory::show_popup_menu($menu_items);
         }
 
@@ -1238,15 +1252,27 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
-     * Height of the info drawn by the shell: from INFO_Y to the rows, in the compact view down to the title of the first row
+     * Height of the info drawn by the shell: from INFO_Y to the rows. The rows start right under it in both views, so
+     * the hints of the color keys at its bottom do not cover the first row or its title
      *
      * @param bool|null $compact null - the setting of the plugin, see is_compact_view()
      * @return int
      */
     protected function get_rows_info_rect_height($compact = null)
     {
-        return $this->get_rows_info_height($compact) - self::INFO_Y
-            + ($this->is_compact_view($compact) ? self::COMPACT_INFO_EXTRA : 0);
+        return $this->get_rows_info_height($compact) - self::INFO_Y + $this->get_rows_info_extra($compact);
+    }
+
+    /**
+     * How far the info (and the hints at its bottom) reaches below the top of the rows: the rows of posters here
+     * start right under it in both views
+     *
+     * @param bool|null $compact null - the setting of the plugin, see is_compact_view()
+     * @return int
+     */
+    protected function get_rows_info_extra($compact = null)
+    {
+        return 0;
     }
 
     /**
@@ -1467,6 +1493,30 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     {
         // the icon of the Watch button of the series card
         return array('', get_image_path('play_small.png'), TR::load('vod_card_watch'));
+    }
+
+    /**
+     * "View" in the popup menu of the rows view: the red key for remotes without it, with the icon of the key
+     *
+     * @return array
+     */
+    protected function make_view_menu_item()
+    {
+        return User_Input_Handler_Registry::create_popup_item($this, static::ACTION_CHANGE_VIEW, TR::t('vod_view'),
+            PaneParams::fav_button_red);
+    }
+
+    /**
+     * Favorites of the movie in the popup menu: the blue key, with the icon of the key
+     *
+     * @param string $movie_id
+     * @return array
+     */
+    protected function make_favorite_menu_item($movie_id)
+    {
+        $is_in_favorites = $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie_id);
+        return User_Input_Handler_Registry::create_popup_item($this, ACTION_ADD_FAV,
+            $is_in_favorites ? TR::t('delete_from_favorite') : TR::t('add_to_favorite'), PaneParams::fav_button_blue);
     }
 
     /**
