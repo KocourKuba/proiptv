@@ -184,6 +184,9 @@ class Starnet_Tv_Channel_List_Screen extends Abstract_Preloaded_Regular_Screen
             case ACTION_NEW_SEARCH:
                 return Action_Factory::close_dialog_and_run($this->plugin->do_search($this, $user_input->{ACTION_NEW_SEARCH}));
 
+            case ACTION_SEARCH_RESULT_PAGE:
+                return $this->plugin->turn_search_result_page($this, $user_input);
+
             case ACTION_JUMP_TO_CHANNEL:
                 $sel_ndx = $user_input->number;
                 break;

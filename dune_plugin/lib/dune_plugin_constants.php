@@ -109,6 +109,7 @@ const ACTION_RESET_ITEMS_SORT = 'reset_items_sort';
 const ACTION_RESET_TYPE = 'reset_type';
 const ACTION_RUN_FILTER = 'run_filter';
 const ACTION_SEARCH = 'action_search';
+const ACTION_SEARCH_RESULT_PAGE = 'search_result_page';
 const ACTION_SETUP_SCREEN = 'setup_screen';
 const ACTION_SHORTCUT = 'shortcut';
 const ACTION_SHOW_EPG_INFO = 'show_epg_info';
