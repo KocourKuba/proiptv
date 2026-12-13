@@ -316,6 +316,8 @@ const PARAM_FULL_SIZE_REMOTE = 'use_full_size_remote';
 const PARAM_GROUP_FONT_SIZE = 'group_font_size';
 const PARAM_HISTORY_PATH = 'history_path';
 const PARAM_ITEMS = 'items';
+// folder of the last saved or restored settings backup, the restore lists its backups at once
+const PARAM_LAST_BACKUP_FOLDER = 'last_backup_folder';
 const PARAM_LAST_PLAYLIST = 'current_playlist';
 const PARAM_LAST_TV_SEARCH = 'last_tv_search';
 const PARAM_LAST_VOD_SEARCH = 'last_vod_search';

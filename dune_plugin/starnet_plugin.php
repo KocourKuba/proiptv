@@ -40,7 +40,6 @@ require_once 'plugin_setup/starnet_setup_download_screen.php';
 require_once 'plugin_setup/starnet_setup_sleep_timer_screen.php';
 require_once 'plugin_setup/starnet_setup_folders_screen.php';
 require_once 'plugin_setup/starnet_setup_ext_screen.php';
-require_once 'plugin_setup/starnet_setup_backup_screen.php';
 
 require_once 'plugin_playlist_setup/starnet_setup_interface_screen.php';
 require_once 'plugin_playlist_setup/starnet_setup_interface_newui_screen.php';
@@ -109,7 +108,6 @@ class Starnet_Plugin extends Default_Dune_Plugin
         $this->create_screen(new Starnet_Setup_Sleep_Timer_Screen($this));
         $this->create_screen(new Starnet_Setup_Ext_Screen($this));
 
-        $this->create_screen(new Starnet_Setup_Backup_Screen($this));
 
         // playlist setup screen
         $this->create_screen(new Starnet_Setup_Interface_Screen($this));

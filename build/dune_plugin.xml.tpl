@@ -138,13 +138,24 @@
                         </action>
                     </menu_item>
                     <menu_item>
-                        <caption>%tr%entry_backup</caption>
+                        <caption>%tr%entry_backup_save</caption>
                         <icon_url>gui_skin://small_icons/hdd.aai</icon_url>
                         <action>
                             <type>plugin_handle_user_input</type>
                             <params>
                                 <handler_id>entry_handler</handler_id>
-                                <control_id>call_backup</control_id>
+                                <control_id>call_backup_save</control_id>
+                            </params>
+                        </action>
+                    </menu_item>
+                    <menu_item>
+                        <caption>%tr%entry_backup_restore</caption>
+                        <icon_url>gui_skin://small_icons/hdd.aai</icon_url>
+                        <action>
+                            <type>plugin_handle_user_input</type>
+                            <params>
+                                <handler_id>entry_handler</handler_id>
+                                <control_id>call_backup_restore</control_id>
                             </params>
                         </action>
                     </menu_item>

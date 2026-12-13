@@ -44,7 +44,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
     const ACTION_CALL_PLUGIN_SETTINGS = 'call_plugin_setup'; // this action coded in manifest
     const ACTION_CALL_PLAYLIST_SETTINGS = 'call_playlist_settings'; // this action coded in manifest
     const ACTION_CALL_PLAYLIST_SCREEN = 'call_playlists_setup'; // this action coded in manifest
-    const ACTION_CALL_BACKUP_SETTINGS = 'call_backup'; // this action coded in manifest
+    const ACTION_CALL_BACKUP_SAVE = 'call_backup_save'; // this action coded in manifest
+    const ACTION_CALL_BACKUP_RESTORE = 'call_backup_restore'; // this action coded in manifest
     const ACTION_CALL_REBOOT = 'call_reboot'; // this action coded in manifest
     const ACTION_CALL_SEND_LOG = 'call_send_log'; // this action coded in manifest
     const ACTION_CONFIRM_BACKUP_DLG = 'create_backup';
@@ -55,6 +56,20 @@ class Starnet_Entry_Handler implements User_Input_Handler
     const ACTION_PLAY_RECENT = 'play_recent'; // an item of the watch history of the box, see Movie::get_movie_play_info()
     const ACTION_TOPMENU_POPUP = 'topmenu_popup'; // r25 NewUI, this action coded in manifest (global_actions/topmenu_popup_menu)
     const ACTION_RELOAD_VOD_LIBRARY = 'reload_vod_library'; // r25 NewUI, the popup menu of a media library in the strip
+    // the folder of a backup made before an upgrade of the settings (then the plugin is entered) and from the top menu
+    const ACTION_BACKUP_FOLDER_SELECTED = 'backup_folder_selected';
+    const ACTION_SAVE_FOLDER_SELECTED = 'save_folder_selected';
+    const ACTION_SAVE_LAST_FOLDER = 'save_last_folder';
+    const ACTION_SAVE_OTHER_FOLDER = 'save_other_folder';
+    const ACTION_RESTORE_FOLDER_SELECTED = 'restore_folder_selected';
+    const ACTION_RESTORE_FILE = 'restore_file';
+    const ACTION_RESTORE_OTHER_FOLDER = 'restore_other_folder';
+    // the folder the backups of the restore dialog were looked up in
+    const PARAM_BACKUP_FOLDER = 'backup_folder';
+    // the newest backups listed in the restore dialog
+    const MAX_RESTORE_ITEMS = 10;
+    // proiptv_backup_<version>_<date>_<time>.zip made by Default_Dune_Plugin::do_backup_settings()
+    const BACKUP_FILE_PATTERN = '/^proiptv_backup_(\d{1,2}\.\d{1,2}\.\d{3,4})_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})\.zip$/';
     const VOD_SEARCH_CONFIG_ID = 'proiptv_vod_search';
     const OLD_LINK = "aHR0cHM6Ly9naXRodWIuY29tL0tvY291ckt1YmEvcHJvaXB0dg==";
 
@@ -157,9 +172,54 @@ class Starnet_Entry_Handler implements User_Input_Handler
             case ACTION_PASSWORD_APPLY:
                 return $this->handle_protect_action($user_input);
 
-            case self::ACTION_CALL_BACKUP_SETTINGS:
+            case self::ACTION_CALL_BACKUP_SAVE:
+                // the remembered folder or another one; the folder dialog at once when there is none
+                // (not saved yet, a network share that is not mounted, the folder is gone or read only)
                 $this->plugin->init_plugin();
-                return Action_Factory::open_folder(Starnet_Setup_Backup_Screen::ID, TR::t('entry_backup'));
+                $dialog = $this->make_save_dialog($this->plugin->get_parameter(PARAM_LAST_BACKUP_FOLDER));
+                return $dialog === null ? self::make_save_chooser() : $dialog;
+
+            case self::ACTION_SAVE_OTHER_FOLDER:
+                return self::make_save_chooser();
+
+            case self::ACTION_SAVE_LAST_FOLDER:
+                $this->plugin->init_plugin();
+                return $this->do_save_settings($user_input->{PARAM_FILEPATH});
+
+            case self::ACTION_SAVE_FOLDER_SELECTED:
+                $this->plugin->init_plugin();
+                $data = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
+                return $this->do_save_settings($data->{PARAM_FILEPATH});
+
+            case self::ACTION_CALL_BACKUP_RESTORE:
+                // the backups of the remembered folder at once; the folder dialog when there is none
+                // (not saved yet, a network share that is not mounted, no backups left in it)
+                $this->plugin->init_plugin();
+                $folder = $this->plugin->get_parameter(PARAM_LAST_BACKUP_FOLDER);
+                $dialog = empty($folder) ? null : $this->make_restore_dialog($folder);
+                return $dialog === null ? self::make_restore_chooser() : $dialog;
+
+            case self::ACTION_RESTORE_OTHER_FOLDER:
+                return self::make_restore_chooser();
+
+            case self::ACTION_RESTORE_FOLDER_SELECTED:
+                $this->plugin->init_plugin();
+                $data = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
+                $dialog = $this->make_restore_dialog($data->{PARAM_FILEPATH});
+                if ($dialog === null) {
+                    return Action_Factory::show_title_dialog(TR::t('setup_restore_settings'), TR::t('setup_backup_not_found'));
+                }
+                $this->plugin->set_parameter(PARAM_LAST_BACKUP_FOLDER, $data->{PARAM_FILEPATH});
+                return $dialog;
+
+            case self::ACTION_RESTORE_FILE:
+                $this->plugin->init_plugin();
+                $filepath = $user_input->{PARAM_FILEPATH};
+                if (!preg_match(self::BACKUP_FILE_PATTERN, basename($filepath))) {
+                    return Action_Factory::show_title_dialog(TR::t('information'), TR::t('err_bad_backup_file'));
+                }
+                return $this->do_restore_settings(basename($filepath), $filepath,
+                    (string)safe_get_value($user_input, self::PARAM_BACKUP_FOLDER, ''));
 
             case self::ACTION_CALL_SEND_LOG:
                 if (!is_r22_or_higher()) {
@@ -225,17 +285,18 @@ class Starnet_Entry_Handler implements User_Input_Handler
                         PARAM_END_ACTION => self::ACTION_PLUGIN_ENTRY,
                         PARAM_ACTION_ID => $user_input->{PARAM_ACTION_ID},
                         PARAM_EXTENSION => 'zip',
-                        Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => Starnet_Setup_Backup_Screen::ACTION_BACKUP_FOLDER_SELECTED,
+                        Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => self::ACTION_BACKUP_FOLDER_SELECTED,
                         Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
                     )
                 );
                 return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('setup_backup_folder_path'));
 
-            case Starnet_Setup_Backup_Screen::ACTION_BACKUP_FOLDER_SELECTED:
+            case self::ACTION_BACKUP_FOLDER_SELECTED:
                 $data = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
                 if (Default_Dune_Plugin::do_backup_settings($data->{PARAM_FILEPATH}) === false) {
                     return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_backup'));
                 }
+                $this->plugin->set_parameter(PARAM_LAST_BACKUP_FOLDER, $data->{PARAM_FILEPATH});
 
                 $actions[] = Action_Factory::show_title_dialog(TR::t('information'), TR::t('setup_copy_done'));
                 $actions[] = User_Input_Handler_Registry::create_action(
@@ -1058,5 +1119,324 @@ class Starnet_Entry_Handler implements User_Input_Handler
         }
 
         return null;
+    }
+
+    ///////////////////////////////////////////////////////////////////////
+    // Settings backup and restore (top menu)
+
+    /**
+     * The firmware folder dialog for a backup: it always starts at the list of the drives
+     *
+     * @return array|null
+     */
+    private static function make_save_chooser()
+    {
+        $media_url = Starnet_Folder_Screen::make_callback_media_url_str(static::ID,
+            array(
+                PARAM_EXTENSION => 'zip',
+                Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => self::ACTION_SAVE_FOLDER_SELECTED,
+                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+            )
+        );
+        return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('setup_backup_folder_path'));
+    }
+
+    /**
+     * The firmware folder dialog can not start in a given folder, so the remembered folder is offered
+     * by a dialog like the restore one: the folder itself, the last row opens the folder dialog
+     *
+     * @param string|null $folder
+     * @return array|null null when no folder is remembered or it can not be written to
+     */
+    private function make_save_dialog($folder)
+    {
+        if (empty($folder)) {
+            return null;
+        }
+
+        $folder = rtrim($folder, '/');
+        if (!is_dir($folder) || !is_writable($folder)) {
+            hd_debug_print("Backup folder is not available: $folder");
+            return null;
+        }
+
+        $defs = array();
+        Control_Factory::add_vgap($defs, 10);
+        $this->add_restore_row($defs, self::ACTION_SAVE_LAST_FOLDER, 'recent_folder.png', $folder,
+            User_Input_Handler_Registry::create_action($this, self::ACTION_SAVE_LAST_FOLDER, null,
+                array(PARAM_FILEPATH => $folder)));
+        $this->add_restore_row($defs, self::ACTION_SAVE_OTHER_FOLDER, 'folder.png', TR::load('setup_backup_other_folder'),
+            User_Input_Handler_Registry::create_action($this, self::ACTION_SAVE_OTHER_FOLDER));
+
+        // no dialog buttons: RETURN closes the list
+        return Action_Factory::show_dialog($defs, TR::t('entry_backup_save'), 0, true,
+            array('initial_sel_ndx' => 0, 'max_height' => Starnet_Vod_Search_Screen::DLG_MAX_HEIGHT));
+    }
+
+    /**
+     * @param string $folder
+     * @return array
+     */
+    private function do_save_settings($folder)
+    {
+        if (Default_Dune_Plugin::do_backup_settings($folder) === false) {
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_backup'));
+        }
+        $this->plugin->set_parameter(PARAM_LAST_BACKUP_FOLDER, $folder);
+        return Action_Factory::show_title_dialog(TR::t('information'), TR::t('setup_copy_done'));
+    }
+
+    /**
+     * The same folder dialog as for a backup: the firmware chooser of a file is a full screen window,
+     * the backups of the chosen folder are listed by make_restore_dialog()
+     *
+     * @return array|null
+     */
+    private static function make_restore_chooser()
+    {
+        $media_url = Starnet_Folder_Screen::make_callback_media_url_str(static::ID,
+            array(
+                PARAM_EXTENSION => 'zip',
+                Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => self::ACTION_RESTORE_FOLDER_SELECTED,
+                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                Starnet_Folder_Screen::PARAM_READ_ONLY => true,
+            )
+        );
+        return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('setup_backup_folder_path'));
+    }
+
+    /**
+     * Dialog with the newest backups of the folder listed like the TV search result, a row restores the backup.
+     * The subfolders of the folder are searched too: the firmware folder dialog can not choose a folder that has
+     * no subfolders from inside it, so the user can choose its parent instead. The last row opens the folder dialog
+     *
+     * @param string $folder
+     * @return array|null null when the folder is not there (a network share that is not mounted) or has no backups
+     */
+    private function make_restore_dialog($folder)
+    {
+        hd_debug_print("Backups folder: $folder");
+
+        $folder = rtrim($folder, '/');
+        if (!is_dir($folder)) {
+            return null;
+        }
+
+        $folders = array($folder => '');
+        foreach (glob_dir($folder, '/^[^.]/', false) as $path) {
+            if (is_dir($path)) {
+                $folders[$path] = basename($path);
+            }
+        }
+
+        $backups = array();
+        foreach ($folders as $path => $subfolder) {
+            foreach (glob_dir($path, self::BACKUP_FILE_PATTERN) as $file) {
+                preg_match(self::BACKUP_FILE_PATTERN, basename($file), $m);
+                // the date and the time in the name sort as a string, the version decides within the same minute;
+                // the same backup in several folders is listed once
+                $key = "$m[2] $m[3]:$m[4] $m[1]";
+                if (!isset($backups[$key])) {
+                    $backups[$key] = array($file, $subfolder);
+                }
+            }
+        }
+
+        if (empty($backups)) {
+            return null;
+        }
+
+        krsort($backups);
+        $defs = array();
+        Control_Factory::add_vgap($defs, 10);
+        $idx = 0;
+        foreach (array_slice($backups, 0, self::MAX_RESTORE_ITEMS, true) as $key => $backup) {
+            list($date, $time, $version) = explode(' ', $key);
+            list($path, $subfolder) = $backup;
+            // a backup of a subfolder shows the subfolder
+            $text = "$date  $time  ($version)" . ($subfolder === '' ? '' : "  $subfolder/");
+            $this->add_restore_row($defs, self::ACTION_RESTORE_FILE . '_' . $idx++, 'zip_file.png', $text,
+                User_Input_Handler_Registry::create_action($this, self::ACTION_RESTORE_FILE, null,
+                    array(PARAM_FILEPATH => $path, self::PARAM_BACKUP_FOLDER => $folder)));
+        }
+
+        $this->add_restore_row($defs, self::ACTION_RESTORE_OTHER_FOLDER, 'folder.png', TR::load('setup_backup_other_folder'),
+            User_Input_Handler_Registry::create_action($this, self::ACTION_RESTORE_OTHER_FOLDER));
+
+        // no dialog buttons: RETURN closes the list
+        return Action_Factory::show_dialog($defs, TR::t('setup_restore_settings'), 0, true,
+            array('initial_sel_ndx' => 0, 'max_height' => Starnet_Vod_Search_Screen::DLG_MAX_HEIGHT));
+    }
+
+    /**
+     * A list button as in the TV search result: the icon and the text on the left, no frame of a dialog button
+     *
+     * @param array &$defs
+     * @param string $name
+     * @param string $icon image of the plugin
+     * @param string $text plain text
+     * @param array $action run after the dialog is closed
+     * @return void
+     */
+    private function add_restore_row(&$defs, $name, $icon, $text, $action)
+    {
+        $defs[] = array(
+            GuiControlDef::name => $name,
+            GuiControlDef::title => null,
+            GuiControlDef::kind => GUI_CONTROL_BUTTON,
+            GuiControlDef::params => array(
+                'button_caption_centered' => 'no',
+                'button_style' => 'smart_label',
+                'button_height' => Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT,
+            ),
+            GuiControlDef::specific_def => array(
+                GuiButtonDef::caption => '<gap width="10"/><icon width="40" height="40">'
+                    . htmlspecialchars(get_image_path($icon), ENT_QUOTES, 'UTF-8') . '</icon><gap width="15"/><text dy="0">'
+                    . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</text>',
+                GuiButtonDef::width => Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH,
+                GuiButtonDef::push_action => Action_Factory::close_dialog_and_run($action),
+            ),
+        );
+    }
+
+    /**
+     * @param string $name
+     * @param string $filename
+     * @param string $folder the folder the backup was chosen in, remembered again after the restore replaced the settings
+     * @return array
+     */
+    private function do_restore_settings($name, $filename, $folder = '')
+    {
+        // Nothing is destroyed until the archive is unpacked and verified below - a corrupt
+        // or unreadable backup must leave the current settings untouched.
+        $temp_folder = get_temp_path('restore');
+        delete_directory($temp_folder);
+        $tmp_filename = get_temp_path($name);
+        try {
+            hd_debug_print("Copy $filename to $tmp_filename");
+            if (!copy($filename, $tmp_filename)) {
+                throw new Exception(TR::t('err_copy__2', $filename, $tmp_filename));
+            }
+
+            $unzip = new ZipArchive();
+            $out = $unzip->open($tmp_filename);
+            if ($out !== true) {
+                throw new Exception(TR::t('err_unzip__2', $tmp_filename, $out));
+            }
+
+            // Check if zip is empty
+            $first_file = $unzip->getNameIndex(0);
+            if (empty($first_file)) {
+                $unzip->close();
+                throw new Exception(TR::t('err_empty_zip__1', $tmp_filename));
+            }
+
+            if (!$unzip->extractTo($temp_folder)) {
+                $unzip->close();
+                throw new Exception(TR::t('err_unzip__2', basename($tmp_filename), $unzip->getStatusString()));
+            }
+
+            for ($i = 0; $i < $unzip->numFiles; ++$i) {
+                $stat_index = $unzip->statIndex($i);
+                touch("$temp_folder/{$stat_index['name']}", $stat_index['mtime']);
+            }
+            $unzip->close();
+        } catch (Exception $ex) {
+            print_backtrace_exception($ex);
+            safe_unlink($tmp_filename);
+            return Action_Factory::show_title_dialog(TR::t('err_restore'), $ex->getMessage());
+        }
+
+        safe_unlink($tmp_filename);
+
+        // the archive is good - only now drop the current state
+        Epg_Manager_Json::clear_epg_files();
+        Epg_Manager_Xmltv::clear_epg_files();
+        $this->plugin->reset_playlist_db();
+        $this->plugin->reset_playlist_settings_db();
+        $this->plugin->clear_playlist_cache(null);
+
+        // keep the current databases and image cache aside so a failed restore can be rolled back
+        $rollback = array();
+        $ext = ".db";
+        foreach (glob_dir(get_data_path(), "/$ext$/i") as $file) {
+            hd_debug_print("Rename $file to $file.prev");
+            if (rename($file, "$file.prev")) {
+                $rollback["$file.prev"] = $file;
+            } else {
+                hd_debug_print("Failed to preserve $file");
+            }
+        }
+
+        $cached_img = get_data_path(CACHED_IMAGE_SUBDIR);
+        $cached_img_prev = get_data_path(CACHED_IMAGE_SUBDIR . '_prev');
+        $cached_img_saved = is_dir($cached_img) && rename($cached_img, $cached_img_prev);
+
+        /** @var SplFileInfo[] $files */
+        $files = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($temp_folder, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::SELF_FIRST);
+
+        $failed = array();
+        foreach ($files as $src) {
+            /** @noinspection PhpUndefinedMethodInspection */
+            $name = $files->getSubPathName();
+            $dest = get_data_path($name);
+            if ($src->isDir()) {
+                create_path($dest);
+            } else {
+                if (preg_match('/lcfg_proiptv_epg_.+\.txt/i', $name)) {
+                    $dest = "/config/$name";
+                }
+                $mtime = filemtime($src);
+                // the temp dir and the data dir are usually on different mounts, so this is a
+                // copy and not a rename - and touch() would happily create an empty file if the
+                // move had failed, so it only runs once the file is actually there
+                if (move_file((string)$src, $dest)) {
+                    touch($dest, $mtime);
+                } else {
+                    $failed[] = $name;
+                }
+            }
+        }
+
+        clearstatcache();
+
+        if (!empty($failed)) {
+            hd_debug_print('Restore failed for: ' . implode(', ', $failed));
+            // put the preserved copies back - a restored file that did make it is
+            // overwritten by its original
+            foreach ($rollback as $prev => $file) {
+                safe_unlink($file);
+                rename($prev, $file);
+            }
+            if ($cached_img_saved) {
+                delete_directory($cached_img);
+                rename($cached_img_prev, $cached_img);
+            }
+
+            $this->plugin->init_plugin(true);
+            return Action_Factory::show_title_dialog(TR::t('err_restore'),
+                TR::t('err_copy__2', implode(', ', $failed), get_data_path()));
+        }
+
+        foreach (array_keys($rollback) as $prev) {
+            safe_unlink($prev);
+        }
+        if ($cached_img_saved) {
+            delete_directory($cached_img_prev);
+        }
+
+        // force plugin to fully reinit
+        $this->plugin->init_plugin(true);
+
+        // the restored common.db has the folder of the time of the backup, if any
+        if (!empty($folder)) {
+            $this->plugin->set_parameter(PARAM_LAST_BACKUP_FOLDER, $folder);
+        }
+
+        $actions[] = Action_Factory::show_title_dialog(TR::t('information'), TR::t('setup_restore_done'));
+        $actions[] = User_Input_Handler_Registry::create_action($this, ACTION_RELOAD);
+        return Action_Factory::composite($actions);
     }
 }
