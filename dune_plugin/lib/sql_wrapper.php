@@ -148,6 +148,21 @@ class Sql_Wrapper
     }
 
     /**
+     * Wait up to $ms for a lock held by another connection instead of failing at once with
+     * "database is locked". Only for databases written by several processes with short
+     * statements: a long write transaction of the other side would block the caller as long.
+     *
+     * @param int $ms
+     * @return void
+     */
+    public function set_busy_timeout($ms)
+    {
+        if ($this->db !== null && method_exists($this->db, 'busyTimeout')) {
+            $this->db->busyTimeout($ms);
+        }
+    }
+
+    /**
      * Explicitly release the SQLite connection (page cache, prepared statement cache)
      * instead of waiting for PHP's garbage collector. Call this as soon as a database
      * is no longer needed, not only at script end - important on a hard memory budget.

@@ -456,6 +456,10 @@ class Curl_Wrapper
             create_path(get_data_path(CURL_CACHE_SUBDIR));
             $db_path = get_data_path(CURL_CACHE_SUBDIR . '/' . self::CACHE_TAG_FILE);
             self::$etag_db = new Sql_Wrapper($db_path, SQLITE3_OPEN_READWRITE | SQLITE3_OPEN_CREATE, 'WAL');
+            // the plugin and the background xmltv indexers (one per source, running in parallel)
+            // write ETags into this file at the same time; without a busy timeout a concurrent
+            // write fails at once and the ETag is lost, which re-downloads the source next time
+            self::$etag_db->set_busy_timeout(3000);
             self::$etag_db->exec('CREATE TABLE IF NOT EXISTS etags (hash TEXT PRIMARY KEY, etag TEXT);');
             $old_etags = get_data_path('etag_cache.dat');
             if (file_exists($old_etags)) {
