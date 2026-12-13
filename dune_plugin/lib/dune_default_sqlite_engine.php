@@ -706,6 +706,25 @@ class Dune_Default_Sqlite_Engine
     }
 
     /**
+     * Replace the selected xmltv sources: the order of the rows (ROWID) is the priority of the sources
+     *
+     * @param array $hashes
+     * @return void
+     */
+    public function set_selected_xmltv_ids($hashes)
+    {
+        hd_debug_print('Set selected: ' . implode(',', $hashes), true);
+
+        $query = sprintf(self::CREATE_SELECTED_XMTLV_TABLE, self::SELECTED_XMLTV_TABLE);
+        $query .= sprintf('DELETE FROM %s;', self::SELECTED_XMLTV_TABLE);
+        foreach ($hashes as $hash) {
+            $query .= sprintf(Sql_Wrapper::INSERT_OR_IGNORE_INTO,
+                self::SELECTED_XMLTV_TABLE, COLUMN_HASH, Sql_Wrapper::sql_quote($hash));
+        }
+        $this->safe_sql_playlist_settings(SQL_EXEC_TRANSACTION, $query);
+    }
+
+    /**
      * move selected xmltv source to playlist settings db
      *
      * @param string $playlist_id
@@ -900,6 +919,25 @@ class Dune_Default_Sqlite_Engine
     {
         $query = sprintf(Sql_Wrapper::SELECT_COUNT_WHERE, self::SELECTED_JSON_TABLE, COLUMN_NAME, Sql_Wrapper::sql_quote($name));
         return (bool)$this->safe_sql_playlist_settings(SQL_QUERY_VALUE, $query);
+    }
+
+    /**
+     * Replace the selected presets: the order of the rows (ROWID) is the priority of the sources
+     *
+     * @param array $names
+     * @return void
+     */
+    public function set_selected_json_sources($names)
+    {
+        hd_debug_print('Set selected: ' . implode(', ', $names), true);
+
+        $query = sprintf(self::CREATE_SELECTED_JSON_TABLE, self::SELECTED_JSON_TABLE);
+        $query .= sprintf('DELETE FROM %s;', self::SELECTED_JSON_TABLE);
+        foreach (array_unique($names) as $name) {
+            $query .= sprintf(Sql_Wrapper::INSERT_OR_IGNORE_INTO,
+                self::SELECTED_JSON_TABLE, COLUMN_NAME, Sql_Wrapper::sql_quote($name));
+        }
+        $this->safe_sql_playlist_settings(SQL_EXEC_TRANSACTION, $query);
     }
 
     /**

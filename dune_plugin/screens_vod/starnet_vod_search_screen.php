@@ -30,7 +30,7 @@ require_once 'lib/user_input_handler_registry.php';
 /**
  * Search history of the media library as a dialog: 'New search' and the saved queries are buttons, OK on a query
  * searches it again. The popup menu of a query edits, moves and deletes it; the keys do the same: CLEAR deletes,
- * green and yellow move, blue edits. The search in all media libraries (Starnet_Vod_Merged_Search_History_Screen)
+ * LEFT and RIGHT move it up and down, blue edits. UP/DOWN past the first or the last row of a page turn the page. The search in all media libraries (Starnet_Vod_Merged_Search_History_Screen)
  * and the filters of the media library (Starnet_Vod_Filter_Screen) show the same dialog with their own list.
  * The screen has no folder of its own, it is only the handler of the dialogs.
  */
@@ -144,20 +144,15 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
                     return null;
                 }
 
+                // delete, then the color key; LEFT and RIGHT that move the query have no items
                 $params = $context;
                 $params[self::PARAM_QUERY_IDX] = $idx;
-                $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                    ACTION_ITEMS_EDIT, TR::t('edit'), self::KEY_BLUE_ICON, $params);
-                if ($idx > 0) {
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                        ACTION_ITEM_UP, TR::t('up'), self::KEY_GREEN_ICON, $params);
-                }
-                if ($idx < count($this->get_history_queries()) - 1) {
-                    $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                        ACTION_ITEM_DOWN, TR::t('down'), self::KEY_YELLOW_ICON, $params);
-                }
+                $menu_items = array();
                 $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
                     ACTION_ITEM_DELETE, TR::t('delete_clear'), 'brush.png', $params);
+                $menu_items[] = Control_Factory::menu_separator();
+                $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                    ACTION_ITEMS_EDIT, TR::t('edit'), self::KEY_BLUE_ICON, $params);
                 return Action_Factory::show_popup_menu($menu_items);
 
             case ACTION_ITEMS_EDIT:
@@ -199,17 +194,46 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
 
                 return $this->reset_history_dialog($context, $idx);
 
+            case GUI_EVENT_KEY_UP:
+            case GUI_EVENT_KEY_DOWN:
+                // the keys in the actions map of a dialog replace its own navigation: the plugin moves the focus.
+                // 'New search' is above the queries of every page: UP from it and DOWN from the last query of a page
+                // turn the page
+                $count = count($this->get_history_queries());
+                $idx = $this->get_selected_query_idx($user_input);
+                if ($control_id === GUI_EVENT_KEY_UP) {
+                    if ($idx === null) {
+                        $page = $this->get_selected_page($user_input);
+                        return $page === 0 ? null : $this->reset_history_dialog($context, $page * self::QUERIES_PER_PAGE - 1);
+                    }
+                    if ($idx % self::QUERIES_PER_PAGE === 0) {
+                        return Action_Factory::reset_controls(
+                            $this->get_history_defs($context, (int)($idx / self::QUERIES_PER_PAGE)), null, 0);
+                    }
+                    return $this->reset_history_dialog($context, $idx - 1);
+                }
+
+                $new_idx = $idx === null ? $this->get_selected_page($user_input) * self::QUERIES_PER_PAGE : $idx + 1;
+                return $new_idx < $count ? $this->reset_history_dialog($context, $new_idx) : null;
+
             case GUI_EVENT_KEY_P_PLUS:
             case GUI_EVENT_KEY_P_MINUS:
                 $count = count($this->get_history_queries());
                 $page = $this->get_selected_page($user_input);
-                $new_page = $page + ($control_id === GUI_EVENT_KEY_P_PLUS ? 1 : -1);
-                if ($new_page < 0 || $new_page >= self::get_pages_count($count)) {
-                    return null;
+                // the dialog gets the P keys swapped: GUI_EVENT_KEY_P_PLUS comes from the P- key of the remote
+                $new_page = $page + ($control_id === GUI_EVENT_KEY_P_PLUS ? -1 : 1);
+                $idx = $this->get_selected_query_idx($user_input);
+                if ($new_page < 0) {
+                    // no page before the first one: the focus goes to the first row, 'New search'
+                    return $idx === null ? null
+                        : Action_Factory::reset_controls($this->get_history_defs($context), null, 0);
+                }
+                if ($new_page >= self::get_pages_count($count)) {
+                    // no page after the last one: the focus goes to the last query
+                    return ($count === 0 || $idx === $count - 1) ? null : $this->reset_history_dialog($context, $count - 1);
                 }
 
                 // the focus keeps its row: 'New search' or the same row of the queries of the other page
-                $idx = $this->get_selected_query_idx($user_input);
                 $sel_ndx = 0;
                 if ($idx !== null) {
                     $last_row = $count - 1 - $new_page * self::QUERIES_PER_PAGE;
@@ -280,8 +304,10 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
         $actions = array(
             GUI_EVENT_KEY_POPUP_MENU => User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_POPUP_MENU, null, $context),
             GUI_EVENT_KEY_CLEAR => User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DELETE, null, $context),
-            GUI_EVENT_KEY_B_GREEN => User_Input_Handler_Registry::create_action($this, ACTION_ITEM_UP, null, $context),
-            GUI_EVENT_KEY_C_YELLOW => User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DOWN, null, $context),
+            GUI_EVENT_KEY_LEFT => User_Input_Handler_Registry::create_action($this, ACTION_ITEM_UP, null, $context),
+            GUI_EVENT_KEY_RIGHT => User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DOWN, null, $context),
+            GUI_EVENT_KEY_UP => User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_UP, null, $context),
+            GUI_EVENT_KEY_DOWN => User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_DOWN, null, $context),
             GUI_EVENT_KEY_D_BLUE => User_Input_Handler_Registry::create_action($this, ACTION_ITEMS_EDIT, null, $context),
             GUI_EVENT_KEY_P_PLUS => User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_P_PLUS, null, $context),
             GUI_EVENT_KEY_P_MINUS => User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_P_MINUS, null, $context),
@@ -374,10 +400,10 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
                 $missing = self::QUERIES_PER_PAGE - min(self::QUERIES_PER_PAGE, count($queries) - $page * self::QUERIES_PER_PAGE);
             }
             Control_Factory::add_vgap($defs, 20 + $missing * self::DLG_ROW_STEP);
-            // up, down and edit are shown by an icon, delete by a word
+            // the arrows that move a query with a word, edit by an icon, delete by a word
             Control_Factory::add_smart_label($defs, self::make_key_hints(array(
-                array(self::KEY_GREEN_ICON, get_image_path('arrow_up_btn.png'), null),
-                array(self::KEY_YELLOW_ICON, get_image_path('arrow_down_btn.png'), null),
+                array(null, get_image_path('arrow_left_btn.png'), 'up'),
+                array(null, get_image_path('arrow_right_btn.png'), 'down'),
                 array(self::KEY_BLUE_ICON, get_image_path('edit.png'), null),
                 array(self::KEY_CLEAR_ICON, null, 'delete'),
             ), $page, $pages));
@@ -390,7 +416,8 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
      * Smart label markup of the key hints below a list of buttons, the page number at the end when there are
      * several pages. Also used by the playlists dialog (Starnet_Edit_Playlists_Screen)
      *
-     * @param array $hints array(key icon, picture of the action or null, translation key of its word or null)
+     * @param array $hints array(key icon or null, picture of the key or the action or null,
+     *                     translation key of its word or null); the picture and the word can be shown together
      * @param int $page
      * @param int $pages
      * @return string
@@ -399,16 +426,20 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
     {
         $text = '';
         foreach ($hints as $hint) {
-            $text .= ($text === '' ? '' : '<gap width="30"/>') . "<icon dy=\"-6\">$hint[0]</icon><gap width=\"10\"/>";
+            $text .= $text === '' ? '' : '<gap width="30"/>';
+            if ($hint[0] !== null) {
+                $text .= "<icon dy=\"-6\">$hint[0]</icon><gap width=\"10\"/>";
+            }
             if ($hint[1] !== null) {
                 $text .= "<icon width=\"32\" height=\"32\" dy=\"0\">$hint[1]</icon>";
-            } else {
-                $text .= '<text size="small">' . TR::t($hint[2]) . '</text>';
+            }
+            if ($hint[2] !== null) {
+                $text .= ($hint[1] !== null ? '<gap width="10"/>' : '') . '<text size="small">' . TR::t($hint[2]) . '</text>';
             }
         }
         if ($pages > 1) {
-            $text .= '<gap width="30"/><icon dy="-6">' . self::KEY_P_MINUS_ICON . '</icon><gap width="6"/>'
-                . '<icon dy="-6">' . self::KEY_P_PLUS_ICON . '</icon><gap width="10"/>'
+            $text .= '<gap width="30"/><icon dy="-6">' . self::KEY_P_PLUS_ICON . '</icon><gap width="6"/>'
+                . '<icon dy="-6">' . self::KEY_P_MINUS_ICON . '</icon><gap width="10"/>'
                 . '<text size="small">' . ($page + 1) . '/' . $pages . '</text>';
         }
 
@@ -425,14 +456,15 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
      */
     public static function make_button_caption($text, $icon = null, $tail_icons = array())
     {
+        // the items of a smart label are aligned by their top: the icons are moved down to the middle of the text
         $caption = '<gap width="10"/>';
         if (!empty($icon)) {
-            $caption .= '<icon width="40" height="40">' . $icon . '</icon><gap width="10"/>';
+            $caption .= '<icon width="40" height="40" dy="4">' . $icon . '</icon><gap width="10"/>';
         }
 
         $caption .= "<text dy=\"0\">$text</text>";
         foreach ($tail_icons as $tail_icon) {
-            $caption .= '<gap width="15"/><icon width="32" height="32" dy="0">' . $tail_icon . '</icon>';
+            $caption .= '<gap width="15"/><icon width="32" height="32" dy="8">' . $tail_icon . '</icon>';
         }
 
         return $caption;

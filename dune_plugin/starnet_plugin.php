@@ -63,8 +63,8 @@ require_once 'screens_tv/starnet_edit_channel_list_screen.php';
 
 require_once 'screens_common/starnet_folder_screen.php';
 require_once 'screens_common/starnet_edit_playlists_screen.php';
-require_once 'screens_common/starnet_edit_xmltv_list_screen.php';
-require_once 'screens_common/starnet_edit_json_list_screen.php';
+require_once 'screens_common/starnet_xmltv_sources_dialog.php';
+require_once 'screens_common/starnet_json_sources_dialog.php';
 require_once 'screens_common/starnet_edit_providers_list_screen.php';
 require_once 'screens_vod/starnet_vod_libraries_screen.php';
 require_once 'screens_vod/starnet_vod_merged_search_screen.php';
@@ -122,8 +122,8 @@ class Starnet_Plugin extends Default_Dune_Plugin
 
         $this->create_screen(new Starnet_Folder_Screen($this));
         $this->create_screen(new Starnet_Edit_Playlists_Screen($this));
-        $this->create_screen(new Starnet_Edit_Xmltv_List_Screen($this));
-        $this->create_screen(new Starnet_Edit_Json_List_Screen($this));
+        User_Input_Handler_Registry::get_instance()->register_handler(new Starnet_Xmltv_Sources_Dialog($this));
+        User_Input_Handler_Registry::get_instance()->register_handler(new Starnet_Json_Sources_Dialog($this));
         $this->create_screen(new Starnet_Edit_Providers_List_Screen($this));
         $this->create_screen(new Starnet_Vod_Libraries_Screen($this));
         $this->create_screen(new Starnet_Vod_Merged_Search_Screen($this));

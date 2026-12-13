@@ -28,9 +28,10 @@ require_once 'lib/user_input_handler_registry.php';
 
 /**
  * Playlists as a dialog, the same as the search history of the media library (Starnet_Vod_Search_Screen):
- * 'Add playlist' and the playlists are buttons, OK on a playlist selects it, OK on 'Add playlist' shows the ways to add
- * one. The popup menu of a playlist has all its actions; the keys do the same: green and yellow move it, blue opens
- * its settings, INFO shows its info, CLEAR deletes it. P+/P- turn the pages. The screen has no folder of its own, it is
+ * the playlists are buttons, OK on a playlist selects it; the ways to add one are in the popup menu, an empty list has
+ * only the 'Add playlist' button. The popup menu of a playlist has all its actions; the keys do the same: LEFT and
+ * RIGHT move it up and down, blue opens its settings, INFO shows its info, CLEAR deletes it. P+/P- turn the pages, UP/DOWN past
+ * the first or the last row of a page turn it too. The screen has no folder of its own, it is
  * only the handler of the dialogs. The flows that need a folder (provider list, file chooser, playlist settings) close
  * the dialog and show it again at their end.
  * The dialog is shown for a caller (PARAM_SOURCE_WINDOW_ID): its PARAM_END_ACTION is run when the dialog is closed
@@ -60,7 +61,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
     // control name of a playlist button: prefix and index of the playlist in the list
     const CONTROL_PLAYLIST = 'pl_item_';
-    // control name of the 'Add playlist' button: prefix and the page it is shown on
+    // control name of the 'Add playlist' button of an empty list: prefix and the page it is shown on
     const CONTROL_ADD = 'pl_add_';
 
     // the dialog is shown at the start of the plugin ('playlists first'): the selected playlist opens the TV groups
@@ -255,24 +256,41 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                 $this->force_parent_reload = true;
                 return $this->show_playlists_dialog(-1);
 
-            case GUI_EVENT_KEY_P_PLUS:
-            case GUI_EVENT_KEY_P_MINUS:
-                $count = $this->plugin->get_all_playlists_count();
-                $page = $this->get_selected_page($user_input);
-                $new_page = $page + ($control_id === GUI_EVENT_KEY_P_PLUS ? 1 : -1);
-                if ($new_page < 0 || $new_page >= self::get_pages_count($count)) {
+            case GUI_EVENT_KEY_UP:
+            case GUI_EVENT_KEY_DOWN:
+                // the keys in the actions map of a dialog replace its own navigation: the plugin moves the focus,
+                // past the first or the last row of a page it turns the page
+                $idx = $this->get_selected_idx($user_input);
+                if ($idx === null) {
                     return null;
                 }
 
-                // the focus keeps its row: 'Add playlist' or the same row of the playlists of the other page
-                $idx = $this->get_selected_idx($user_input);
-                $sel_ndx = 0;
-                if ($idx !== null) {
-                    $last_row = $count - 1 - $new_page * self::PLAYLISTS_PER_PAGE;
-                    $sel_ndx = 1 + min($idx - $page * self::PLAYLISTS_PER_PAGE, $last_row);
+                $new_idx = $idx + ($control_id === GUI_EVENT_KEY_UP ? -1 : 1);
+                if ($new_idx < 0 || $new_idx >= $this->plugin->get_all_playlists_count()) {
+                    return null;
                 }
 
-                return Action_Factory::reset_controls($this->get_dialog_defs($new_page), null, $sel_ndx);
+                return $this->reset_dialog_focus($new_idx);
+
+            case GUI_EVENT_KEY_P_PLUS:
+            case GUI_EVENT_KEY_P_MINUS:
+                // the dialog gets the P keys swapped: GUI_EVENT_KEY_P_PLUS comes from the P- key of the remote
+                $idx = $this->get_selected_idx($user_input);
+                if ($idx === null) {
+                    return null;
+                }
+
+                $count = $this->plugin->get_all_playlists_count();
+                $new_page = (int)floor($idx / self::PLAYLISTS_PER_PAGE) + ($control_id === GUI_EVENT_KEY_P_PLUS ? -1 : 1);
+                if ($new_page < 0 || $new_page >= self::get_pages_count($count)) {
+                    // no page before the first or after the last one: the focus goes to the first or the last playlist
+                    $edge_idx = $new_page < 0 ? 0 : $count - 1;
+                    return $edge_idx === $idx ? null : $this->reset_dialog_focus($edge_idx);
+                }
+
+                // the focus keeps its row, the last playlist when the last page is shorter
+                return $this->reset_dialog_focus(
+                    min($new_page * self::PLAYLISTS_PER_PAGE + $idx % self::PLAYLISTS_PER_PAGE, $count - 1));
 
             case self::ACTION_ADD_PROVIDER:
                 $media_url = MediaURL::encode(array(
@@ -390,16 +408,15 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     /**
      * Shows the dialog with the focus on the playlist, or rebuilds it if it is on the screen
      *
-     * @param int $idx index of the playlist, -1 - 'Add playlist'
+     * @param int $idx index of the playlist, -1 - the first one
      * @return array
      */
     protected function show_playlists_dialog($idx)
     {
         $count = $this->plugin->get_all_playlists_count();
-        $idx = $count === 0 ? -1 : max(-1, min((int)$idx, $count - 1));
-        $page = $idx < 0 ? 0 : (int)floor($idx / self::PLAYLISTS_PER_PAGE);
-        // 'Add playlist' is the first button of the page, the playlists follow it
-        $sel_ndx = $idx < 0 ? 0 : $idx - $page * self::PLAYLISTS_PER_PAGE + 1;
+        $idx = max(0, min((int)$idx, $count - 1));
+        $page = (int)floor($idx / self::PLAYLISTS_PER_PAGE);
+        $sel_ndx = $idx - $page * self::PLAYLISTS_PER_PAGE;
 
         if ($this->dlg_open) {
             return Action_Factory::reset_controls($this->get_dialog_defs($page), null, $sel_ndx);
@@ -412,9 +429,11 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             GUI_EVENT_KEY_POPUP_MENU => GUI_EVENT_KEY_POPUP_MENU,
             GUI_EVENT_KEY_INFO => GUI_EVENT_KEY_INFO,
             GUI_EVENT_KEY_CLEAR => ACTION_ITEM_DELETE,
-            GUI_EVENT_KEY_B_GREEN => ACTION_ITEM_UP,
-            GUI_EVENT_KEY_C_YELLOW => ACTION_ITEM_DOWN,
+            GUI_EVENT_KEY_LEFT => ACTION_ITEM_UP,
+            GUI_EVENT_KEY_RIGHT => ACTION_ITEM_DOWN,
             GUI_EVENT_KEY_D_BLUE => ACTION_EDIT_PLAYLIST_SETTINGS,
+            GUI_EVENT_KEY_UP => GUI_EVENT_KEY_UP,
+            GUI_EVENT_KEY_DOWN => GUI_EVENT_KEY_DOWN,
             GUI_EVENT_KEY_P_PLUS => GUI_EVENT_KEY_P_PLUS,
             GUI_EVENT_KEY_P_MINUS => GUI_EVENT_KEY_P_MINUS,
         );
@@ -433,6 +452,18 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                 'max_height' => Starnet_Vod_Search_Screen::DLG_MAX_HEIGHT,
             )
         );
+    }
+
+    /**
+     * Sets the page of the playlist again with the focus on it
+     *
+     * @param int $idx index of the playlist
+     * @return array
+     */
+    protected function reset_dialog_focus($idx)
+    {
+        $page = (int)floor($idx / self::PLAYLISTS_PER_PAGE);
+        return Action_Factory::reset_controls($this->get_dialog_defs($page), null, $idx - $page * self::PLAYLISTS_PER_PAGE);
     }
 
     /**
@@ -575,7 +606,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
-     * Buttons of a page of the dialog: 'Add playlist' and the playlists of the page, the hints of the keys below
+     * Buttons of a page of the dialog: the playlists of the page, the hints of the keys below; an empty list has only
+     * the 'Add playlist' button
      *
      * @param int $page
      * @return array
@@ -589,9 +621,11 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
         $defs = array();
         Control_Factory::add_vgap($defs, 10);
-        Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_ADD . $page,
-            Starnet_Vod_Search_Screen::make_button_caption(TR::t('add_playlist'), get_image_path('add.png')), null,
-            Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
+        if ($count === 0) {
+            Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_ADD . $page,
+                Starnet_Vod_Search_Screen::make_button_caption(TR::t('add_playlist'), get_image_path('add.png')), null,
+                Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
+        }
 
         $active_id = $this->plugin->get_active_playlist_id();
         foreach (array_slice($playlist_ids, $page * self::PLAYLISTS_PER_PAGE, self::PLAYLISTS_PER_PAGE, true) as $idx => $playlist_id) {
@@ -601,7 +635,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         if ($count !== 0) {
-            // the keys of a playlist, in the order of the color keys; the popup menu has the same actions
+            // the keys of a playlist: the arrows that move it, then the color keys; the popup menu has the same actions
             // the last page is padded to the height of a full one: the dialog does not shrink when it is reached
             $missing = 0;
             if ($pages > 1) {
@@ -609,8 +643,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             }
             Control_Factory::add_vgap($defs, 20 + $missing * Starnet_Vod_Search_Screen::DLG_ROW_STEP);
             Control_Factory::add_smart_label($defs, Starnet_Vod_Search_Screen::make_key_hints(array(
-                array(Starnet_Vod_Search_Screen::KEY_GREEN_ICON, get_image_path('arrow_up_btn.png'), null),
-                array(Starnet_Vod_Search_Screen::KEY_YELLOW_ICON, get_image_path('arrow_down_btn.png'), null),
+                array(null, get_image_path('arrow_left_btn.png'), 'up'),
+                array(null, get_image_path('arrow_right_btn.png'), 'down'),
                 array(Starnet_Vod_Search_Screen::KEY_BLUE_ICON, get_image_path('settings.png'), null),
                 array(Starnet_Vod_Search_Screen::KEY_CLEAR_ICON, null, 'delete'),
             ), $page, $pages));
@@ -702,21 +736,13 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
             self::ACTION_ADD_MENU, TR::t('add_playlist'), 'add.png');
         $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
-            ACTION_ITEMS_CLEAR, TR::t('clear'), 'brush.png');
+            ACTION_ITEM_DELETE, TR::t('delete_clear'), 'remove.png', $params);
+        $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            ACTION_ITEMS_CLEAR, TR::t('clear_the_list'), 'brush.png');
 
         $key_items = array();
-        if ($idx > 0) {
-            $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                ACTION_ITEM_UP, TR::t('up'), Starnet_Vod_Search_Screen::KEY_GREEN_ICON, $params);
-        }
-        if ($idx < $this->plugin->get_all_playlists_count() - 1) {
-            $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                ACTION_ITEM_DOWN, TR::t('down'), Starnet_Vod_Search_Screen::KEY_YELLOW_ICON, $params);
-        }
         $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
             ACTION_EDIT_PLAYLIST_SETTINGS, TR::t('setup_playlist'), Starnet_Vod_Search_Screen::KEY_BLUE_ICON, $params);
-        $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
-            ACTION_ITEM_DELETE, TR::t('delete_clear'), Starnet_Vod_Search_Screen::KEY_CLEAR_ICON, $params);
 
         return Action_Factory::show_popup_menu(Control_Factory::compose_popup_menu($other_items, $key_items));
     }
@@ -746,7 +772,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
                 $this->plugin->show_export_dialog($this, 'playlists_export.txt'), TR::t('export_list'));
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                ACTION_ITEMS_CLEAR, TR::t('clear'), 'brush.png');
+                ACTION_ITEMS_CLEAR, TR::t('clear_the_list'), 'brush.png');
         }
 
         return Action_Factory::show_popup_menu($menu_items);

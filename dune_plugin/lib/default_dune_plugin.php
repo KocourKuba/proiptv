@@ -3657,16 +3657,12 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
             ACTION_EPG_CACHE_ENGINE, TR::t('setup_epg_cache_engine__1', TR::t($engine_names[$engine])), 'engine.png');
 
-        // sources lists are editable regardless of the selected engine
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
-            ACTION_ITEMS_EDIT, TR::t('setup_edit_json_list'),
-            'epg.png',
-            array(CONTROL_ACTION_EDIT => Starnet_Edit_Json_List_Screen::SCREEN_EDIT_JSON_LIST));
-
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
-            ACTION_ITEMS_EDIT, TR::t('setup_edit_xmltv_list'),
-            'epg.png',
-            array(CONTROL_ACTION_EDIT => Starnet_Edit_Xmltv_List_Screen::SCREEN_EDIT_XMLTV_LIST));
+        // sources lists are editable regardless of the selected engine; the dialog reloads the playlist by
+        // ACTION_RELOAD of the screen of the menu when the sources were changed
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
+            Starnet_Json_Sources_Dialog::make_show_action($handler::ID), TR::t('setup_edit_json_list'), 'epg.png');
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
+            Starnet_Xmltv_Sources_Dialog::make_show_action($handler::ID), TR::t('setup_edit_xmltv_list'), 'epg.png');
 
         $menu_items[] = Control_Factory::menu_separator();
     }
@@ -3785,20 +3781,6 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             case Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST:
                 // the playlists are a dialog over the screen: it is reloaded when the active playlist is changed
                 return Starnet_Edit_Playlists_Screen::make_show_dialog_action($source_screen_id, ACTION_RELOAD);
-
-            case Starnet_Edit_Xmltv_List_Screen::SCREEN_EDIT_XMLTV_LIST:
-                $ret_action[PARAM_END_ACTION] = ACTION_RELOAD;
-                $ret_action[PARAM_CANCEL_ACTION] = RESET_CONTROLS_ACTION_ID;
-                $new_media_url_str = Starnet_Edit_Xmltv_List_Screen::make_callback_media_url_str($source_screen_id, $ret_action);
-                $title = TR::t('setup_edit_xmltv_list');
-                break;
-
-            case Starnet_Edit_Json_List_Screen::SCREEN_EDIT_JSON_LIST:
-                $ret_action[PARAM_END_ACTION] = ACTION_RELOAD;
-                $ret_action[PARAM_CANCEL_ACTION] = RESET_CONTROLS_ACTION_ID;
-                $new_media_url_str = Starnet_Edit_Json_List_Screen::make_callback_media_url_str($source_screen_id, $ret_action);
-                $title = TR::t('setup_edit_json_list');
-                break;
 
             default:
                 return null;
@@ -4294,7 +4276,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      * focus on the next or the previous channel; DOWN on the last row of a page opens the next page with the focus
      * on its first row, UP on the first row opens the previous page with the focus on its last row.
      * P+/P- (PARAM_SEARCH_BY_PAGE) open the next or the previous page with the focus on the same row, on the last
-     * channel when the last page is shorter
+     * channel when the last page is shorter; on the first or the last page they move the focus to the first or the
+     * last channel
      *
      * @param User_Input_Handler $handler
      * @param object $user_input
@@ -4321,10 +4304,14 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         if (safe_get_value($user_input, self::PARAM_SEARCH_BY_PAGE)) {
             $new_page = (int)floor($idx / self::SEARCH_CHANNELS_PER_PAGE) + $dir;
             if ($new_page < 0 || $new_page >= self::get_search_pages_count($count)) {
-                // no page before the first or after the last one
-                return null;
+                // no page before the first or after the last one: the focus goes to the first or the last channel
+                $new_idx = $new_page < 0 ? 0 : $count - 1;
+                if ($new_idx === $idx) {
+                    return null;
+                }
+            } else {
+                $new_idx = min($new_page * self::SEARCH_CHANNELS_PER_PAGE + $idx % self::SEARCH_CHANNELS_PER_PAGE, $count - 1);
             }
-            $new_idx = min($new_page * self::SEARCH_CHANNELS_PER_PAGE + $idx % self::SEARCH_CHANNELS_PER_PAGE, $count - 1);
         } else {
             $new_idx = $idx + $dir;
             if ($new_idx < 0 || $new_idx >= $count) {
@@ -4378,7 +4365,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 ),
                 GuiControlDef::specific_def => array(
                     GuiButtonDef::caption => '<gap width="10"/><icon width="' . self::SEARCH_ICON_WIDTH
-                        . '" height="' . self::SEARCH_ICON_HEIGHT . '">'
+                        . '" height="' . self::SEARCH_ICON_HEIGHT . '" dy="4">'
                         . htmlspecialchars($this->get_channel_picon($channel_row, true), ENT_QUOTES, 'UTF-8')
                         . '</icon><gap width="15"/><text dy="0">'
                         . htmlspecialchars($channel_row[COLUMN_SHOW_TITLE], ENT_QUOTES, 'UTF-8') . '</text>',

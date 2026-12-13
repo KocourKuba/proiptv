@@ -1265,7 +1265,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
                 'button_height' => Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT,
             ),
             GuiControlDef::specific_def => array(
-                GuiButtonDef::caption => '<gap width="10"/><icon width="40" height="40">'
+                GuiButtonDef::caption => '<gap width="10"/><icon width="40" height="40" dy="4">'
                     . htmlspecialchars(get_image_path($icon), ENT_QUOTES, 'UTF-8') . '</icon><gap width="15"/><text dy="0">'
                     . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</text>',
                 GuiButtonDef::width => Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH,
