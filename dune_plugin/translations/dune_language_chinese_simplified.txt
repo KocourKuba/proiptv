@@ -1,4 +1,5 @@
 add_money = 充值
+add_playlist = 添加播放列表
 add_to_favorite = 加入收藏
 add_to_list = 添加到列表
 added_to_favorite = 已加入收藏
@@ -349,7 +350,6 @@ setup_channels_delay_picons_load = 延迟从 XMLTV 加载频道图标
 setup_channels_dune_force_ts = 强制将链接识别为MPEG-TS
 setup_channels_dune_params = 播放器参数
 setup_channels_enable_dune_params = 启用播放器参数
-setup_channels_info__4 = "名称:|%s||链接:|%s||类型:|%s||频道号:|%s"
 setup_channels_picons_source = 频道图标来源
 setup_channels_square_icons = 使用方形图标
 setup_channels_src_choose_playlists = 播放列表

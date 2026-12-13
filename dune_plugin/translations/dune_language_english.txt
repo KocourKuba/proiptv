@@ -1,4 +1,5 @@
 add_money = Add money
+add_playlist = Add playlist
 add_to_favorite = To Favorites
 add_to_list = Add to List
 added_to_favorite = Added to Favorites
@@ -349,7 +350,6 @@ setup_channels_delay_picons_load = Delayed load picons from XMLTV
 setup_channels_dune_force_ts = Treat links as MPEG-TS stream
 setup_channels_dune_params = dune_params
 setup_channels_enable_dune_params = Enable dune_params
-setup_channels_info__4 = "Name:|%s||Link:|%s||Type:|%s||Channel ID:|%s"
 setup_channels_picons_source = Channel icons source
 setup_channels_square_icons = Use square icons
 setup_channels_src_choose_playlists = Playlists

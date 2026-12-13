@@ -26,12 +26,29 @@
 require_once 'lib/abstract_preloaded_regular_screen.php';
 require_once 'lib/user_input_handler_registry.php';
 
+/**
+ * Playlists as a dialog, the same as the search history of the media library (Starnet_Vod_Search_Screen):
+ * 'Add playlist' and the playlists are buttons, OK on a playlist selects it, OK on 'Add playlist' shows the ways to add
+ * one. The popup menu of a playlist has all its actions; the keys do the same: green and yellow move it, blue opens
+ * its settings, INFO shows its info, CLEAR deletes it. P+/P- turn the pages. The screen has no folder of its own, it is
+ * only the handler of the dialogs. The flows that need a folder (provider list, file chooser, playlist settings) close
+ * the dialog and show it again at their end.
+ * The dialog is shown for a caller (PARAM_SOURCE_WINDOW_ID): its PARAM_END_ACTION is run when the dialog is closed
+ * after a change of the active playlist. At the start of the plugin with 'playlists first' (PARAM_START) the selected
+ * playlist is loaded and the TV groups are opened.
+ */
 class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 {
     const ID = 'edit_playlists';
 
     const SCREEN_EDIT_PLAYLIST = 'playlist';
 
+    const ACTION_SHOW_DIALOG = 'show_playlists_dialog';
+    const ACTION_ADD_MENU = 'add_playlist_menu';
+    const ACTION_ADD_PROVIDER = 'add_provider';
+    const ACTION_ADD_FILE = 'add_file';
+    const ACTION_ADD_FOLDER = 'add_folder';
+    const ACTION_ADD_TEXT_LIST = 'add_text_list';
     const ACTION_FILE_PLAYLIST = 'play_list_file';
     const ACTION_FILE_TEXT_LIST = 'text_list_file';
 
@@ -41,19 +58,47 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     const ACTION_SHORTCUT_SELECTED = 'shortcut_selected';
     const ACTION_SHORTCUT_REPLACE_APPLY = 'shortcut_replace_apply';
 
-    const PARAM_ALLOW_ORDER = 'allow_order';
+    // control name of a playlist button: prefix and index of the playlist in the list
+    const CONTROL_PLAYLIST = 'pl_item_';
+    // control name of the 'Add playlist' button: prefix and the page it is shown on
+    const CONTROL_ADD = 'pl_add_';
 
-    protected $toggle_move = false;
+    // the dialog is shown at the start of the plugin ('playlists first'): the selected playlist opens the TV groups
+    const PARAM_START = 'start';
+
+    // the dialog has no fixed area: the playlists are shown by pages, so the list does not scroll and the hints of
+    // the keys below it are always seen
+    const PLAYLISTS_PER_PAGE = 10;
+
+    /**
+     * @var array caller of the shown dialog: PARAM_SOURCE_WINDOW_ID, PARAM_END_ACTION, PARAM_START
+     */
+    protected $dlg_context = array();
+
+    /**
+     * @var bool the dialog is on the screen: an action that comes back to it rebuilds it instead of showing a new one
+     */
+    protected $dlg_open = false;
 
     ///////////////////////////////////////////////////////////////////////
 
     /**
-     * @param Default_Dune_Plugin $plugin
+     * Action that shows the playlists dialog
+     *
+     * @param string|null $source_window_id screen whose $end_action is run after a change of the active playlist
+     * @param string $end_action
+     * @param bool $start the dialog is shown at the start of the plugin: the selected playlist opens the TV groups
+     * @return array|null
      */
-    public function __construct(Default_Dune_Plugin $plugin)
+    public static function make_show_dialog_action($source_window_id = null, $end_action = ACTION_RELOAD, $start = false)
     {
-        parent::__construct($plugin);
-        $this->view_idx_local = false;
+        $params = array(self::PARAM_START => $start ? 1 : 0);
+        if (!empty($source_window_id)) {
+            $params[PARAM_SOURCE_WINDOW_ID] = $source_window_id;
+            $params[PARAM_END_ACTION] = $end_action;
+        }
+
+        return User_Input_Handler_Registry::create_screen_action(static::ID, self::ACTION_SHOW_DIALOG, null, $params);
     }
 
     /**
@@ -61,38 +106,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
      */
     public function get_action_map(MediaURL $media_url, &$plugin_cookies)
     {
-        return $this->do_get_action_map();
-    }
-
-    /**
-     * @return array
-     */
-    protected function do_get_action_map()
-    {
-        hd_debug_print(null, true);
-
-        if ($this->plugin->get_all_playlists_count() !== 0) {
-            $actions[GUI_EVENT_KEY_SELECT] = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_TOGGLE_MOVE);
-            if ($this->toggle_move) {
-                $actions[GUI_EVENT_KEY_B_GREEN] = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_TOP, TR::t('top'));
-                $actions[GUI_EVENT_KEY_C_YELLOW] = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_BOTTOM, TR::t('bottom'));
-            } else {
-                $actions[GUI_EVENT_KEY_B_GREEN] = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_UP, TR::t('up'));
-                $actions[GUI_EVENT_KEY_C_YELLOW] = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DOWN, TR::t('down'));
-            }
-        }
-
-        $actions[GUI_EVENT_KEY_D_BLUE] = User_Input_Handler_Registry::create_action($this, ACTION_EDIT_PLAYLIST_SETTINGS, TR::t('edit'));
-
-        $action_return = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_RETURN);
-        $actions[GUI_EVENT_KEY_INFO] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_INFO);
-        $actions[GUI_EVENT_KEY_RETURN] = $action_return;
-        $actions[GUI_EVENT_KEY_TOP_MENU] = $action_return;
-        $actions[GUI_EVENT_KEY_ENTER] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_ENTER);
-        $actions[GUI_EVENT_KEY_POPUP_MENU] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_POPUP_MENU);
-        $actions[GUI_EVENT_KEY_CLEAR] = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DELETE);
-
-        return $actions;
+        return array();
     }
 
     /**
@@ -100,165 +114,196 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
      */
     public function handle_user_input(&$user_input, &$plugin_cookies)
     {
-        $selected_id = isset($user_input->selected_media_url) ? MediaURL::decode($user_input->selected_media_url)->{COLUMN_PLAYLIST_ID} : 0;
+        hd_debug_print(null, true);
 
-        $parent_media_url = MediaURL::decode($user_input->parent_media_url);
-        $sel_idx = $user_input->sel_ndx;
+        if (!$this->plugin->is_plugin_inited()) {
+            $this->plugin->init_plugin();
+        }
 
-        switch ($user_input->control_id) {
-            case GUI_EVENT_KEY_RETURN:
-                $target_action = null;
-                if ($this->force_parent_reload && isset($parent_media_url->{PARAM_SOURCE_WINDOW_ID}, $parent_media_url->{PARAM_END_ACTION})) {
-                    $this->force_parent_reload = false;
-                    $this->plugin->reset_channels();
-                    $source_window = safe_get_value($parent_media_url, PARAM_SOURCE_WINDOW_ID);
-                    $end_action = safe_get_value($parent_media_url, PARAM_END_ACTION);
-                    hd_debug_print("Force parent reload: $source_window action: $end_action", true);
-                    $target_action = User_Input_Handler_Registry::create_screen_action($source_window, $end_action);
-                }
+        $control_id = $user_input->control_id;
 
-                if ($this->plugin->get_parameter(PARAM_PLAYLIST_FIRST, SwitchOnOff::off) === SwitchOnOff::on) {
-                    if ($this->plugin->get_bool_parameter(PARAM_ASK_EXIT)) {
-                        return Action_Factory::show_confirmation_dialog(TR::t('yes_no_confirm_msg'), $this, ACTION_CONFIRM_EXIT_DLG_APPLY);
-                    }
-                }
-                return Action_Factory::close_and_run($target_action);
+        if (strpos($control_id, self::CONTROL_ADD) === 0) {
+            return $this->create_add_menu();
+        }
 
-            case GUI_EVENT_KEY_ENTER:
-                $params = $this->plugin->get_playlist_parameters($selected_id);
-                $type = safe_get_value($params, PARAM_TYPE);
-                $uri = safe_get_value($params, PARAM_URI);
-                if ($type === PARAM_FILE) {
-                    // a file on a network share is mounted again if needed
-                    $file_path = Default_Dune_Plugin::get_playlist_file_path($params);
-                    if ($file_path === false) {
-                        return Action_Factory::show_title_dialog(TR::t('err_mount'), $uri);
-                    }
-                    if (!file_exists($file_path)) {
-                        return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_error_file_not_found'));
-                    }
-                }
+        if (strpos($control_id, self::CONTROL_PLAYLIST) === 0) {
+            return $this->select_playlist($this->get_playlist_id((int)substr($control_id, strlen(self::CONTROL_PLAYLIST))),
+                $plugin_cookies);
+        }
 
-                $this->plugin->set_active_playlist_id($selected_id);
-                $this->force_parent_reload = true;
-                if ($this->plugin->get_parameter(PARAM_PLAYLIST_FIRST, SwitchOnOff::off) === SwitchOnOff::on) {
-                    $this->force_parent_reload = false;
-                    $this->plugin->reset_channels();
-                    if (!$this->plugin->load_channels($plugin_cookies)) {
-                        $actions[] = Action_Factory::invalidate_all_folders($plugin_cookies);
-                        $actions[] = Action_Factory::open_folder(
-                            Starnet_Tv_Groups_Screen::ID,
-                            $this->plugin->get_plugin_title(),
-                            null,
-                            null,
-                            Action_Factory::show_title_dialog(TR::t('err_load_playlist'), Dune_Last_Error::get_last_error(LAST_ERROR_PLAYLIST))
-                        );
-                    } else {
-                        hd_debug_print('action: launch open', true);
-                        $actions[] = Action_Factory::refresh_entry_points();
-                        $actions[] = Action_Factory::invalidate_all_folders($plugin_cookies);
-                        $actions[] = Action_Factory::open_folder(Starnet_Tv_Groups_Screen::ID, $this->plugin->get_plugin_title());
-                    }
-
-                    return Action_Factory::composite($actions);
-                }
-
-                return User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_RETURN);
-
-            case GUI_EVENT_KEY_INFO:
-                if (!$this->plugin->is_playlist_entry_exist($selected_id)) {
-                    hd_debug_print("Unknown playlist: $selected_id", true);
-                    return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_file_exist'));
-                }
-
-                return $this->show_playlist_info($selected_id);
-
-            case ACTION_EDIT_PLAYLIST_SETTINGS:
-                return $this->plugin->show_protect_settings_dialog($this, User_Input_Handler_Registry::create_action($this, ACTION_PASSWORD_APPLY));
-
-            case ACTION_PASSWORD_APPLY:
-                if (!$this->plugin->is_playlist_entry_exist($selected_id)) {
-                    hd_debug_print("Unknown playlist: $selected_id", true);
-                    return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_file_exist'));
-                }
-
-                $this->plugin->init_playlist_settings_db($selected_id);
-                return Action_Factory::open_folder(
-                    Starnet_Setup_Playlist_Screen::make_controls_media_url_str(static::ID, $user_input->sel_ndx, $selected_id),
-                    TR::t('setup_playlist')
+        switch ($control_id) {
+            case self::ACTION_SHOW_DIALOG:
+                $this->dlg_context = array(
+                    PARAM_SOURCE_WINDOW_ID => safe_get_value($user_input, PARAM_SOURCE_WINDOW_ID),
+                    PARAM_END_ACTION => safe_get_value($user_input, PARAM_END_ACTION),
+                    self::PARAM_START => (int)safe_get_value($user_input, self::PARAM_START, 0),
                 );
+                $this->force_parent_reload = false;
+                $this->dlg_open = false;
+                return $this->show_playlists_dialog($this->get_playlist_idx($this->plugin->get_active_playlist_id()));
 
-            case ACTION_ITEM_TOGGLE_MOVE:
-                $this->toggle_move = !$this->toggle_move;
-                $actions = $this->do_get_action_map();
-                return Action_Factory::change_behaviour($actions);
+            case GUI_EVENT_KEY_RETURN:
+            case GUI_EVENT_KEY_TOP_MENU:
+                return $this->make_close_action();
 
-            case ACTION_ITEM_UP:
-                $sel_idx--;
-                if ($sel_idx < 0) {
-                    return null;
+            case ACTION_INVALIDATE:
+                // back to the dialog from a flow that closed it or from a dialog over it
+                $playlist_id = safe_get_value($user_input, PARAM_PLAYLIST_ID);
+                if (empty($playlist_id)) {
+                    $playlist_id = $this->plugin->get_active_playlist_id();
                 }
+                return $this->show_playlists_dialog($this->get_playlist_idx($playlist_id));
 
-                $this->plugin->arrange_playlist_order_rows($selected_id, Ordered_Array::UP);
-                break;
-
-            case ACTION_ITEM_DOWN:
-                $max_sel = $this->plugin->get_all_playlists_count() - 1;
-                ++$sel_idx;
-                if ($sel_idx > $max_sel) {
-                    return null;
+            case ACTION_RELOAD:
+            case ACTION_REFRESH_SCREEN:
+                // back from the settings of the playlist, ACTION_RELOAD: they were changed
+                if ($control_id === ACTION_RELOAD) {
+                    $this->force_parent_reload = true;
                 }
-                $this->plugin->arrange_playlist_order_rows($selected_id, Ordered_Array::DOWN);
-                break;
-
-            case ACTION_ITEM_TOP:
-                if ($sel_idx === 0) {
-                    return null;
-                }
-
-                $sel_idx = 0;
-                $this->plugin->arrange_playlist_order_rows($selected_id, Ordered_Array::TOP);
-                break;
-
-            case ACTION_ITEM_BOTTOM:
-                $max_sel = $this->plugin->get_all_playlists_count() - 1;
-                if ($sel_idx === $max_sel) {
-                    return null;
-                }
-                $sel_idx = $max_sel;
-                $this->plugin->arrange_playlist_order_rows($selected_id, Ordered_Array::BOTTOM);
-                break;
-
-            case ACTION_ITEM_DELETE:
-                return Action_Factory::show_confirmation_dialog(TR::t('yes_no_confirm_msg'), $this, self::ACTION_REMOVE_ITEM_DLG_APPLY);
-
-            case self::ACTION_REMOVE_ITEM_DLG_APPLY:
-                hd_debug_print(null, true);
-                $this->force_parent_reload = $this->plugin->get_active_playlist_id() === $selected_id;
-                hd_debug_print("remove playlist settings: $selected_id", true);
-                $this->plugin->remove_playlist_data($selected_id, true);
-                break;
+                return $this->show_playlists_dialog((int)safe_get_value($user_input, 'initial_sel_ndx', -1));
 
             case GUI_EVENT_KEY_POPUP_MENU:
-                if (isset($user_input->{self::ACTION_ASSIGN_SHORTCUT_POPUP})) {
-                    return $this->create_shortcuts_popup($user_input);
+                $idx = $this->get_selected_idx($user_input);
+                return $idx === null ? $this->create_add_menu() : $this->create_popup_menu($idx);
+
+            case self::ACTION_ADD_MENU:
+                return $this->create_add_menu();
+
+            case GUI_EVENT_KEY_INFO:
+                $playlist_id = $this->get_selected_playlist_id($user_input);
+                if ($playlist_id === null) {
+                    return null;
                 }
-                return $this->create_popup_menu();
+
+                if (!$this->plugin->is_playlist_entry_exist($playlist_id)) {
+                    hd_debug_print("Unknown playlist: $playlist_id", true);
+                    return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_file_exist'));
+                }
+
+                return $this->show_playlist_info($playlist_id);
+
+            case ACTION_EDIT_PLAYLIST_SETTINGS:
+                $playlist_id = $this->get_selected_playlist_id($user_input);
+                if ($playlist_id === null) {
+                    return null;
+                }
+
+                return $this->plugin->show_protect_settings_dialog($this,
+                    User_Input_Handler_Registry::create_action($this, ACTION_PASSWORD_APPLY, null,
+                        array(PARAM_PLAYLIST_ID => $playlist_id)));
+
+            case ACTION_PASSWORD_APPLY:
+                return $this->open_playlist_settings($user_input);
+
+            case ACTION_ITEM_UP:
+            case ACTION_ITEM_DOWN:
+                $idx = $this->get_selected_idx($user_input);
+                $playlist_id = $idx === null ? null : $this->get_playlist_id($idx);
+                if ($playlist_id === null) {
+                    return null;
+                }
+
+                if ($control_id === ACTION_ITEM_UP) {
+                    if ($idx === 0) {
+                        return null;
+                    }
+                    $this->plugin->arrange_playlist_order_rows($playlist_id, Ordered_Array::UP);
+                    $idx--;
+                } else {
+                    if ($idx >= $this->plugin->get_all_playlists_count() - 1) {
+                        return null;
+                    }
+                    $this->plugin->arrange_playlist_order_rows($playlist_id, Ordered_Array::DOWN);
+                    $idx++;
+                }
+
+                return $this->show_playlists_dialog($idx);
+
+            case ACTION_ITEM_DELETE:
+                $playlist_id = $this->get_selected_playlist_id($user_input);
+                if ($playlist_id === null) {
+                    return null;
+                }
+
+                return Action_Factory::show_confirmation_dialog(TR::t('yes_no_confirm_msg'), $this,
+                    self::ACTION_REMOVE_ITEM_DLG_APPLY, null, 0, array(PARAM_PLAYLIST_ID => $playlist_id));
+
+            case self::ACTION_REMOVE_ITEM_DLG_APPLY:
+                $playlist_id = (string)safe_get_value($user_input, PARAM_PLAYLIST_ID, '');
+                $idx = $this->get_playlist_idx($playlist_id);
+                if ($idx < 0) {
+                    return null;
+                }
+
+                if ($this->plugin->get_active_playlist_id() === $playlist_id) {
+                    $this->force_parent_reload = true;
+                }
+                hd_debug_print("remove playlist settings: $playlist_id", true);
+                $this->plugin->remove_playlist_data($playlist_id, true);
+                // the focus stays in place, on the new last playlist when the last one is deleted
+                return $this->show_playlists_dialog(min($idx, $this->plugin->get_all_playlists_count() - 1));
 
             case ACTION_ITEMS_CLEAR:
                 return Action_Factory::show_confirmation_dialog(TR::t('yes_no_confirm_clear_all_msg'),
-                    $this, ACTION_CONFIRM_CLEAR_DLG_APPLY);
+                    $this, self::ACTION_CONFIRM_CLEAR_DLG_APPLY);
 
-            case ACTION_CONFIRM_CLEAR_DLG_APPLY:
+            case self::ACTION_CONFIRM_CLEAR_DLG_APPLY:
                 foreach ($this->plugin->get_all_playlists_ids() as $key) {
                     $this->plugin->remove_playlist_data($key, true);
                 }
                 // the active playlist is gone too: the screen we return to must reload
                 $this->force_parent_reload = true;
+                return $this->show_playlists_dialog(-1);
 
-                if ($this->plugin->get_all_playlists_count() !== 0) break;
+            case GUI_EVENT_KEY_P_PLUS:
+            case GUI_EVENT_KEY_P_MINUS:
+                $count = $this->plugin->get_all_playlists_count();
+                $page = $this->get_selected_page($user_input);
+                $new_page = $page + ($control_id === GUI_EVENT_KEY_P_PLUS ? 1 : -1);
+                if ($new_page < 0 || $new_page >= self::get_pages_count($count)) {
+                    return null;
+                }
 
-                return User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_RETURN);
+                // the focus keeps its row: 'Add playlist' or the same row of the playlists of the other page
+                $idx = $this->get_selected_idx($user_input);
+                $sel_ndx = 0;
+                if ($idx !== null) {
+                    $last_row = $count - 1 - $new_page * self::PLAYLISTS_PER_PAGE;
+                    $sel_ndx = 1 + min($idx - $page * self::PLAYLISTS_PER_PAGE, $last_row);
+                }
+
+                return Action_Factory::reset_controls($this->get_dialog_defs($new_page), null, $sel_ndx);
+
+            case self::ACTION_ADD_PROVIDER:
+                $media_url = MediaURL::encode(array(
+                    PARAM_SCREEN_ID => Starnet_Edit_Providers_List_Screen::ID,
+                    PARAM_SOURCE_WINDOW_ID => static::ID,
+                    PARAM_WINDOW_COUNTER => 1,
+                    PARAM_END_ACTION => ACTION_EDIT_PROVIDER_DLG,
+                    PARAM_CANCEL_ACTION => ACTION_INVALIDATE,
+                ));
+                return $this->close_dialog_and_run(Action_Factory::open_folder($media_url, TR::t('edit_list_add_provider')));
+
+            case self::ACTION_ADD_FILE:
+                return $this->close_dialog_and_run(Starnet_Folder_Screen::make_popup_chooser_action(
+                    $this->make_chooser_media_url(array(
+                        PARAM_EXTENSION => PLAYLIST_PATTERN,
+                        Starnet_Folder_Screen::PARAM_CHOOSE_FILE => self::ACTION_FILE_PLAYLIST,
+                    )), TR::t('select_file')));
+
+            case self::ACTION_ADD_FOLDER:
+                return $this->close_dialog_and_run(Starnet_Folder_Screen::make_popup_chooser_action(
+                    $this->make_chooser_media_url(array(
+                        PARAM_EXTENSION => PLAYLIST_PATTERN,
+                        Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => ACTION_IMPORT_FOLDER_SELECTED,
+                    )), TR::t('edit_list_src_folder')));
+
+            case self::ACTION_ADD_TEXT_LIST:
+                return $this->close_dialog_and_run(Starnet_Folder_Screen::make_popup_chooser_action(
+                    $this->make_chooser_media_url(array(
+                        PARAM_EXTENSION => TEXT_FILE_PATTERN,
+                        Starnet_Folder_Screen::PARAM_CHOOSE_FILE => self::ACTION_FILE_TEXT_LIST,
+                    )), TR::t('select_file')));
 
             case ACTION_EXPORT_APPLY_DLG:
                 $media_url = Starnet_Folder_Screen::make_callback_media_url_str(static::ID,
@@ -266,9 +311,10 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                         Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => ACTION_EXPORT_FOLDER_SELECTED,
                         Starnet_Folder_Screen::PARAM_ADD_PARAMS => $user_input->{CONTROL_EDIT_NAME},
                         Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                        PARAM_END_ACTION => ACTION_INVALIDATE,
                     )
                 );
-                return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('select_folder'));
+                return $this->close_dialog_and_run(Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('select_folder')));
 
             case ACTION_EXPORT_FOLDER_SELECTED:
                 return $this->do_export_playlist($user_input);
@@ -289,28 +335,26 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                 return $this->edit_provider_dlg($user_input);
 
             case ACTION_EDIT_PROVIDER_DLG_APPLY:
-                return $this->apply_edit_provider_dlg($user_input, $parent_media_url, $plugin_cookies);
+                return $this->apply_edit_provider_dlg($user_input, $plugin_cookies);
 
             case ACTION_IMPORT_FOLDER_SELECTED:
                 return $this->do_select_folder($user_input);
 
             case self::ACTION_ASSIGN_SHORTCUT_POPUP:
-                hd_debug_print('Start event popup menu for assign shortcut', true);
-                return User_Input_Handler_Registry::create_action($this,
-                    GUI_EVENT_KEY_POPUP_MENU,
-                    null,
-                    array(self::ACTION_ASSIGN_SHORTCUT_POPUP => true)
-                );
+                return $this->create_shortcuts_popup((string)safe_get_value($user_input, PARAM_PLAYLIST_ID, ''));
 
             case self::ACTION_SHORTCUT_SELECTED:
-                if (!isset($user_input->{LIST_IDX})) break;
+                if (!isset($user_input->{LIST_IDX}, $user_input->{PARAM_PLAYLIST_ID})) {
+                    return null;
+                }
 
                 $shortcut = $user_input->{LIST_IDX};
+                $playlist_id = $user_input->{PARAM_PLAYLIST_ID};
                 $owner_id = $this->get_shortcut_owner($shortcut);
-                if ($owner_id !== null && $owner_id !== $selected_id) {
+                if ($owner_id !== null && $owner_id !== $playlist_id) {
                     // the key is bound to another playlist: ask before rebinding it
                     $defs = array();
-                    $add_params = array(LIST_IDX => $shortcut, PARAM_PLAYLIST_ID => $selected_id);
+                    $add_params = array(LIST_IDX => $shortcut, PARAM_PLAYLIST_ID => $playlist_id);
                     Control_Factory::add_close_dialog_and_apply_button($defs, $this,
                         self::ACTION_SHORTCUT_REPLACE_APPLY, TR::t('ok'), $add_params);
                     Control_Factory::add_close_dialog_button($defs, TR::t('cancel'));
@@ -318,11 +362,13 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                 }
 
                 $this->force_parent_reload = true;
-                $this->plugin->set_playlist_shortcut($selected_id, $shortcut);
-                break;
+                $this->plugin->set_playlist_shortcut($playlist_id, $shortcut);
+                return $this->show_playlists_dialog($this->get_playlist_idx($playlist_id));
 
             case self::ACTION_SHORTCUT_REPLACE_APPLY:
-                if (!isset($user_input->{LIST_IDX}, $user_input->{PARAM_PLAYLIST_ID})) break;
+                if (!isset($user_input->{LIST_IDX}, $user_input->{PARAM_PLAYLIST_ID})) {
+                    return null;
+                }
 
                 $shortcut = $user_input->{LIST_IDX};
                 $playlist_id = $user_input->{PARAM_PLAYLIST_ID};
@@ -332,29 +378,480 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                 }
                 $this->force_parent_reload = true;
                 $this->plugin->set_playlist_shortcut($playlist_id, $shortcut);
-                break;
-
-            case ACTION_CONFIRM_EXIT_DLG_APPLY:
-                $this->force_parent_reload = false;
-                hd_debug_print('Force parent reload', true);
-                return Action_Factory::invalidate_epfs_folders($plugin_cookies, Action_Factory::close_and_run());
-
-            case ACTION_RELOAD:
-                $this->force_parent_reload = true;
-                break;
-
-            case ACTION_INVALIDATE:
-                if (isset($user_input->{PARAM_PLAYLIST_ID})) {
-                    $sel_idx = array_search_id($user_input->{PARAM_PLAYLIST_ID}, $this->plugin->get_all_playlists_ids());
-                }
-                break;
+                return $this->show_playlists_dialog($this->get_playlist_idx($playlist_id));
         }
 
-        return $this->invalidate_current_folder($parent_media_url, $plugin_cookies, $sel_idx);
+        return null;
+    }
+
+    ///////////////////////////////////////////////////////////////////////
+    /// the dialog
+
+    /**
+     * Shows the dialog with the focus on the playlist, or rebuilds it if it is on the screen
+     *
+     * @param int $idx index of the playlist, -1 - 'Add playlist'
+     * @return array
+     */
+    protected function show_playlists_dialog($idx)
+    {
+        $count = $this->plugin->get_all_playlists_count();
+        $idx = $count === 0 ? -1 : max(-1, min((int)$idx, $count - 1));
+        $page = $idx < 0 ? 0 : (int)floor($idx / self::PLAYLISTS_PER_PAGE);
+        // 'Add playlist' is the first button of the page, the playlists follow it
+        $sel_ndx = $idx < 0 ? 0 : $idx - $page * self::PLAYLISTS_PER_PAGE + 1;
+
+        if ($this->dlg_open) {
+            return Action_Factory::reset_controls($this->get_dialog_defs($page), null, $sel_ndx);
+        }
+
+        $this->dlg_open = true;
+        $keys = array(
+            GUI_EVENT_KEY_RETURN => GUI_EVENT_KEY_RETURN,
+            GUI_EVENT_KEY_TOP_MENU => GUI_EVENT_KEY_TOP_MENU,
+            GUI_EVENT_KEY_POPUP_MENU => GUI_EVENT_KEY_POPUP_MENU,
+            GUI_EVENT_KEY_INFO => GUI_EVENT_KEY_INFO,
+            GUI_EVENT_KEY_CLEAR => ACTION_ITEM_DELETE,
+            GUI_EVENT_KEY_B_GREEN => ACTION_ITEM_UP,
+            GUI_EVENT_KEY_C_YELLOW => ACTION_ITEM_DOWN,
+            GUI_EVENT_KEY_D_BLUE => ACTION_EDIT_PLAYLIST_SETTINGS,
+            GUI_EVENT_KEY_P_PLUS => GUI_EVENT_KEY_P_PLUS,
+            GUI_EVENT_KEY_P_MINUS => GUI_EVENT_KEY_P_MINUS,
+        );
+        $actions = array();
+        foreach ($keys as $key => $action_id) {
+            $actions[$key] = User_Input_Handler_Registry::create_action($this, $action_id);
+        }
+
+        // the dialog is not closed by RETURN itself: the plugin closes it and reloads the caller
+        // when the active playlist was changed
+        return Action_Factory::show_dialog($this->get_dialog_defs($page), TR::t('setup_channels_src_choose_playlists'),
+            0, false,
+            array(
+                'initial_sel_ndx' => $sel_ndx,
+                'actions' => $actions,
+                'max_height' => Starnet_Vod_Search_Screen::DLG_MAX_HEIGHT,
+            )
+        );
+    }
+
+    /**
+     * Closes the dialog; the caller is reloaded when the active playlist was changed
+     *
+     * @return array
+     */
+    protected function make_close_action()
+    {
+        $post_action = null;
+        if ($this->force_parent_reload) {
+            $this->force_parent_reload = false;
+            $source_window = safe_get_value($this->dlg_context, PARAM_SOURCE_WINDOW_ID);
+            $end_action = safe_get_value($this->dlg_context, PARAM_END_ACTION);
+            if (!empty($source_window) && !empty($end_action)) {
+                hd_debug_print("Force parent reload: $source_window action: $end_action", true);
+                $this->plugin->reset_channels();
+                $post_action = User_Input_Handler_Registry::create_screen_action($source_window, $end_action);
+            }
+        }
+
+        return $this->close_dialog_and_run($post_action);
+    }
+
+    /**
+     * The dialog is closed before a flow that opens a folder or the file chooser; the flow shows it again at its end
+     *
+     * @param array|null $post_action
+     * @return array
+     */
+    protected function close_dialog_and_run($post_action)
+    {
+        $this->dlg_open = false;
+        return Action_Factory::close_dialog_and_run($post_action);
+    }
+
+    /**
+     * Action that shows the dialog again with the focus on the playlist, the active one if none is given
+     *
+     * @param string|null $playlist_id
+     * @return array
+     */
+    protected function make_back_action($playlist_id = null)
+    {
+        return User_Input_Handler_Registry::create_action($this, ACTION_INVALIDATE, null,
+            empty($playlist_id) ? null : array(PARAM_PLAYLIST_ID => $playlist_id));
+    }
+
+    /**
+     * OK on a playlist: it becomes the active one
+     *
+     * @param string|null $playlist_id
+     * @param object $plugin_cookies
+     * @return array|null
+     */
+    protected function select_playlist($playlist_id, &$plugin_cookies)
+    {
+        if ($playlist_id === null) {
+            return null;
+        }
+
+        $params = $this->plugin->get_playlist_parameters($playlist_id);
+        if (safe_get_value($params, PARAM_TYPE) === PARAM_FILE) {
+            // a file on a network share is mounted again if needed
+            $file_path = Default_Dune_Plugin::get_playlist_file_path($params);
+            if ($file_path === false) {
+                return Action_Factory::show_title_dialog(TR::t('err_mount'), safe_get_value($params, PARAM_URI));
+            }
+            if (!file_exists($file_path)) {
+                return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_error_file_not_found'));
+            }
+        }
+
+        if (safe_get_value($this->dlg_context, self::PARAM_START)) {
+            // 'playlists first': the selected playlist opens the TV groups
+            $this->force_parent_reload = false;
+            $this->plugin->set_active_playlist_id($playlist_id);
+            $this->plugin->reset_channels();
+            $actions = array();
+            if (!$this->plugin->load_channels($plugin_cookies)) {
+                $actions[] = Action_Factory::invalidate_all_folders($plugin_cookies);
+                $actions[] = Action_Factory::open_folder(
+                    Starnet_Tv_Groups_Screen::ID,
+                    $this->plugin->get_plugin_title(),
+                    null,
+                    null,
+                    Action_Factory::show_title_dialog(TR::t('err_load_playlist'), Dune_Last_Error::get_last_error(LAST_ERROR_PLAYLIST))
+                );
+            } else {
+                hd_debug_print('action: launch open', true);
+                $actions[] = Action_Factory::refresh_entry_points();
+                $actions[] = Action_Factory::invalidate_all_folders($plugin_cookies);
+                $actions[] = Action_Factory::open_folder(Starnet_Tv_Groups_Screen::ID, $this->plugin->get_plugin_title());
+            }
+
+            return $this->close_dialog_and_run(Action_Factory::composite($actions));
+        }
+
+        if ($playlist_id !== $this->plugin->get_active_playlist_id()) {
+            $this->plugin->set_active_playlist_id($playlist_id);
+            $this->force_parent_reload = true;
+        }
+
+        return $this->make_close_action();
+    }
+
+    /**
+     * Settings of the playlist, after the password of the settings if it is set
+     *
+     * @param object $user_input
+     * @return array|null
+     */
+    protected function open_playlist_settings($user_input)
+    {
+        $playlist_id = (string)safe_get_value($user_input, PARAM_PLAYLIST_ID, '');
+        if (isset($user_input->{PARAM_ACTION})) {
+            // the password dialog brings the asked action as json
+            $pass_settings = $this->plugin->get_parameter(PARAM_SETTINGS_PASSWORD);
+            if (!empty($pass_settings) && (string)$pass_settings !== (string)safe_get_value($user_input, 'pass', '')) {
+                return Action_Factory::show_error(false, TR::t('err_bad_pass'));
+            }
+
+            $action = json_decode($user_input->{PARAM_ACTION});
+            if (isset($action->params->{PARAM_PLAYLIST_ID})) {
+                $playlist_id = (string)$action->params->{PARAM_PLAYLIST_ID};
+            }
+        }
+
+        if (empty($playlist_id) || !$this->plugin->is_playlist_entry_exist($playlist_id)) {
+            hd_debug_print("Unknown playlist: $playlist_id", true);
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_file_exist'));
+        }
+
+        $this->plugin->init_playlist_settings_db($playlist_id);
+        // the settings screen comes back with the index of the playlist (ACTION_RELOAD or ACTION_REFRESH_SCREEN)
+        return $this->close_dialog_and_run(Action_Factory::open_folder(
+            Starnet_Setup_Playlist_Screen::make_controls_media_url_str(static::ID, $this->get_playlist_idx($playlist_id), $playlist_id),
+            TR::t('setup_playlist')
+        ));
+    }
+
+    /**
+     * Buttons of a page of the dialog: 'Add playlist' and the playlists of the page, the hints of the keys below
+     *
+     * @param int $page
+     * @return array
+     */
+    protected function get_dialog_defs($page = 0)
+    {
+        $playlist_ids = $this->plugin->get_all_playlists_ids();
+        $count = count($playlist_ids);
+        $pages = self::get_pages_count($count);
+        $page = max(0, min($page, $pages - 1));
+
+        $defs = array();
+        Control_Factory::add_vgap($defs, 10);
+        Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_ADD . $page,
+            Starnet_Vod_Search_Screen::make_button_caption(TR::t('add_playlist'), get_image_path('add.png')), null,
+            Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
+
+        $active_id = $this->plugin->get_active_playlist_id();
+        foreach (array_slice($playlist_ids, $page * self::PLAYLISTS_PER_PAGE, self::PLAYLISTS_PER_PAGE, true) as $idx => $playlist_id) {
+            Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_PLAYLIST . $idx,
+                $this->make_playlist_caption($playlist_id, $playlist_id === $active_id), null,
+                Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
+        }
+
+        if ($count !== 0) {
+            // the keys of a playlist, in the order of the color keys; the popup menu has the same actions
+            // the last page is padded to the height of a full one: the dialog does not shrink when it is reached
+            $missing = 0;
+            if ($pages > 1) {
+                $missing = self::PLAYLISTS_PER_PAGE - min(self::PLAYLISTS_PER_PAGE, $count - $page * self::PLAYLISTS_PER_PAGE);
+            }
+            Control_Factory::add_vgap($defs, 20 + $missing * Starnet_Vod_Search_Screen::DLG_ROW_STEP);
+            Control_Factory::add_smart_label($defs, Starnet_Vod_Search_Screen::make_key_hints(array(
+                array(Starnet_Vod_Search_Screen::KEY_GREEN_ICON, get_image_path('arrow_up_btn.png'), null),
+                array(Starnet_Vod_Search_Screen::KEY_YELLOW_ICON, get_image_path('arrow_down_btn.png'), null),
+                array(Starnet_Vod_Search_Screen::KEY_BLUE_ICON, get_image_path('settings.png'), null),
+                array(Starnet_Vod_Search_Screen::KEY_CLEAR_ICON, null, 'delete'),
+            ), $page, $pages));
+        }
+
+        return $defs;
+    }
+
+    /**
+     * Caption of the button of a playlist: its icon, name, provider and shortcut; a star after it marks the active
+     * playlist, a cross a playlist file that is missing
+     *
+     * @param string $playlist_id
+     * @param bool $active
+     * @return string
+     */
+    protected function make_playlist_caption($playlist_id, $active)
+    {
+        $params = $this->plugin->get_playlist_parameters($playlist_id);
+        $title = safe_get_value($params, PARAM_NAME, '');
+        if (empty($title)) {
+            $title = 'Unnamed';
+        }
+
+        $missed = false;
+        $type = safe_get_value($params, PARAM_TYPE);
+        if ($type === PARAM_PROVIDER) {
+            $provider = $this->plugin->create_provider_class(safe_get_value($params, PARAM_PROVIDER));
+            if (is_null($provider)) {
+                $missed = true;
+                $title = "Unknown provider - $playlist_id";
+                $icon = get_image_path('iptv.png');
+            } else {
+                if ($title !== $provider->getName()) {
+                    $title .= " ({$provider->getName()})";
+                }
+                $icon = $provider->getLogo();
+            }
+        } else {
+            $uri = safe_get_value($params, PARAM_URI);
+            // a network share is not mounted only to draw the list, it is checked when the playlist is selected
+            $missed = ($type === PARAM_FILE && !empty($uri)
+                && !Default_Dune_Plugin::is_network_file_playlist($params) && !file_exists($uri));
+            $icon = get_image_path($type === PARAM_LINK ? 'link.png' : 'm3u_file.png');
+        }
+
+        $shortcut = $this->plugin->get_playlist_shortcut($playlist_id);
+        if (!empty($shortcut)) {
+            // the shortcut is the key event (key_1), the digit is shown
+            $title = "$title - (" . str_replace('key_', '', $shortcut) . ')';
+        }
+
+        $tail_icons = array();
+        if ($active) {
+            $tail_icons[] = get_image_path('star_small.png');
+        }
+        if ($missed) {
+            $tail_icons[] = get_image_path('del.png');
+        }
+
+        return Starnet_Vod_Search_Screen::make_button_caption(htmlspecialchars($title, ENT_QUOTES, 'UTF-8'),
+            empty($icon) ? null : htmlspecialchars($icon, ENT_QUOTES, 'UTF-8'), $tail_icons);
+    }
+
+    /**
+     * Popup menu of a playlist: its other actions, then the actions of the keys in the order of the keys
+     *
+     * @param int $idx
+     * @return array|null
+     */
+    protected function create_popup_menu($idx)
+    {
+        hd_debug_print(null, true);
+
+        $playlist_id = $this->get_playlist_id($idx);
+        if ($playlist_id === null) {
+            return null;
+        }
+
+        $params = array(PARAM_PLAYLIST_ID => $playlist_id);
+        $other_items = array();
+        $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            GUI_EVENT_KEY_INFO, TR::t('playlist_info_dlg'), 'info.png', $params);
+        if ($this->plugin->is_full_size_remote()) {
+            $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                self::ACTION_ASSIGN_SHORTCUT_POPUP, TR::t('tv_screen_assign_shortcut'), null, $params);
+        }
+        $other_items[] = Control_Factory::menu_separator();
+        $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            self::ACTION_ADD_MENU, TR::t('add_playlist'), 'add.png');
+        $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            ACTION_ITEMS_CLEAR, TR::t('clear'), 'brush.png');
+
+        $key_items = array();
+        if ($idx > 0) {
+            $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                ACTION_ITEM_UP, TR::t('up'), Starnet_Vod_Search_Screen::KEY_GREEN_ICON, $params);
+        }
+        if ($idx < $this->plugin->get_all_playlists_count() - 1) {
+            $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                ACTION_ITEM_DOWN, TR::t('down'), Starnet_Vod_Search_Screen::KEY_YELLOW_ICON, $params);
+        }
+        $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            ACTION_EDIT_PLAYLIST_SETTINGS, TR::t('setup_playlist'), Starnet_Vod_Search_Screen::KEY_BLUE_ICON, $params);
+        $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            ACTION_ITEM_DELETE, TR::t('delete_clear'), Starnet_Vod_Search_Screen::KEY_CLEAR_ICON, $params);
+
+        return Action_Factory::show_popup_menu(Control_Factory::compose_popup_menu($other_items, $key_items));
+    }
+
+    /**
+     * Menu of 'Add playlist': the ways to add a playlist, export and clear of the list
+     *
+     * @return array
+     */
+    protected function create_add_menu()
+    {
+        hd_debug_print(null, true);
+
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            self::ACTION_ADD_PROVIDER, TR::t('edit_list_add_provider'), 'iptv.png');
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($this->do_add_url_dlg(),
+            TR::t('edit_list_add_url'), 'link.png');
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            self::ACTION_ADD_FILE, TR::t('select_file'), 'm3u_file.png');
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            self::ACTION_ADD_FOLDER, TR::t('edit_list_folder_path'), 'folder.png');
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            self::ACTION_ADD_TEXT_LIST, TR::t('edit_list_import_list'), 'text_file.png');
+
+        if ($this->plugin->get_all_playlists_count() !== 0) {
+            $menu_items[] = Control_Factory::menu_separator();
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
+                $this->plugin->show_export_dialog($this, 'playlists_export.txt'), TR::t('export_list'));
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+                ACTION_ITEMS_CLEAR, TR::t('clear'), 'brush.png');
+        }
+
+        return Action_Factory::show_popup_menu($menu_items);
+    }
+
+    /**
+     * @param int $count number of the playlists
+     * @return int
+     */
+    private static function get_pages_count($count)
+    {
+        return max(1, (int)ceil($count / self::PLAYLISTS_PER_PAGE));
+    }
+
+    /**
+     * Page of the dialog by its focused button
+     *
+     * @param object $user_input
+     * @return int
+     */
+    private function get_selected_page($user_input)
+    {
+        $control_id = (string)safe_get_value($user_input, 'selected_control_id', '');
+        if (strpos($control_id, self::CONTROL_ADD) === 0) {
+            return (int)substr($control_id, strlen(self::CONTROL_ADD));
+        }
+
+        $idx = $this->get_selected_idx($user_input);
+        return $idx === null ? 0 : (int)floor($idx / self::PLAYLISTS_PER_PAGE);
+    }
+
+    /**
+     * Index of the playlist the action is about: from the popup menu item or the focused button of the dialog
+     *
+     * @param object $user_input
+     * @return int|null null when 'Add playlist' or nothing is focused
+     */
+    protected function get_selected_idx($user_input)
+    {
+        if (isset($user_input->{PARAM_PLAYLIST_ID})) {
+            $idx = $this->get_playlist_idx($user_input->{PARAM_PLAYLIST_ID});
+            return $idx < 0 ? null : $idx;
+        }
+
+        $control_id = (string)safe_get_value($user_input, 'selected_control_id', '');
+        if (strpos($control_id, self::CONTROL_PLAYLIST) !== 0) {
+            return null;
+        }
+
+        return (int)substr($control_id, strlen(self::CONTROL_PLAYLIST));
+    }
+
+    /**
+     * @param object $user_input
+     * @return string|null
+     */
+    protected function get_selected_playlist_id($user_input)
+    {
+        $idx = $this->get_selected_idx($user_input);
+        return $idx === null ? null : $this->get_playlist_id($idx);
+    }
+
+    /**
+     * @param int $idx
+     * @return string|null
+     */
+    protected function get_playlist_id($idx)
+    {
+        $playlist_ids = $this->plugin->get_all_playlists_ids();
+        return isset($playlist_ids[$idx]) ? (string)$playlist_ids[$idx] : null;
+    }
+
+    /**
+     * @param string|null $playlist_id
+     * @return int -1 if there is no such playlist
+     */
+    protected function get_playlist_idx($playlist_id)
+    {
+        if (empty($playlist_id)) {
+            return -1;
+        }
+
+        $idx = array_search_id((string)$playlist_id, $this->plugin->get_all_playlists_ids());
+        return $idx === false ? -1 : (int)$idx;
+    }
+
+    /**
+     * Media url of the file or folder chooser: its end (RETURN, cancel) shows the dialog again
+     *
+     * @param array $params
+     * @return string
+     */
+    protected function make_chooser_media_url($params)
+    {
+        return Starnet_Folder_Screen::make_callback_media_url_str(static::ID, safe_merge_array($params,
+            array(
+                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                Starnet_Folder_Screen::PARAM_READ_ONLY => true,
+                PARAM_END_ACTION => ACTION_INVALIDATE,
+            )
+        ));
     }
 
     /////////////////////////////////////////////////////////////////////////////////////////////
-    /// protected methods
+    /// the actions of a playlist and the ways to add one
 
     /**
      * @param string $playlist_id
@@ -421,14 +918,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             return null;
         }
 
-        $defs = array();
-        Control_Factory::add_vgap($defs, 20);
-
-        if (empty($name)) {
-            $name = $provider->getName();
-        }
-
-        $defs = $provider->GetSetupUI($name, $playlist_id, $this);
+        $defs = $provider->GetSetupUI($provider->getName(), $playlist_id, $this);
         if (empty($defs)) {
             return null;
         }
@@ -438,15 +928,14 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
     /**
      * @param object $user_input
-     * @param MediaURL $parent_media_url
      * @param object $plugin_cookies
      * @return array|null
      */
-    protected function apply_edit_provider_dlg($user_input, $parent_media_url, $plugin_cookies)
+    protected function apply_edit_provider_dlg($user_input, &$plugin_cookies)
     {
         hd_debug_print(null, true);
 
-        // edit existing or new provider in starnet_edit_list_screen
+        // edit existing or new provider
         $playlist_id = safe_get_value($user_input, CONTROL_EDIT_ITEM, '');
         if (empty($playlist_id)) {
             // create new provider
@@ -484,131 +973,43 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                     PARAM_SOURCE_WINDOW_ID => static::ID,
                     PARAM_WINDOW_COUNTER => 1,
                     PARAM_END_ACTION => ACTION_EDIT_PROVIDER_DLG,
+                    PARAM_CANCEL_ACTION => ACTION_INVALIDATE,
                 ));
 
-                return Action_Factory::open_folder($media_url, TR::t('edit_list_add_provider'), null, null, $error_action);
+                return $this->close_dialog_and_run(
+                    Action_Factory::open_folder($media_url, TR::t('edit_list_add_provider'), null, null, $error_action));
             }
 
             return $error_action;
         }
 
-        $sel_idx = array_search_id($res, $this->plugin->get_all_playlists_ids());
-        $this->force_parent_reload = $this->plugin->get_active_playlist_id() === $res;
         // only the active playlist is loaded, setup of another provider does not need to reload it
-        if (!$this->force_parent_reload || $this->plugin->load_channels($plugin_cookies, true)) {
-            return $this->invalidate_current_folder($parent_media_url, $plugin_cookies, $sel_idx);
+        if ($this->plugin->get_active_playlist_id() === $res) {
+            $this->force_parent_reload = true;
+            if (!$this->plugin->load_channels($plugin_cookies, true)) {
+                return Action_Factory::show_title_dialog(TR::t('err_load_playlist'),
+                    Dune_Last_Error::get_last_error(LAST_ERROR_PLAYLIST), $this->make_back_action($res));
+            }
         }
 
-        $actions[] = Action_Factory::invalidate_all_folders($plugin_cookies);
-        $actions[] = Action_Factory::show_title_dialog(TR::t('err_load_playlist'), Dune_Last_Error::get_last_error(LAST_ERROR_PLAYLIST));
-        return Action_Factory::composite($actions);
+        return $this->show_playlists_dialog($this->get_playlist_idx($res));
     }
 
     /**
+     * @param string $playlist_id
      * @return array|null
      */
-    protected function create_popup_menu()
+    protected function create_shortcuts_popup($playlist_id)
     {
-        hd_debug_print(null, true);
-
-        // Add provider
-        $params = MediaURL::encode(array(
-            PARAM_SCREEN_ID => Starnet_Edit_Providers_List_Screen::ID,
-            PARAM_SOURCE_WINDOW_ID => static::ID,
-            PARAM_WINDOW_COUNTER => 1,
-            PARAM_END_ACTION => ACTION_EDIT_PROVIDER_DLG,
-        ));
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-            Action_Factory::open_folder($params, TR::t('edit_list_add_provider')),
-            TR::t('edit_list_add_provider'), 'iptv.png');
-
-        // Add URL
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($this->do_add_url_dlg(), TR::t('edit_list_add_url'), 'link.png');
-
-        // Add File
-        $media_url = Starnet_Folder_Screen::make_callback_media_url_str(static::ID,
-            array(
-                PARAM_EXTENSION => PLAYLIST_PATTERN,
-                Starnet_Folder_Screen::PARAM_CHOOSE_FILE => self::ACTION_FILE_PLAYLIST,
-                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
-                Starnet_Folder_Screen::PARAM_READ_ONLY => true,
-            )
-        );
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-            Starnet_Folder_Screen::make_popup_chooser_action($media_url, TR::t('select_file')),
-            TR::t('select_file'),
-            'm3u_file.png'
-        );
-
-        // choose folder
-        $media_url = Starnet_Folder_Screen::make_callback_media_url_str(static::ID,
-            array(
-                PARAM_EXTENSION => PLAYLIST_PATTERN,
-                Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => ACTION_IMPORT_FOLDER_SELECTED,
-                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
-                Starnet_Folder_Screen::PARAM_READ_ONLY => true,
-            )
-        );
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-            Starnet_Folder_Screen::make_popup_chooser_action($media_url, TR::t('edit_list_src_folder')),
-            TR::t('edit_list_folder_path'), 'folder.png');
-
-        // Add list file
-        $media_url = Starnet_Folder_Screen::make_callback_media_url_str(static::ID,
-            array(
-                PARAM_EXTENSION => TEXT_FILE_PATTERN,
-                Starnet_Folder_Screen::PARAM_CHOOSE_FILE => self::ACTION_FILE_TEXT_LIST,
-                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
-                Starnet_Folder_Screen::PARAM_READ_ONLY => true,
-            )
-        );
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-            Starnet_Folder_Screen::make_popup_chooser_action($media_url, TR::t('select_file')),
-            TR::t('edit_list_import_list'),
-            'text_file.png'
-        );
-
-        // Export list
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-            $this->plugin->show_export_dialog($this, 'playlists_export.txt'), TR::t('export_list'));
-
-        $menu_items[] = Control_Factory::menu_separator();
-
-        if ($this->plugin->get_all_playlists_count() !== 0) {
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                ACTION_ITEM_TOGGLE_MOVE, TR::t('tv_screen_toggle_move'), 'move.png');
-        }
-
-        $menu_items[] = Control_Factory::menu_separator();
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEM_DELETE, TR::t('delete'), 'remove.png');
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEMS_CLEAR, TR::t('clear'), 'brush.png');
-
-        if ($this->plugin->is_full_size_remote()) {
-            $menu_items[] = Control_Factory::menu_separator();
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                self::ACTION_ASSIGN_SHORTCUT_POPUP, TR::t('tv_screen_assign_shortcut'));
-        }
-
-        return Action_Factory::show_popup_menu($menu_items);
-    }
-
-    /**
-     * @param object $user_input
-     * @return array|null
-     */
-    protected function create_shortcuts_popup($user_input)
-    {
-        if (!isset($user_input->selected_media_url)) {
+        if (empty($playlist_id)) {
             return null;
         }
-
-        $selected_id = MediaURL::decode($user_input->selected_media_url)->{COLUMN_PLAYLIST_ID};
 
         $selected = '';
         $owners = array();
         foreach ($this->plugin->get_playlists_shortcuts() as $row) {
             $owners[$row[PARAM_SHORTCUT]] = $row[COLUMN_PLAYLIST_ID];
-            if ($row[COLUMN_PLAYLIST_ID] === $selected_id) {
+            if ($row[COLUMN_PLAYLIST_ID] === $playlist_id) {
                 $selected = $row[PARAM_SHORTCUT];
             }
         }
@@ -620,18 +1021,18 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             self::ACTION_SHORTCUT_SELECTED,
             TR::t('no'),
             empty($selected) ? "check.png" : null,
-            array(LIST_IDX => '')
+            array(LIST_IDX => '', PARAM_PLAYLIST_ID => $playlist_id)
         );
         foreach ($keys as $key) {
-            $caption = $key;
+            $caption = str_replace('key_', '', $key);
             if (isset($owners[$key])) {
-                $caption = "$key ({$this->get_playlist_display_name($owners[$key])})";
+                $caption .= " ({$this->get_playlist_display_name($owners[$key])})";
             }
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
                 self::ACTION_SHORTCUT_SELECTED,
                 $caption,
                 $selected === $key ? "check.png" : null,
-                array(LIST_IDX => $key)
+                array(LIST_IDX => $key, PARAM_PLAYLIST_ID => $playlist_id)
             );
         }
 
@@ -748,6 +1149,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
+     * Type of the chosen playlist file. The playlists dialog was closed for the file chooser: cancel shows it again
+     *
      * @param string $uri
      * @return array|null
      */
@@ -778,7 +1181,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         $param = array(CONTROL_URL_PATH => $uri);
         Control_Factory::add_vgap($defs, 50);
         Control_Factory::add_close_dialog_and_apply_button($defs, $this, ACTION_PL_TYPE_DLG_APPLY, TR::t('ok'), $param);
-        Control_Factory::add_cancel_button($defs);
+        Control_Factory::add_custom_close_dialog_and_apply_button($defs, 'cancel', TR::t('cancel'),
+            Control_Factory::DLG_BUTTON_WIDTH, $this->make_back_action());
         Control_Factory::add_vgap($defs, 10);
 
         return Action_Factory::show_dialog($defs, TR::t('edit_list_playlist_type'));
@@ -795,7 +1199,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         try {
             $file_path = safe_get_value($user_input, CONTROL_URL_PATH);
             if (empty($file_path)) {
-                return null;
+                return $this->make_back_action();
             }
 
             $pl_type = safe_get_value($user_input, CONTROL_EDIT_TYPE, CONTROL_PLAYLIST_IPTV);
@@ -806,7 +1210,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         } catch (Exception $ex) {
             hd_debug_print('Problem with download playlist');
             print_backtrace_exception($ex);
-            $post_action = Action_Factory::show_title_dialog(TR::t('err_load_playlist'), $ex->getMessage());
+            $post_action = Action_Factory::show_title_dialog(TR::t('err_load_playlist'), $ex->getMessage(),
+                $this->make_back_action());
         }
 
         return $post_action;
@@ -818,13 +1223,12 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
      */
     protected function selected_text_file($user_input)
     {
-        $parent_media_url = MediaURL::decode($user_input->parent_media_url);
         $selected_media_url = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
 
         hd_debug_print('Choosed file: ' . $selected_media_url->{PARAM_FILEPATH}, true);
         $lines = readlines($selected_media_url->{PARAM_FILEPATH});
         if ($lines === false || (count($lines) === 1 && trim($lines[0]) === '')) {
-            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_empty_file'));
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_empty_file'), $this->make_back_action());
         }
 
         $old_count = $this->plugin->get_all_playlists_count();
@@ -880,13 +1284,11 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         if ($old_count === $new_count) {
-            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_no_files'));
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_no_files'), $this->make_back_action());
         }
 
-        $actions[] = Action_Factory::show_title_dialog(TR::t('information'), TR::t('edit_list_added__2', $new_count - $old_count, count($lines)));
-        $actions[] = Action_Factory::close_and_run();
-        $actions[] = Action_Factory::open_folder($parent_media_url->get_media_url_string(), TR::t('entry_edit_playlists_title'));
-        return Action_Factory::composite($actions);
+        return Action_Factory::show_title_dialog(TR::t('information'),
+            TR::t('edit_list_added__2', $new_count - $old_count, count($lines)), $this->make_back_action());
     }
 
     /**
@@ -899,7 +1301,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
         $file_params = Default_Dune_Plugin::make_file_playlist_params($selected_media_url->{PARAM_FILEPATH});
         if ($this->plugin->is_playlist_entry_exist(Hashed_Array::hash($file_params[PARAM_URI]))) {
-            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_file_exist'));
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_file_exist'), $this->make_back_action());
         }
 
         return $this->do_add_m3u_type($selected_media_url->{PARAM_FILEPATH});
@@ -913,11 +1315,10 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     {
         hd_debug_print(null, true);
 
-        $parent_media_url = MediaURL::decode($user_input->parent_media_url);
         $selected_media_url = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
         $files = glob_dir($selected_media_url->{PARAM_FILEPATH}, "/\.(" . PLAYLIST_PATTERN . ")$/i");
         if (empty($files)) {
-            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_no_files'));
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_no_files'), $this->make_back_action());
         }
 
         $old_count = $this->plugin->get_all_playlists_count();
@@ -932,10 +1333,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         $new_count = $this->plugin->get_all_playlists_count();
-        $actions[] = Action_Factory::show_title_dialog(TR::t('information'), TR::t('edit_list_added__2', $new_count - $old_count, count($files)));
-        $actions[] = Action_Factory::close_and_run();
-        $actions[] = Action_Factory::open_folder($parent_media_url->get_media_url_string(), TR::t('entry_edit_playlists_title'));
-        return Action_Factory::composite($actions);
+        return Action_Factory::show_title_dialog(TR::t('information'),
+            TR::t('edit_list_added__2', $new_count - $old_count, count($files)), $this->make_back_action());
     }
 
     /**
@@ -1000,13 +1399,13 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         if (empty($list_playlists)) {
-            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_empty_export_list'));
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_empty_export_list'), $this->make_back_action());
         }
 
         $folder_screen = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
         $path = $folder_screen->{PARAM_FILEPATH} . '/' . $folder_screen->{Starnet_Folder_Screen::PARAM_ADD_PARAMS};
         file_put_contents($path, $list_playlists);
-        return null;
+        return $this->make_back_action();
     }
 
     /**
@@ -1015,7 +1414,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
      * @param string $name
      * @param string $detect_id
      * @param string $pl_type
-     * @return array
+     * @return array action that shows the dialog with the focus on the new playlist
      * @throws Exception
      */
     protected function add_playlist($uri, $type, $name, $detect_id, $pl_type)
@@ -1044,7 +1443,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         HD::fetch_playlist($type === PARAM_FILE ? $file_path : $uri, $tmp_file, $type === PARAM_FILE);
         HD::check_m3u_file($tmp_file, $uri, true);
 
-        $post_action = User_Input_Handler_Registry::create_action($this, ACTION_INVALIDATE, null, array(PARAM_PLAYLIST_ID => $playlist_id));
+        $post_action = $this->make_back_action($playlist_id);
         if ($pl_type === CONTROL_PLAYLIST_IPTV && $detect_id === CONTROL_DETECT_ID) {
             hd_debug_print("Detect playlist id: $detect_id");
             $detect_info = $this->plugin->collect_detect_info($tmp_file);
@@ -1107,122 +1506,15 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         return $post_action;
     }
 
+    ///////////////////////////////////////////////////////////////////////
+
     /**
+     * The screen has no folder, it only handles the playlists dialogs
+     *
      * @inheritDoc
      */
     public function get_all_folder_items(MediaURL $media_url, &$plugin_cookies)
     {
-        hd_debug_print(null, true);
-        hd_debug_print($media_url, true);
-
-        $sel_sticker = Control_Factory::create_sticker(get_image_path('star_small.png'), -55, -2);
-        $del_sticker = Control_Factory::create_sticker(get_image_path('del.png'), -55, -2);
-        $mapper_ops = Default_Dune_Plugin::get_id_detect_mapper();
-
-        $items = array();
-        foreach ($this->plugin->get_all_playlists_ids() as $playlist_id) {
-            $starred = ($playlist_id === $this->plugin->get_active_playlist_id());
-            $params = $this->plugin->get_playlist_parameters($playlist_id);
-            $title = safe_get_value($params, PARAM_NAME, '');
-            if (empty($title)) {
-                $title = "Unnamed";
-            }
-
-            $missed = false;
-            $type = safe_get_value($params, PARAM_TYPE);
-            if ($type === PARAM_PROVIDER) {
-                $provider = $this->plugin->create_provider_class(safe_get_value($params, PARAM_PROVIDER));
-                if (is_null($provider)) {
-                    $missed = true;
-                    $title = "Unknown provider - $playlist_id";
-                    $icon_file = get_image_path('iptv.png');
-                    $detailed_info = TR::load('err_error_no_data');
-                } else {
-                    if ($title !== $provider->getName()) {
-                        $title .= " ({$provider->getName()})";
-                    }
-                    $icon_file = $provider->getLogo();
-                    if ($provider->hasApiCommand(API_COMMAND_GET_VOD)) {
-                        $vod_type = Default_Dune_Plugin::is_provider_m3u_vod($provider)
-                            ? TR::load('plugin_vod_type_m3u')
-                            : TR::load('plugin_vod_type_json');
-                        $detailed_info = "$title||" . TR::load('plugin_vod__1', ': ' . TR::load('yes')) . " ($vod_type)";
-                    } else {
-                        $detailed_info = "$title||" . TR::load('plugin_vod__1', ': ' . TR::load('no'));
-                    }
-                }
-            } else {
-                $uri = safe_get_value($params, PARAM_URI);
-                if (!empty($uri)) {
-                    $id_map = safe_get_value($params, PARAM_ID_MAPPER);
-                    if (empty($id_map) || $id_map === 'by_default') {
-                        $id_map = ATTR_CHANNEL_HASH;
-                    }
-                    $detailed_info = TR::t('setup_channels_info__4',
-                        $title,
-                        $uri,
-                        safe_get_value($params, PARAM_PLAYLIST_TYPE),
-                        $mapper_ops[$id_map]
-                    );
-                    // a network share is not mounted only to draw the list, it is checked when the playlist is selected
-                    $missed = ($type === PARAM_FILE && !Default_Dune_Plugin::is_network_file_playlist($params) && !file_exists($uri));
-                } else {
-                    $detailed_info = $title;
-                }
-                $icon_file = get_image_path($type === PARAM_LINK ? "link.png" : "m3u_file.png");
-            }
-
-            $m3u_file = Default_Dune_Plugin::get_playlist_cache_path() . $this->plugin->make_base_name(IPTV_PLAYLIST, $playlist_id) . '.m3u8';
-            if (file_exists($m3u_file)) {
-                $detailed_info .= '||' . TR::load('size__1', format_size(filesize($m3u_file)));
-            }
-
-            $shortcut = $this->plugin->get_playlist_shortcut($playlist_id);
-            if (!empty($shortcut)) {
-                $title = "$title - ($shortcut)";
-            }
-
-            $items[] = array(
-                PluginRegularFolderItem::media_url => MediaURL::encode(array(PARAM_SCREEN_ID => static::ID, COLUMN_PLAYLIST_ID => $playlist_id)),
-                PluginRegularFolderItem::caption => $title,
-                PluginRegularFolderItem::view_item_params => array(
-                    ViewItemParams::item_sticker => ($starred ? $sel_sticker : ($missed ? $del_sticker : null)),
-                    ViewItemParams::icon_path => $icon_file,
-                    ViewItemParams::item_detailed_info => $detailed_info,
-                    ViewItemParams::item_detailed_icon_path => $icon_file,
-                ),
-            );
-        }
-
-        return $items;
+        return array();
     }
-
-    /**
-     * @inheritDoc
-     */
-    public function get_folder_view(MediaURL $media_url, &$plugin_cookies)
-    {
-        hd_debug_print(null, true);
-
-        $folder_view = parent::get_folder_view($media_url, $plugin_cookies);
-
-        $folder_view[PluginFolderView::data][PluginRegularFolderView::view_params][ViewParams::extra_content_objects] = null;
-        if ($this->plugin->get_all_playlists_count() === 0) {
-            $msg = is_limited_apk()
-                ? TR::t('edit_list_add_prompt_apk__3', 100, 300, DEF_LABEL_TEXT_COLOR_YELLOW)
-                : TR::t('edit_list_add_prompt__3', 100, 300, DEF_LABEL_TEXT_COLOR_YELLOW);
-            $folder_view[PluginFolderView::data][PluginRegularFolderView::view_params][ViewParams::extra_content_objects] = $msg;
-        }
-
-        return $folder_view;
-    }
-
-    /**
-     * @inheritDoc
-     */
-    protected $folder_view_ids = array(
-        VIEW_LIST_1X11_INFO,
-        VIEW_LIST_2X11_SMALL_INFO,
-        VIEW_LIST_3X11_NO_INFO,
-    );
 }

@@ -375,47 +375,67 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
             }
             Control_Factory::add_vgap($defs, 20 + $missing * self::DLG_ROW_STEP);
             // up, down and edit are shown by an icon, delete by a word
-            $hints = array(
+            Control_Factory::add_smart_label($defs, self::make_key_hints(array(
                 array(self::KEY_GREEN_ICON, get_image_path('arrow_up_btn.png'), null),
                 array(self::KEY_YELLOW_ICON, get_image_path('arrow_down_btn.png'), null),
                 array(self::KEY_BLUE_ICON, get_image_path('edit.png'), null),
                 array(self::KEY_CLEAR_ICON, null, 'delete'),
-            );
-            $text = '';
-            foreach ($hints as $hint) {
-                $text .= ($text === '' ? '' : '<gap width="30"/>') . "<icon dy=\"-6\">$hint[0]</icon><gap width=\"10\"/>";
-                if ($hint[1] !== null) {
-                    $text .= "<icon width=\"32\" height=\"32\" dy=\"0\">$hint[1]</icon>";
-                } else {
-                    $text .= '<text size="small">' . TR::t($hint[2]) . '</text>';
-                }
-            }
-            if ($pages > 1) {
-                $text .= '<gap width="30"/><icon dy="-6">' . self::KEY_P_MINUS_ICON . '</icon><gap width="6"/>'
-                    . '<icon dy="-6">' . self::KEY_P_PLUS_ICON . '</icon><gap width="10"/>'
-                    . '<text size="small">' . ($page + 1) . '/' . $pages . '</text>';
-            }
-            Control_Factory::add_smart_label($defs, $text);
+            ), $page, $pages));
         }
 
         return $defs;
     }
 
     /**
-     * Caption of a list button: smart label markup of the text, with the icon before it
+     * Smart label markup of the key hints below a list of buttons, the page number at the end when there are
+     * several pages. Also used by the playlists dialog (Starnet_Edit_Playlists_Screen)
+     *
+     * @param array $hints array(key icon, picture of the action or null, translation key of its word or null)
+     * @param int $page
+     * @param int $pages
+     * @return string
+     */
+    public static function make_key_hints($hints, $page, $pages)
+    {
+        $text = '';
+        foreach ($hints as $hint) {
+            $text .= ($text === '' ? '' : '<gap width="30"/>') . "<icon dy=\"-6\">$hint[0]</icon><gap width=\"10\"/>";
+            if ($hint[1] !== null) {
+                $text .= "<icon width=\"32\" height=\"32\" dy=\"0\">$hint[1]</icon>";
+            } else {
+                $text .= '<text size="small">' . TR::t($hint[2]) . '</text>';
+            }
+        }
+        if ($pages > 1) {
+            $text .= '<gap width="30"/><icon dy="-6">' . self::KEY_P_MINUS_ICON . '</icon><gap width="6"/>'
+                . '<icon dy="-6">' . self::KEY_P_PLUS_ICON . '</icon><gap width="10"/>'
+                . '<text size="small">' . ($page + 1) . '/' . $pages . '</text>';
+        }
+
+        return $text;
+    }
+
+    /**
+     * Caption of a list button: smart label markup of the text, with the icon before it and the icons after it
      *
      * @param string $text escaped text or a %tr% marker
      * @param string|null $icon
+     * @param string[] $tail_icons
      * @return string
      */
-    private static function make_button_caption($text, $icon = null)
+    public static function make_button_caption($text, $icon = null, $tail_icons = array())
     {
         $caption = '<gap width="10"/>';
         if (!empty($icon)) {
             $caption .= '<icon width="40" height="40">' . $icon . '</icon><gap width="10"/>';
         }
 
-        return $caption . "<text dy=\"0\">$text</text>";
+        $caption .= "<text dy=\"0\">$text</text>";
+        foreach ($tail_icons as $tail_icon) {
+            $caption .= '<gap width="15"/><icon width="32" height="32" dy="0">' . $tail_icon . '</icon>';
+        }
+
+        return $caption;
     }
 
     /**

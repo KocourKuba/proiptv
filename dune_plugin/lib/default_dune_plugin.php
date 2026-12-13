@@ -3681,13 +3681,12 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     {
         $menu_items[] = $this->playlist_reload_menu_item($handler);
 
-        if (!$is_classic || $this->get_parameter(PARAM_PLAYLIST_FIRST, SwitchOnOff::off) === SwitchOnOff::off) {
-            $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
-                ACTION_ITEMS_EDIT,
-                TR::t('select_edit_playlists'),
-                'm3u_file.png',
-                array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
-        }
+        // the playlists are a dialog, also with 'playlists first': there is no playlists screen below to return to
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
+            ACTION_ITEMS_EDIT,
+            TR::t('select_edit_playlists'),
+            'm3u_file.png',
+            array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
         $menu_items[] = Control_Factory::menu_separator();
     }
 
@@ -3784,11 +3783,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 break;
 
             case Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST:
-                $ret_action[PARAM_END_ACTION] = ACTION_RELOAD;
-                $ret_action[PARAM_CANCEL_ACTION] = RESET_CONTROLS_ACTION_ID;
-                $new_media_url_str = Starnet_Edit_Playlists_Screen::make_callback_media_url_str($source_screen_id, $ret_action);
-                $title = TR::t('entry_edit_playlists_title');
-                break;
+                // the playlists are a dialog over the screen: it is reloaded when the active playlist is changed
+                return Starnet_Edit_Playlists_Screen::make_show_dialog_action($source_screen_id, ACTION_RELOAD);
 
             case Starnet_Edit_Xmltv_List_Screen::SCREEN_EDIT_XMLTV_LIST:
                 $ret_action[PARAM_END_ACTION] = ACTION_RELOAD;

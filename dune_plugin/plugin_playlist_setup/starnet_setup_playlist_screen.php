@@ -152,6 +152,10 @@ class Starnet_Setup_Playlist_Screen extends Abstract_Controls_Screen
                     $ret_action = ACTION_RELOAD;
                 } else {
                     $this->plugin->init_playlist_settings_db();
+                    // the playlists dialog was closed for the settings: it is shown again
+                    if (safe_get_value($parent_media_url, PARAM_SOURCE_WINDOW_ID) === Starnet_Edit_Playlists_Screen::ID) {
+                        $ret_action = ACTION_REFRESH_SCREEN;
+                    }
                 }
                 return self::make_return_action($parent_media_url, $ret_action);
 

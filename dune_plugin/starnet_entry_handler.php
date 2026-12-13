@@ -878,25 +878,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
      */
     private function open_playlist_screen()
     {
-        $media_url = Starnet_Edit_Playlists_Screen::make_callback_media_url_str(Starnet_Entry_Handler::ID,
-            array(
-                PARAM_END_ACTION => ACTION_RELOAD,
-                PARAM_CANCEL_ACTION => RESET_CONTROLS_ACTION_ID,
-                PARAM_EXTENSION => PLAYLIST_PATTERN,
-                Starnet_Edit_Playlists_Screen::PARAM_ALLOW_ORDER => true,
-            )
-        );
-
-        $actions[] = Action_Factory::open_folder($media_url, TR::t('entry_edit_playlists_title'));
-
-        $current_playlist = $this->plugin->get_active_playlist_id() ? array(PARAM_PLAYLIST_ID => $this->plugin->get_active_playlist_id()) : null;
-        $actions[] = User_Input_Handler_Registry::create_screen_action(
-            Starnet_Edit_Playlists_Screen::ID,
-            ACTION_INVALIDATE,
-            null,
-            $current_playlist);
-
-        return Action_Factory::composite($actions);
+        // the playlists dialog, ends with ACTION_RELOAD of this handler when the active playlist is changed
+        return Starnet_Edit_Playlists_Screen::make_show_dialog_action(Starnet_Entry_Handler::ID, ACTION_RELOAD);
     }
 
     /**
@@ -1040,16 +1023,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
         $playlist_first = $this->plugin->get_parameter(PARAM_PLAYLIST_FIRST, SwitchOnOff::off);
         hd_debug_print('action: Simple start', true);
         if ($playlist_first === SwitchOnOff::on) {
-
-            $actions[] = Action_Factory::open_folder(
-                Starnet_Edit_Playlists_Screen::ID,
-                TR::t('setup_channels_src_choose_playlists'));
-
-            $actions[] = User_Input_Handler_Registry::create_screen_action(Starnet_Edit_Playlists_Screen::ID,
-                ACTION_INVALIDATE,
-                null,
-                array(PARAM_PLAYLIST_ID => $this->plugin->get_active_playlist_id()));
-            return Action_Factory::composite($actions);
+            // the playlists dialog: the selected playlist is loaded and opens the TV groups
+            return Starnet_Edit_Playlists_Screen::make_show_dialog_action(null, null, true);
         }
 
         if ($load_channels && !$this->plugin->load_channels($plugin_cookies)) {
