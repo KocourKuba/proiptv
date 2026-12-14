@@ -92,7 +92,17 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
         $selected_media_url = MediaURL::decode(safe_get_value($user_input, 'selected_media_url'));
         $sel_ndx = safe_get_value($user_input, 'sel_ndx', 0);
 
-        switch ($user_input->control_id) {
+        // a new php process (the plugin server was restarted while this screen stayed on the screen) has neither
+        // the settings nor the playlist: the popup menu, the favorites and the dialogs query their dbs.
+        // ACTION_RELOAD loads the playlist itself, a playlist that has just failed to load is not loaded again
+        $control_id = $user_input->control_id;
+        if (!$this->plugin->is_channels_loaded() && !$this->plugin->is_channels_load_failed()
+            && !in_array($control_id, array(GUI_EVENT_TIMER, ACTION_RELOAD, ACTION_EMPTY))) {
+            hd_debug_print("TV playlist is not loaded, it is loaded for '$control_id'");
+            $this->plugin->load_channels($plugin_cookies);
+        }
+
+        switch ($control_id) {
             case GUI_EVENT_KEY_TOP_MENU:
             case GUI_EVENT_KEY_RETURN:
                 $this->force_parent_reload = false;
@@ -330,6 +340,12 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
     public function get_all_folder_items(MediaURL $media_url, &$plugin_cookies)
     {
         hd_debug_print(null, true);
+
+        // a new php process asks for the open screen again without the entry handler: the playlist is loaded here
+        if (!$this->plugin->is_channels_loaded() && !$this->plugin->is_channels_load_failed()) {
+            hd_debug_print('Channels not loaded, loading');
+            $this->plugin->load_channels($plugin_cookies);
+        }
 
         if (!$this->plugin->is_channels_loaded()) {
             hd_debug_print('Channels not loaded!');

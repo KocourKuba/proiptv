@@ -397,7 +397,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
                         }
 
                         // every media library is loaded when it is opened, the TV playlist is not needed
-                        return Action_Factory::open_folder(Starnet_Vod_Libraries_Screen::ID, TR::t('plugin_vod_libraries'));
+                        return Starnet_Vod_Libraries_Screen::make_show_dialog_action();
 
                     case self::ACTION_UPDATE_EPFS:
                         $first_run = isset($user_input->first_run_after_boot) || isset($user_input->restore_from_sleep);

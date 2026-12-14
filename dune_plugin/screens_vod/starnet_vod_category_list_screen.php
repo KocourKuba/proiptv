@@ -43,7 +43,15 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
      */
     public function get_action_map(MediaURL $media_url, &$plugin_cookies)
     {
-        return $this->do_get_action_map();
+        $actions = $this->do_get_action_map();
+        if (safe_get_value($media_url, Starnet_Vod_Libraries_Screen::PARAM_FROM_LIBRARIES)) {
+            // opened from the media libraries dialog: RETURN closes the categories and shows the dialog again with
+            // the focus on this media library
+            $actions[GUI_EVENT_KEY_RETURN] = Action_Factory::close_and_run(
+                Starnet_Vod_Libraries_Screen::make_show_dialog_action(safe_get_value($media_url, PARAM_PLAYLIST_ID)));
+        }
+
+        return $actions;
     }
 
     /**

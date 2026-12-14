@@ -452,12 +452,23 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
      * @param string $text escaped text or a %tr% marker
      * @param string|null $icon
      * @param string[] $tail_icons
+     * @param bool|string|null $checked an item of a choice: true - the check mark of the chosen one, false - the same
+     *        gap for another one, a string - the image of another mark in the column of the check mark
      * @return string
      */
-    public static function make_button_caption($text, $icon = null, $tail_icons = array())
+    public static function make_button_caption($text, $icon = null, $tail_icons = array(), $checked = null)
     {
         // the items of a smart label are aligned by their top: the icons are moved down to the middle of the text
         $caption = '<gap width="10"/>';
+        if ($checked !== null) {
+            if (is_string($checked)) {
+                $mark = $checked;
+            } else {
+                $mark = $checked ? get_image_path('check.png') : null;
+            }
+            $caption .= $mark === null ? '<gap width="32"/>' : '<icon width="32" height="32" dy="8">' . $mark . '</icon>';
+            $caption .= '<gap width="10"/>';
+        }
         if (!empty($icon)) {
             $caption .= '<icon width="40" height="40" dy="4">' . $icon . '</icon><gap width="10"/>';
         }

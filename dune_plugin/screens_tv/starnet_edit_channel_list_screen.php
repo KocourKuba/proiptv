@@ -83,10 +83,12 @@ class Starnet_Edit_Channel_List_Screen extends Abstract_Edit_Order_Screen
         $parent_media_url = MediaURL::decode($user_input->parent_media_url);
         $selected_media_url = MediaURL::decode(safe_get_value($user_input, 'selected_media_url'));
         $show_adult = $this->plugin->get_bool_setting(PARAM_SHOW_ADULT);
-        $channels_order = $this->plugin->get_channels_ids_by_order($selected_media_url->{PARAM_GROUP_ID}, $show_adult);
         $selected_channel = $selected_media_url->{PARAM_CHANNEL_ID};
         $parent_group = $parent_media_url->{PARAM_GROUP_ID};
         $parent_group_for_item = $selected_media_url->{PARAM_GROUP_ID};
+        // an empty list has no selected item: there is no group whose order could be queried
+        $channels_order = is_null($parent_group_for_item) ? array()
+            : $this->plugin->get_channels_ids_by_order($parent_group_for_item, $show_adult);
 
         $selected_items = $this->get_items_to_move($channels_order, $selected_channel);
         $sel_ndx_top = array_search_id(reset($selected_items), $channels_order);

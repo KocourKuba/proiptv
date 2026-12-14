@@ -28,16 +28,19 @@ require_once 'lib/user_input_handler_registry.php';
 require_once 'lib/list_utils.php';
 
 /**
- * Media libraries of all playlists that have VOD. The selected one is opened in its own VOD context,
- * the active TV playlist is not changed.
- * The blue key sets which media libraries are shown and in what order (PARAM_VOD_LIBRARIES_VIEW).
- * The popup menu shows the search history dialog of the media libraries (Starnet_Vod_Merged_Search_History_Screen), a movie
- * is searched in the media libraries selected there, with the external search mechanism.
+ * Media libraries of all playlists that have VOD, shown as a dialog like the playlists (Starnet_Edit_Playlists_Screen):
+ * the media libraries are buttons, OK on one opens it in its own VOD context, the active TV playlist is not changed;
+ * a check mark marks the media library of the active playlist. The blue key sets which media libraries are shown and
+ * in what order (PARAM_VOD_LIBRARIES_VIEW). The popup menu shows the search history dialog of the media libraries
+ * (Starnet_Vod_Merged_Search_History_Screen), a movie is searched in the media libraries selected there, with the
+ * external search mechanism. P+/P- turn the pages, UP/DOWN past the first or the last row of a page turn it too.
+ * The screen has no folder of its own: it is the handler of the dialog and of the media library epfs of the strip.
  */
 class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
 {
     const ID = 'vod_libraries';
 
+    const ACTION_SHOW_DIALOG = 'show_libraries_dialog';
     const ACTION_SHOW_SETUP = 'libraries_show_setup';
     const ACTION_SHOW_SETUP_APPLY = 'libraries_show_setup_apply';
     // the tile of the media library epfs until its catalog rows are built
@@ -50,6 +53,42 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     const SHOW_SETUP_CONFIG_ID = 'proiptv_vod_libraries';
     // the loading window is shown for this time before the catalog is built inside its next tick
     const LOAD_TICK_MS = 300;
+    // the setup is opened from the dialog: the dialog is shown again when the setup is closed
+    const PARAM_FROM_DIALOG = 'from_dialog';
+    // the media library is opened from the dialog: RETURN from its categories shows the dialog again on it
+    const PARAM_FROM_LIBRARIES = 'from_libraries';
+
+    // control name of a media library button: prefix and index of the media library in the shown list
+    const CONTROL_LIBRARY = 'lib_item_';
+    // control name of the setup button of a list where every media library is hidden
+    const CONTROL_SETUP = 'lib_setup';
+
+    // the media libraries are shown by pages, so the list does not scroll and the hints of the keys are always seen
+    const LIBRARIES_PER_PAGE = 10;
+
+    /**
+     * @var bool the dialog is on the screen: an action that comes back to it rebuilds it instead of showing a new one
+     */
+    protected $dlg_open = false;
+
+    /**
+     * @var array|null shown media libraries of the dialog: list of [PARAM_PLAYLIST_ID, PARAM_NAME, 'icon']. Built when
+     *      the dialog is shown: finding the playlists with VOD creates the provider of every playlist (~4 ms each on
+     *      a Dune4K), it must not be done again for every key of the dialog
+     */
+    protected $libraries = null;
+
+    /**
+     * Action that shows the media libraries dialog
+     *
+     * @param string|null $playlist_id the focused media library, the one of the active playlist if none is given
+     * @return array|null
+     */
+    public static function make_show_dialog_action($playlist_id = null)
+    {
+        return User_Input_Handler_Registry::create_screen_action(static::ID, self::ACTION_SHOW_DIALOG, null,
+            empty($playlist_id) ? null : array(PARAM_PLAYLIST_ID => $playlist_id));
+    }
 
     ///////////////////////////////////////////////////////////////////////
 
@@ -58,16 +97,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      */
     public function get_action_map(MediaURL $media_url, &$plugin_cookies)
     {
-        $open = User_Input_Handler_Registry::create_action($this, ACTION_OPEN_FOLDER);
-
-        $actions[GUI_EVENT_KEY_ENTER] = $open;
-        $actions[GUI_EVENT_KEY_PLAY] = $open;
-        $actions[GUI_EVENT_KEY_D_BLUE] = User_Input_Handler_Registry::create_action($this, self::ACTION_SHOW_SETUP,
-            TR::t('vod_libraries_setup'));
-        $actions[GUI_EVENT_KEY_POPUP_MENU] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_POPUP_MENU);
-        $actions[GUI_EVENT_KEY_RETURN] = Action_Factory::close_and_run();
-
-        return $actions;
+        return array();
     }
 
     /**
@@ -80,40 +110,106 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         // these actions read and write the plugin parameters: a fresh php process needs the plugin db
         $this->plugin->init_plugin();
 
-        if ($user_input->control_id === self::ACTION_SHOW_SETUP) {
-            return $this->show_setup(safe_get_value($user_input, PARAM_FROM_TV, 0));
+        $control_id = $user_input->control_id;
+
+        if (strpos($control_id, self::CONTROL_LIBRARY) === 0) {
+            return $this->open_library($this->get_library_id((int)substr($control_id, strlen(self::CONTROL_LIBRARY))));
         }
 
-        if ($user_input->control_id === self::ACTION_SHOW_SETUP_APPLY) {
-            $this->apply_setup();
-            $post_action = safe_get_value($user_input, PARAM_FROM_TV, 0)
-                ? null
-                : $this->invalidate_current_folder(MediaURL::decode(static::ID), $plugin_cookies, 0);
+        switch ($control_id) {
+            case self::ACTION_SHOW_DIALOG:
+                // RETURN from a media library opened here brings its id: the focus goes back to it
+                $this->dlg_open = false;
+                $this->libraries = null;
+                $playlist_id = safe_get_value($user_input, PARAM_PLAYLIST_ID);
+                $idx = $this->get_library_idx($playlist_id);
+                if ($idx < 0) {
+                    $idx = $this->get_library_idx($this->plugin->get_active_playlist_id());
+                }
+                return $this->show_libraries_dialog($idx);
 
-            // the strip of the TV pane shows these media libraries (the own one first), invalidate_epfs_folders()
-            // rebuilds it and the shell reads it again at once
-            return Action_Factory::invalidate_epfs_folders($plugin_cookies, $post_action);
+            case GUI_EVENT_KEY_RETURN:
+            case GUI_EVENT_KEY_TOP_MENU:
+                return $this->close_dialog_and_run(null);
+
+            case self::CONTROL_SETUP:
+                // the setup of a list where every media library is hidden: the dialog is closed while it is open
+                return $this->show_setup_from_dialog();
+
+            case GUI_EVENT_KEY_D_BLUE:
+                return $this->show_setup_from_dialog();
+
+            case GUI_EVENT_KEY_UP:
+            case GUI_EVENT_KEY_DOWN:
+                // the keys in the actions map of a dialog replace its own navigation: the plugin moves the focus,
+                // past the first or the last row of a page it turns the page
+                $idx = $this->get_selected_idx($user_input);
+                if ($idx === null) {
+                    return null;
+                }
+
+                $new_idx = $idx + ($control_id === GUI_EVENT_KEY_UP ? -1 : 1);
+                if ($new_idx < 0 || $new_idx >= count($this->get_libraries())) {
+                    return null;
+                }
+
+                return $this->reset_dialog_focus($new_idx);
+
+            case GUI_EVENT_KEY_P_PLUS:
+            case GUI_EVENT_KEY_P_MINUS:
+                // the dialog gets the P keys swapped: GUI_EVENT_KEY_P_PLUS comes from the P- key of the remote
+                $idx = $this->get_selected_idx($user_input);
+                if ($idx === null) {
+                    return null;
+                }
+
+                $count = count($this->get_libraries());
+                $new_page = (int)floor($idx / self::LIBRARIES_PER_PAGE) + ($control_id === GUI_EVENT_KEY_P_PLUS ? -1 : 1);
+                if ($new_page < 0 || $new_page >= self::get_pages_count($count)) {
+                    // no page before the first or after the last one: the focus goes to the first or the last row
+                    $edge_idx = $new_page < 0 ? 0 : $count - 1;
+                    return $edge_idx === $idx ? null : $this->reset_dialog_focus($edge_idx);
+                }
+
+                // the focus keeps its row, the last media library when the last page is shorter
+                return $this->reset_dialog_focus(
+                    min($new_page * self::LIBRARIES_PER_PAGE + $idx % self::LIBRARIES_PER_PAGE, $count - 1));
+
+            case self::ACTION_SHOW_SETUP:
+                return $this->show_setup(safe_get_value($user_input, PARAM_FROM_TV, 0));
+
+            case self::ACTION_SHOW_SETUP_APPLY:
+                $this->apply_setup();
+                $this->libraries = null;
+                // the setup opened from the dialog shows it again, the one of the TV pane comes back to the pane
+                $post_action = safe_get_value($user_input, self::PARAM_FROM_DIALOG, 0)
+                    ? self::make_show_dialog_action()
+                    : null;
+
+                // the strip of the TV pane shows these media libraries (the own one first), invalidate_epfs_folders()
+                // rebuilds it and the shell reads it again at once
+                return Action_Factory::invalidate_epfs_folders($plugin_cookies, $post_action);
+
+            case GUI_EVENT_KEY_POPUP_MENU:
+                return $this->create_popup_menu();
+
+            case ACTION_SHOW_SEARCH_DLG:
+                // from the catalog of the TV section (NewUI) the found movies keep the rows view; from the media
+                // libraries dialog the search history dialog takes its place
+                $from_tv = (bool)safe_get_value($user_input, PARAM_FROM_TV, 0);
+                $action = Starnet_Vod_Merged_Search_History_Screen::make_show_libraries_history_action($from_tv);
+                return $from_tv ? $action : $this->close_dialog_and_run($action);
         }
 
-        if ($user_input->control_id === GUI_EVENT_KEY_POPUP_MENU) {
-            return $this->create_popup_menu();
-        }
-
-        if ($user_input->control_id === ACTION_SHOW_SEARCH_DLG) {
-            // from the catalog of the TV section (NewUI) the found movies keep the rows view
-            return Starnet_Vod_Merged_Search_History_Screen::make_show_libraries_history_action(
-                (bool)safe_get_value($user_input, PARAM_FROM_TV, 0));
-        }
-
-        if ($user_input->control_id === self::ACTION_OPEN_EPF_LIBRARY) {
+        if ($control_id === self::ACTION_OPEN_EPF_LIBRARY) {
             return $this->open_epf_library($user_input, $plugin_cookies);
         }
 
-        if ($user_input->control_id === self::ACTION_LOAD_EPF_LIBRARY) {
+        if ($control_id === self::ACTION_LOAD_EPF_LIBRARY) {
             return $this->on_load_library_timer($user_input, $plugin_cookies);
         }
 
-        if ($user_input->control_id === GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE) {
+        if ($control_id === GUI_EVENT_PLUGIN_ROWS_INFO_UPDATE) {
             if ($this->get_epf_library_id($user_input) === null) {
                 return null;
             }
@@ -124,27 +220,232 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
                 safe_get_value($user_input, 'item_id'), array());
         }
 
-        if (!isset($user_input->selected_media_url)) {
-            return null;
+        return null;
+    }
+
+    ///////////////////////////////////////////////////////////////////////
+    /// the dialog
+
+    /**
+     * Shows the dialog with the focus on the media library, or rebuilds it if it is on the screen
+     *
+     * @param int $idx index of the media library, -1 - the first one
+     * @return array
+     */
+    protected function show_libraries_dialog($idx)
+    {
+        $count = count($this->get_libraries());
+        $idx = max(0, min((int)$idx, $count - 1));
+        $page = (int)floor($idx / self::LIBRARIES_PER_PAGE);
+        $sel_ndx = $idx - $page * self::LIBRARIES_PER_PAGE;
+
+        if ($this->dlg_open) {
+            return Action_Factory::reset_controls($this->get_dialog_defs($page), null, $sel_ndx);
         }
 
-        $selected_media_url = MediaURL::decode($user_input->selected_media_url);
-        $playlist_id = safe_get_value($selected_media_url, PARAM_PLAYLIST_ID);
-        if (empty($playlist_id)) {
-            return null;
+        $this->dlg_open = true;
+        $keys = array(
+            GUI_EVENT_KEY_RETURN => GUI_EVENT_KEY_RETURN,
+            GUI_EVENT_KEY_TOP_MENU => GUI_EVENT_KEY_TOP_MENU,
+            GUI_EVENT_KEY_POPUP_MENU => GUI_EVENT_KEY_POPUP_MENU,
+            GUI_EVENT_KEY_D_BLUE => GUI_EVENT_KEY_D_BLUE,
+            GUI_EVENT_KEY_UP => GUI_EVENT_KEY_UP,
+            GUI_EVENT_KEY_DOWN => GUI_EVENT_KEY_DOWN,
+            GUI_EVENT_KEY_P_PLUS => GUI_EVENT_KEY_P_PLUS,
+            GUI_EVENT_KEY_P_MINUS => GUI_EVENT_KEY_P_MINUS,
+        );
+        $actions = array();
+        foreach ($keys as $key => $action_id) {
+            $actions[$key] = User_Input_Handler_Registry::create_action($this, $action_id);
         }
 
-        if ($user_input->control_id !== ACTION_OPEN_FOLDER) {
+        return Action_Factory::show_dialog($this->get_dialog_defs($page), TR::t('plugin_vod_libraries'), 0, false,
+            array(
+                'initial_sel_ndx' => $sel_ndx,
+                'actions' => $actions,
+                'max_height' => Starnet_Vod_Search_Screen::DLG_MAX_HEIGHT,
+            )
+        );
+    }
+
+    /**
+     * Sets the page of the media library again with the focus on it
+     *
+     * @param int $idx index of the media library
+     * @return array
+     */
+    protected function reset_dialog_focus($idx)
+    {
+        $page = (int)floor($idx / self::LIBRARIES_PER_PAGE);
+        return Action_Factory::reset_controls($this->get_dialog_defs($page), null, $idx - $page * self::LIBRARIES_PER_PAGE);
+    }
+
+    /**
+     * @param array|null $post_action
+     * @return array
+     */
+    protected function close_dialog_and_run($post_action)
+    {
+        $this->dlg_open = false;
+        return Action_Factory::close_dialog_and_run($post_action);
+    }
+
+    /**
+     * Buttons of a page of the dialog: the shown media libraries of the page, the hints of the keys below; when every
+     * media library is hidden, only the button of the setup
+     *
+     * @param int $page
+     * @return array
+     */
+    protected function get_dialog_defs($page = 0)
+    {
+        $libraries = $this->get_libraries();
+        $count = count($libraries);
+        $pages = self::get_pages_count($count);
+        $page = max(0, min($page, $pages - 1));
+
+        $defs = array();
+        Control_Factory::add_vgap($defs, 10);
+        if ($count === 0) {
+            Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_SETUP,
+                Starnet_Vod_Search_Screen::make_button_caption(TR::t('vod_libraries_setup'), get_image_path('settings.png')),
+                null, Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
+            return $defs;
+        }
+
+        $active_id = $this->plugin->get_active_playlist_id();
+        foreach (array_slice($libraries, $page * self::LIBRARIES_PER_PAGE, self::LIBRARIES_PER_PAGE, true) as $idx => $library) {
+            $icon = $library['icon'];
+            Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_LIBRARY . $idx,
+                Starnet_Vod_Search_Screen::make_button_caption(htmlspecialchars($library[PARAM_NAME], ENT_QUOTES, 'UTF-8'),
+                    empty($icon) ? null : htmlspecialchars($icon, ENT_QUOTES, 'UTF-8'), array(),
+                    $library[PARAM_PLAYLIST_ID] === $active_id),
+                null, Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
+        }
+
+        // the last page is padded to the height of a full one: the dialog does not shrink when it is reached
+        $missing = 0;
+        if ($pages > 1) {
+            $missing = self::LIBRARIES_PER_PAGE - min(self::LIBRARIES_PER_PAGE, $count - $page * self::LIBRARIES_PER_PAGE);
+        }
+        Control_Factory::add_vgap($defs, 20 + $missing * Starnet_Vod_Search_Screen::DLG_ROW_STEP);
+        Control_Factory::add_smart_label($defs, Starnet_Vod_Search_Screen::make_key_hints(array(
+            array(Starnet_Vod_Search_Screen::KEY_BLUE_ICON, get_image_path('settings.png'), null),
+        ), $page, $pages));
+
+        return $defs;
+    }
+
+    /**
+     * OK on a media library: it is opened, the dialog is closed; an error is shown over the dialog
+     *
+     * @param string|null $playlist_id
+     * @return array|null
+     */
+    protected function open_library($playlist_id)
+    {
+        if ($playlist_id === null) {
             return null;
         }
 
         hd_debug_print("Open media library of playlist: $playlist_id");
 
-        // the media libraries screen is a classic entry: its media library is shown by the classic screens
+        // the media libraries dialog is a classic entry: its media library is shown by the classic screens
         $this->plugin->set_vod_rows_mode(false);
+        $info = self::get_library_info($this->plugin, $playlist_id);
+        $action = self::make_open_library_action($this->plugin, $playlist_id, $info[PARAM_NAME], true);
+        if (safe_get_value($action, GuiAction::handler_string_id) === PLUGIN_OPEN_FOLDER_ACTION_ID) {
+            return $this->close_dialog_and_run($action);
+        }
 
-        return self::make_open_library_action($this->plugin, $playlist_id,
-            safe_get_value($selected_media_url, PARAM_NAME));
+        return $action;
+    }
+
+    /**
+     * The setup of the shown media libraries from the dialog: the dialog is closed, the end of the setup shows it again
+     *
+     * @return array|null
+     */
+    protected function show_setup_from_dialog()
+    {
+        $action = $this->show_setup(0, true);
+        return $action === null ? null : $this->close_dialog_and_run($action);
+    }
+
+    /**
+     * @param int $count number of the shown media libraries
+     * @return int
+     */
+    private static function get_pages_count($count)
+    {
+        return max(1, (int)ceil($count / self::LIBRARIES_PER_PAGE));
+    }
+
+    /**
+     * Index of the focused media library in the shown list
+     *
+     * @param object $user_input
+     * @return int|null
+     */
+    protected function get_selected_idx($user_input)
+    {
+        $control_id = (string)safe_get_value($user_input, 'selected_control_id', '');
+        if (strpos($control_id, self::CONTROL_LIBRARY) !== 0) {
+            return null;
+        }
+
+        return (int)substr($control_id, strlen(self::CONTROL_LIBRARY));
+    }
+
+    /**
+     * @param int $idx
+     * @return string|null
+     */
+    protected function get_library_id($idx)
+    {
+        $libraries = $this->get_libraries();
+        return isset($libraries[$idx]) ? $libraries[$idx][PARAM_PLAYLIST_ID] : null;
+    }
+
+    /**
+     * @param string|null $playlist_id
+     * @return int -1 if the media library is not shown
+     */
+    protected function get_library_idx($playlist_id)
+    {
+        if (empty($playlist_id)) {
+            return -1;
+        }
+
+        foreach ($this->get_libraries() as $idx => $library) {
+            if ($library[PARAM_PLAYLIST_ID] === (string)$playlist_id) {
+                return $idx;
+            }
+        }
+
+        return -1;
+    }
+
+    /**
+     * Shown media libraries of the dialog, built once for the shown dialog
+     *
+     * @return array list of [PARAM_PLAYLIST_ID, PARAM_NAME, 'icon']
+     */
+    protected function get_libraries()
+    {
+        if ($this->libraries === null) {
+            $this->libraries = array();
+            foreach (self::get_search_playlist_ids($this->plugin) as $playlist_id) {
+                $info = self::get_library_info($this->plugin, $playlist_id);
+                $this->libraries[] = array(
+                    PARAM_PLAYLIST_ID => $playlist_id,
+                    PARAM_NAME => $info[PARAM_NAME],
+                    'icon' => $info['icon'],
+                );
+            }
+        }
+
+        return $this->libraries;
     }
 
     /**
@@ -291,9 +592,10 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      * @param Default_Dune_Plugin $plugin
      * @param string $playlist_id
      * @param string $caption
+     * @param bool $from_dialog opened from the media libraries dialog: RETURN from the categories shows it again
      * @return array
      */
-    public static function make_open_library_action($plugin, $playlist_id, $caption)
+    public static function make_open_library_action($plugin, $playlist_id, $caption, $from_dialog = false)
     {
         $selected = $plugin->select_vod_playlist($playlist_id);
         $fetched = $selected && $plugin->vod->fetchVodCategories();
@@ -305,8 +607,14 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         // the category list url gets the playlist of the selected VOD context
-        return Action_Factory::open_folder(Starnet_Vod_Category_List_Screen::make_group_media_url_str(VOD_GROUP_ID),
-            $caption);
+        $media_url_str = Starnet_Vod_Category_List_Screen::make_group_media_url_str(VOD_GROUP_ID);
+        if ($from_dialog) {
+            $media_url = MediaURL::decode($media_url_str);
+            $media_url->{self::PARAM_FROM_LIBRARIES} = 1;
+            $media_url_str = $media_url->get_media_url_string();
+        }
+
+        return Action_Factory::open_folder($media_url_str, $caption);
     }
 
     /**
@@ -346,9 +654,10 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      * List of all media libraries: the shown ones are checked, the order can be changed
      *
      * @param int $from_tv the dialog is opened from the top row of the TV pane
+     * @param bool $from_dialog the setup is opened from the media libraries dialog: its end shows the dialog again
      * @return array|null
      */
-    protected function show_setup($from_tv = 0)
+    protected function show_setup($from_tv = 0, $from_dialog = false)
     {
         $cfg = self::get_view_config($this->plugin);
         if (empty($cfg)) {
@@ -373,7 +682,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
             $all_items, $checked_ids,
             null, null, null, null,
             User_Input_Handler_Registry::create_action($this, self::ACTION_SHOW_SETUP_APPLY, null,
-                array(PARAM_FROM_TV => $from_tv)));
+                array(PARAM_FROM_TV => $from_tv, self::PARAM_FROM_DIALOG => $from_dialog ? 1 : 0)));
     }
 
     /**
@@ -411,17 +720,22 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
-     * Popup menu of the media libraries: the search of a movie in the selected media libraries
+     * Popup menu of the media libraries: the search of a movie in the selected media libraries, then the action of
+     * the blue key
      *
      * @return array
      */
     protected function create_popup_menu()
     {
-        $menu_items = array();
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
+        $other_items = array();
+        $other_items[] = User_Input_Handler_Registry::create_popup_item($this,
             ACTION_SHOW_SEARCH_DLG, TR::t('vod_search_libraries'), 'search.png');
 
-        return Action_Factory::show_popup_menu($menu_items);
+        $key_items = array();
+        $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
+            GUI_EVENT_KEY_D_BLUE, TR::t('vod_libraries_setup'), Starnet_Vod_Search_Screen::KEY_BLUE_ICON);
+
+        return Action_Factory::show_popup_menu(Control_Factory::compose_popup_menu($other_items, $key_items));
     }
 
     /**
@@ -498,46 +812,6 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      */
     public function get_all_folder_items(MediaURL $media_url, &$plugin_cookies)
     {
-        hd_debug_print(null, true);
-
-        $sel_sticker = Control_Factory::create_sticker(get_image_path('star_small.png'), -55, -2);
-
-        $items = array();
-        foreach (self::get_view_config($this->plugin) as $playlist_id => $shown) {
-            if (!$shown) continue;
-
-            $playlist_id = (string)$playlist_id;
-            $info = self::get_library_info($this->plugin, $playlist_id);
-            $title = $info[PARAM_NAME];
-            $icon_file = $info['icon'];
-            $vod_type = $info[PARAM_TYPE];
-            $starred = $playlist_id === $this->plugin->get_active_playlist_id();
-            $items[] = array(
-                PluginRegularFolderItem::media_url => MediaURL::encode(array(
-                    PARAM_SCREEN_ID => static::ID,
-                    PARAM_PLAYLIST_ID => $playlist_id,
-                    PARAM_NAME => $title,
-                )),
-                PluginRegularFolderItem::caption => $title,
-                PluginRegularFolderItem::view_item_params => array(
-                    ViewItemParams::item_sticker => ($starred ? $sel_sticker : null),
-                    ViewItemParams::icon_path => $icon_file,
-                    ViewItemParams::item_detailed_icon_path => $icon_file,
-                    ViewItemParams::item_detailed_info => "$title||$vod_type",
-                ),
-            );
-        }
-
-        hd_debug_print('Media libraries: ' . count($items));
-        return $items;
+        return array();
     }
-
-    /**
-     * @inheritDoc
-     */
-    protected $folder_view_ids = array(
-        VIEW_LIST_1X11_INFO,
-        VIEW_LIST_2X11_SMALL_INFO,
-        VIEW_LIST_3X11_NO_INFO,
-    );
 }

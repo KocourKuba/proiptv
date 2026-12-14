@@ -654,8 +654,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
-     * Caption of the button of a playlist: its icon, name, provider and shortcut; a star after it marks the active
-     * playlist, a cross a playlist file that is missing
+     * Caption of the button of a playlist: its icon, name, provider and shortcut; a check mark before it marks the
+     * active playlist, a cross in the same column a playlist file that is missing
      *
      * @param string $playlist_id
      * @param bool $active
@@ -697,16 +697,14 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             $title = "$title - (" . str_replace('key_', '', $shortcut) . ')';
         }
 
-        $tail_icons = array();
-        if ($active) {
-            $tail_icons[] = get_image_path('star_small.png');
-        }
-        if ($missed) {
-            $tail_icons[] = get_image_path('del.png');
+        // the check mark of the active playlist and the cross of a missing file share the column before the icon
+        $mark = $active;
+        if (!$active && $missed) {
+            $mark = get_image_path('del.png');
         }
 
         return Starnet_Vod_Search_Screen::make_button_caption(htmlspecialchars($title, ENT_QUOTES, 'UTF-8'),
-            empty($icon) ? null : htmlspecialchars($icon, ENT_QUOTES, 'UTF-8'), $tail_icons);
+            empty($icon) ? null : htmlspecialchars($icon, ENT_QUOTES, 'UTF-8'), array(), $mark);
     }
 
     /**
