@@ -146,16 +146,6 @@
       "url_path": "http://epg.one/epg.xml.gz",
       "cache_time": "auto"
     },
-    "Iptvx.One": {
-      "name": "Iptvx.One",
-      "url_path": "https://iptvx.one/epg/epg.xml.gz",
-      "cache_time": "auto"
-    },
-    "Iptvx.One (Lite)": {
-      "name": "Iptvx.One (Lite)",
-      "url_path": "https://iptvx.one/epg/epg_lite.xml.gz",
-      "cache_time": "auto"
-    },
     "TeleGuide": {
       "name": "TeleGuide",
       "url_path": "https://www.teleguide.info/download/new3/xmltv.xml.gz",
@@ -226,8 +216,7 @@
         },
         "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0",
         "xmltv_sources": [
-          "http://only4.tv/epg/epg.xml.gz",
-          "https://iptvx.one/epg/epg.xml.gz"
+          "http://only4.tv/epg/epg.xml.gz"
         ]
       }
     },

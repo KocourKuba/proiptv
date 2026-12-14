@@ -184,8 +184,7 @@
         },
         "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0",
         "xmltv_sources": [
-          "http://only4.tv/epg/epg.xml.gz",
-          "https://iptvx.one/epg/epg.xml.gz"
+          "http://only4.tv/epg/epg.xml.gz"
         ]
       }
     },
