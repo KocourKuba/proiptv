@@ -663,14 +663,14 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
                 foreach (Default_Dune_Plugin::$image_libs->get_values() as $lib) {
                     if (basename($dir) !== $lib[PARAM_NAME]) continue;
 
-                    $need_download = false;
                     $files = glob("$dir/*");
-                    if (empty($files)) {
-                        $need_download = true;
+                    if (!empty($files)) {
+                        // already unpacked
+                        break;
                     }
 
                     $package_name = get_temp_path($lib['package']);
-                    if ($need_download && !file_exists($package_name)) {
+                    if (!file_exists($package_name)) {
                         $res = Curl_Wrapper::getInstance()->download_file($lib['url'], $package_name);
                         if (!$res) {
                             hd_debug_print("can't download image pack: $package_name");
