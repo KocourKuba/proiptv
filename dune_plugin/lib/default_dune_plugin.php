@@ -744,10 +744,18 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     public function get_vod_info($media_url, &$plugin_cookies)
     {
         hd_debug_print(null, true);
-        hd_debug_print('VOD is not supported');
 
-        print_backtrace();
-        throw new Exception('VOD is not supported');
+        // vod_play without vod_info (PLAY in the VOD history): the shell asks for the movie of the selected item.
+        // Its media url carries the playlist of the movie
+        $url = MediaURL::decode($media_url);
+        $playlist_id = safe_get_value($url, PARAM_PLAYLIST_ID);
+        $available = empty($playlist_id) ? $this->ensure_vod_context() : $this->select_vod_playlist($playlist_id);
+        if (!$available) {
+            print_backtrace();
+            throw new Exception('VOD is not supported');
+        }
+
+        return $this->vod->get_vod_info($url);
     }
 
     /**
@@ -3018,7 +3026,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         $playlist_user_agent = $this->get_playlist_user_agent($playlist_id);
         if ($playlist_user_agent !== HD::get_default_user_agent()) {
-            $user_agent = "User-Agent: " . $playlist_user_agent;
+            // a comma of the value is doubled: a single one separates the headers
+            $user_agent = "User-Agent: " . self::escape_header_value($playlist_user_agent);
             if (!empty($user_agent)) {
                 if (!isset($dune_params['http_headers'])) {
                     $dune_params['http_headers'] = $user_agent;
@@ -3046,6 +3055,22 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     {
         $headers = trim(preg_replace('/(?:^|(?<!,),(?!,))User-Agent:.*?(?=(?<!,),(?!,)|$)/', '', $headers), ',');
         return ($headers === '' ? '' : "$headers,") . "User-Agent: $user_agent";
+    }
+
+    /**
+     * Escapes a header value for a dune_params http_headers value: a comma is doubled. A value that already has
+     * doubled commas keeps them, its single commas are doubled
+     *
+     * @param string $value
+     * @return string
+     */
+    protected static function escape_header_value($value)
+    {
+        if (strpos($value, ',,') !== false) {
+            return str_replace(array(',,', ',', '%2C%2C'), array('%2C%2C', ',,', ',,'), $value);
+        }
+
+        return str_replace(',', ',,', $value);
     }
 
     /**
@@ -3078,9 +3103,11 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             // channel dune-params override playlist and provider values
             $dune_params = safe_merge_array($dune_params, $channel_dune_params);
 
-            // #EXTVLCOPT http-user-agent from playlist has the highest priority
+            // #EXTVLCOPT http-user-agent from playlist has the highest priority; it replaces only the user agent,
+            // the other headers (Referer of the playlist, the provider or the channel dune-params) are kept
             if (isset($ext_vlc_opts['http-user-agent'])) {
-                $dune_params['http_headers'] = "User-Agent: " . $ext_vlc_opts['http-user-agent'];
+                $dune_params['http_headers'] = self::replace_user_agent_header(
+                    safe_get_value($dune_params, 'http_headers', ''), self::escape_header_value($ext_vlc_opts['http-user-agent']));
             }
         }
 
@@ -3093,11 +3120,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 $ch_useragent = $ext_params[TAG_EXTHTTP]['user-agent'];
 
                 // escape commas for dune_params
-                if (strpos($ch_useragent, ',,') !== false) {
-                    $ch_useragent = str_replace(array(',,', ',', '%2C%2C'), array('%2C%2C', ',,', ',,'), $ch_useragent);
-                } else {
-                    $ch_useragent = str_replace(',', ',,', $ch_useragent);
-                }
+                $ch_useragent = self::escape_header_value($ch_useragent);
 
                 // the channel user agent replaces the playlist one and keeps the other headers;
                 // not encoded here: http_build_query() below encodes the value once, as for the other headers

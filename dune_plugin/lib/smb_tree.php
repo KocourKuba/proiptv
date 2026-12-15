@@ -695,7 +695,8 @@ class smb_tree
             foreach ($network_folder as $v) {
                 if ((int)$v['type'] !== 0) continue;
 
-                $dd['foldername'] = $v['name'];
+                // a folder without a login must not get the login of the folder before it
+                $dd = array('foldername' => $v['name']);
                 if (!empty($v['user'])) {
                     $dd['user'] = $v['user'];
                 }

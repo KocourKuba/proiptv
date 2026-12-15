@@ -254,7 +254,9 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
 
         $fs_action = User_Input_Handler_Registry::create_action($this, self::ACTION_FS);
         $actions[GUI_EVENT_KEY_ENTER] = $fs_action;
-        $actions[GUI_EVENT_KEY_SETUP] = Action_Factory::replace_path($media_url->{PARAM_WINDOW_COUNTER});
+        // SETUP leaves the whole chooser: the caller gets its end action, as after RETURN from the first window
+        $actions[GUI_EVENT_KEY_SETUP] = Action_Factory::replace_path($media_url->{PARAM_WINDOW_COUNTER}, null,
+            self::make_chooser_end_action($media_url));
 
         $actions[GUI_EVENT_KEY_RETURN] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_RETURN);
         $actions[GUI_EVENT_KEY_TOP_MENU] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_TOP_MENU);
@@ -327,17 +329,11 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
 
             case GUI_EVENT_KEY_TOP_MENU:
             case GUI_EVENT_KEY_RETURN:
+                // only leaving the first window of the chooser returns to the caller: the windows of the
+                // subfolders carry the same end action with a greater window counter
                 $target_action = null;
-                if (isset($parent_media_url->{PARAM_SOURCE_WINDOW_ID}, $parent_media_url->{PARAM_END_ACTION})) {
-                    $source_window = safe_get_value($parent_media_url, PARAM_SOURCE_WINDOW_ID);
-                    $end_action = safe_get_value($parent_media_url, PARAM_END_ACTION);
-                    hd_debug_print("Call parent: $source_window action: $end_action", true);
-                    $target_action = User_Input_Handler_Registry::create_screen_action(
-                        $source_window,
-                        $end_action,
-                        null,
-                        array(PARAM_ACTION_ID => $parent_media_url->{PARAM_ACTION_ID})
-                    );
+                if ((int)safe_get_value($parent_media_url, PARAM_WINDOW_COUNTER, 1) <= 1) {
+                    $target_action = self::make_chooser_end_action($parent_media_url);
                 }
 
                 return Action_Factory::close_and_run($target_action);

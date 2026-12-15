@@ -182,6 +182,11 @@ class Starnet_Edit_Channel_List_Screen extends Abstract_Edit_Order_Screen
                 $this->selected_items = array();
                 break;
 
+            case ACTION_INVALIDATE:
+                // back from the list of the hidden channels with restored channels: the caller must show them
+                $this->force_parent_reload = true;
+                break;
+
             case ACTION_ITEMS_SORT:
                 $this->force_parent_reload = true;
                 $this->plugin->sort_channels_order($parent_group_for_item);
@@ -209,9 +214,9 @@ class Starnet_Edit_Channel_List_Screen extends Abstract_Edit_Order_Screen
 
             case ACTION_ITEM_DELETE_BY_STRING:
                 if ($user_input->hide === 'hide_sd') {
-                    $this->force_parent_reload = $this->plugin->hide_sd_channels($parent_group) !== 0;
+                    $this->force_parent_reload = ($this->plugin->hide_sd_channels($parent_group) !== 0) || $this->force_parent_reload;
                 } else if ($user_input->hide !== 'custom_string') {
-                    $this->force_parent_reload = $this->plugin->hide_channels_by_mask($user_input->hide, $parent_group) !== 0;
+                    $this->force_parent_reload = ($this->plugin->hide_channels_by_mask($user_input->hide, $parent_group) !== 0) || $this->force_parent_reload;
                 } else {
                     $defs = array();
                     Control_Factory::add_text_field($defs, $this, self::ACTION_CUSTOM_DELETE, '',
@@ -231,7 +236,7 @@ class Starnet_Edit_Channel_List_Screen extends Abstract_Edit_Order_Screen
                 $custom_string = $user_input->{self::ACTION_CUSTOM_DELETE};
                 if (!empty($custom_string)) {
                     $this->plugin->set_parameter(PARAM_CUSTOM_DELETE_STRING, $custom_string);
-                    $this->force_parent_reload = $this->plugin->hide_channels_by_mask($custom_string, $parent_group, false) !== 0;
+                    $this->force_parent_reload = ($this->plugin->hide_channels_by_mask($custom_string, $parent_group, false) !== 0) || $this->force_parent_reload;
                 }
                 break;
 

@@ -233,7 +233,9 @@ class Epg_Manager_Xmltv
         $has_locks = false;
         foreach (self::$xmltv_sources as $key => $params) {
             hd_debug_print("Looking in XMLTV source: {$params[PARAM_URI]} ({$params[PARAM_HASH]})");
-            if (self::is_index_locked($key, INDEXING_DOWNLOAD | INDEXING_ENTRIES)) {
+            // the channels pass rebuilds epg_channels that load_program_index() needs: the php indexer holds only
+            // its lock between the download and the entries pass
+            if (self::is_index_locked($key, INDEXING_DOWNLOAD | INDEXING_CHANNELS | INDEXING_ENTRIES)) {
                 hd_debug_print("EPG {$params[PARAM_URI]} still indexing, append to delayed queue channel id: $channel_id");
                 self::$delayed_epg[] = $channel_id;
                 $has_locks = true;
