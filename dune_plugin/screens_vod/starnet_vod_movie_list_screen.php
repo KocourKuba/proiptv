@@ -172,7 +172,9 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         $actions[GUI_EVENT_KEY_D_BLUE] = $add_to_favorite;
         $actions[GUI_EVENT_KEY_DUNE] = $add_to_favorite;
         // the search history dialog with its new search, as the yellow key of the catalog
-        $actions[GUI_EVENT_KEY_C_YELLOW] = Starnet_Vod_Search_Screen::make_show_history_action();
+        if ($this->is_search_supported()) {
+            $actions[GUI_EVENT_KEY_C_YELLOW] = Starnet_Vod_Search_Screen::make_show_history_action();
+        }
 
         // the rows view has the filter here, "add to list" is in the popup menu there
         if ($is_rows_view) {
@@ -195,6 +197,17 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     protected function is_filter_supported()
     {
         $group = $this->plugin->vod->get_special_groups()->get(VOD_FILTER_GROUP_ID);
+        return !empty($group) && !$group[ACTION_DISABLED];
+    }
+
+    /**
+     * The provider has the search of the movies: the yellow key
+     *
+     * @return bool
+     */
+    protected function is_search_supported()
+    {
+        $group = $this->plugin->vod->get_special_groups()->get(VOD_SEARCH_GROUP_ID);
         return !empty($group) && !$group[ACTION_DISABLED];
     }
 
@@ -324,9 +337,11 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
                         $key_items[] = User_Input_Handler_Registry::create_popup_item($this,
                             self::ACTION_OPEN_FILTER, TR::t(VOD_FILTER_GROUP_CAPTION), PaneParams::fav_button_green);
                     }
-                    $key_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-                        Starnet_Vod_Search_Screen::make_show_history_action(), TR::t(VOD_SEARCH_GROUP_CAPTION),
-                        PaneParams::fav_button_yellow);
+                    if ($this->is_search_supported()) {
+                        $key_items[] = User_Input_Handler_Registry::create_popup_item_ext(
+                            Starnet_Vod_Search_Screen::make_show_history_action(), TR::t(VOD_SEARCH_GROUP_CAPTION),
+                            PaneParams::fav_button_yellow);
+                    }
                     $key_items[] = $this->make_favorite_menu_item($movie_id);
                 }
 
@@ -1490,7 +1505,9 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $hints[] = array(PaneParams::fav_button_green, get_image_path('filter.png'), '');
         }
 
-        $hints[] = array(PaneParams::fav_button_yellow, get_image_path('search.png'), '');
+        if ($this->is_search_supported()) {
+            $hints[] = array(PaneParams::fav_button_yellow, get_image_path('search.png'), '');
+        }
         $hints[] = $this->get_favorite_key_hint($movie);
 
         return $hints;

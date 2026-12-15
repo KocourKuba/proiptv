@@ -773,7 +773,10 @@ class Starnet_Xmltv_Sources_Dialog extends Abstract_Sources_Dialog
 
         $folder_screen = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
         $path = $folder_screen->{PARAM_FILEPATH} . '/' . $folder_screen->{Starnet_Folder_Screen::PARAM_ADD_PARAMS};
-        file_put_contents($path, $list_sources);
+        if (@file_put_contents($path, $list_sources) === false) {
+            hd_debug_print("Can't write the export file: $path");
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_copy'), $this->make_reopen_action());
+        }
         return null;
     }
 

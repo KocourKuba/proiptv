@@ -669,17 +669,6 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     }
 
     /**
-     * The media library has the search: the yellow key
-     *
-     * @return bool
-     */
-    protected function is_search_supported()
-    {
-        $group = $this->plugin->vod->get_special_groups()->get(VOD_SEARCH_GROUP_ID);
-        return !empty($group) && !$group[ACTION_DISABLED];
-    }
-
-    /**
      * "Search in all media libraries" after the search of this library: the search of 'Медиатеки ProIPTV' (the
      * standard search dialog, the media libraries selected in the show settings, one list of the found movies).
      * Only when 'Show all media libraries' is on and more than one library is selected, the search of this one is

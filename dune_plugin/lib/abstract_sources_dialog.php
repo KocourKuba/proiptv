@@ -500,9 +500,13 @@ abstract class Abstract_Sources_Dialog implements User_Input_Handler
             return (string)$user_input->{self::PARAM_SOURCE_ID};
         }
 
-        $control_id = (string)safe_get_value($user_input, 'selected_control_id', '');
+        // a push of a source button names the button itself, a key or a menu item names the focused one
+        $control_id = (string)$user_input->control_id;
         if (strpos($control_id, self::CONTROL_ROW) !== 0) {
-            return null;
+            $control_id = (string)safe_get_value($user_input, 'selected_control_id', '');
+            if (strpos($control_id, self::CONTROL_ROW) !== 0) {
+                return null;
+            }
         }
 
         $rows = $this->get_rows();

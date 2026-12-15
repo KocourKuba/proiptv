@@ -1332,9 +1332,10 @@ class api_default
      * @param string $name
      * @param string $playlist_id
      * @param User_Input_Handler $handler
+     * @param string|null $cancel_action_id handler action run after Cancel closes the dialog, null - just close it
      * @return array|null
      */
-    public function GetSetupUI($name, $playlist_id, $handler)
+    public function GetSetupUI($name, $playlist_id, $handler, $cancel_action_id = null)
     {
         hd_debug_print(null, true);
 
@@ -1410,7 +1411,7 @@ class api_default
             }
         }
 
-        $this->add_setup_ui_buttons($defs, $handler, $playlist_id);
+        $this->add_setup_ui_buttons($defs, $handler, $playlist_id, $cancel_action_id);
 
         return $defs;
     }
@@ -1421,9 +1422,10 @@ class api_default
      * @param array $defs
      * @param User_Input_Handler $handler
      * @param string $playlist_id
+     * @param string|null $cancel_action_id handler action run after Cancel closes the dialog, null - just close it
      * @return void
      */
-    protected function add_setup_ui_buttons(&$defs, $handler, $playlist_id)
+    protected function add_setup_ui_buttons(&$defs, $handler, $playlist_id, $cancel_action_id = null)
     {
         Control_Factory::add_vgap($defs, 50);
 
@@ -1431,7 +1433,11 @@ class api_default
             array(PARAM_PROVIDER => $this->getId(), CONTROL_EDIT_ITEM => $playlist_id)
         );
 
-        Control_Factory::add_cancel_button($defs);
+        if ($cancel_action_id === null) {
+            Control_Factory::add_cancel_button($defs);
+        } else {
+            Control_Factory::add_close_dialog_and_apply_button($defs, $handler, $cancel_action_id, TR::t('cancel'));
+        }
         Control_Factory::add_vgap($defs, 10);
     }
 

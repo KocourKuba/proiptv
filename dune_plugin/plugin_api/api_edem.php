@@ -123,7 +123,7 @@ class api_edem extends api_default
     /**
      * @inheritDoc
      */
-    public function GetSetupUI($name, $playlist_id, $handler)
+    public function GetSetupUI($name, $playlist_id, $handler, $cancel_action_id = null)
     {
         hd_debug_print(null, true);
         $defs = array();
@@ -147,7 +147,7 @@ class api_edem extends api_default
             TR::t('vportal'), $this->GetProviderParameter(MACRO_VPORTAL), false,
             false, false, true, Control_Factory::DLG_CONTROLS_WIDTH);
 
-        $this->add_setup_ui_buttons($defs, $handler, $playlist_id);
+        $this->add_setup_ui_buttons($defs, $handler, $playlist_id, $cancel_action_id);
 
         return $defs;
     }

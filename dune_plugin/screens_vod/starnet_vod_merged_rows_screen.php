@@ -211,7 +211,8 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
         if ($is_empty) {
             $rows[] = Rows_Factory::gcomps_row('empty',
                 array(GComps_Factory::label_v2(GComp_Geom::place_center(), null,
-                    TR::load('tv_screen_not_found'), 1, '#808080FF', 48)),
+                    TR::load($this->merged['lost'] ? 'vod_search_result_expired' : 'tv_screen_not_found'),
+                    1, '#808080FF', 48)),
                 '', 1920, 820);
         }
         $rows[] = Rows_Factory::vgap_row(80, 80);
@@ -276,7 +277,8 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
     protected function load_merged(MediaURL $media_url)
     {
         $key = $media_url->get_raw_string();
-        if (!is_null($this->merged) && $this->merged['key'] === $key) {
+        // a lost result is read again: the search may have been run again since then
+        if (!is_null($this->merged) && $this->merged['key'] === $key && !$this->merged['lost']) {
             return;
         }
 
@@ -287,7 +289,8 @@ class Starnet_Vod_Merged_Rows_Screen extends Starnet_Vod_Catalog_Screen
             $libraries[] = array('playlist_id' => (string)$playlist_id, 'name' => $library['name'], 'movies' => $library['movies']);
         }
 
-        $this->merged = array('key' => $key, 'libraries' => $libraries);
+        $this->merged = array('key' => $key, 'libraries' => $libraries,
+            'lost' => Starnet_Vod_Merged_Search_Screen::is_lost_search());
     }
 
     /**

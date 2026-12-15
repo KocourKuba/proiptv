@@ -148,9 +148,13 @@ class Starnet_Setup_Playlist_Screen extends Abstract_Controls_Screen
             case GUI_EVENT_KEY_TOP_MENU:
             case GUI_EVENT_KEY_RETURN:
                 $ret_action = null;
-                if ($this->force_parent_reload) {
+                // only the active playlist is loaded: changed settings of another one need no reload
+                $reload = $this->force_parent_reload && $playlist_id === $this->plugin->get_active_playlist_id();
+                $this->force_parent_reload = false;
+                if ($reload) {
                     $ret_action = ACTION_RELOAD;
                 } else {
+                    // the settings db of the active playlist again
                     $this->plugin->init_playlist_settings_db();
                     // the playlists dialog was closed for the settings: it is shown again
                     if (safe_get_value($parent_media_url, PARAM_SOURCE_WINDOW_ID) === Starnet_Edit_Playlists_Screen::ID) {
@@ -205,7 +209,9 @@ class Starnet_Setup_Playlist_Screen extends Abstract_Controls_Screen
 
             case ACTION_RELOAD:
                 $this->force_parent_reload = true;
-                $this->plugin->reset_channels_loaded();
+                if ($playlist_id === $this->plugin->get_active_playlist_id()) {
+                    $this->plugin->reset_channels_loaded();
+                }
                 if ($this->plugin->init_playlist_settings_db($playlist_id)) {
                     $post_action = Action_Factory::invalidate_all_folders($plugin_cookies);
                 } else {

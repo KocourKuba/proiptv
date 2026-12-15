@@ -47,6 +47,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     const ACTION_SHOW_DIALOG = 'show_playlists_dialog';
     const ACTION_ADD_MENU = 'add_playlist_menu';
     const ACTION_ADD_PROVIDER = 'add_provider';
+    const ACTION_PROVIDER_DLG_CANCEL = 'provider_dlg_cancel';
     const ACTION_ADD_FILE = 'add_file';
     const ACTION_ADD_FOLDER = 'add_folder';
     const ACTION_ADD_TEXT_LIST = 'add_text_list';
@@ -354,6 +355,10 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
             case ACTION_EDIT_PROVIDER_DLG_APPLY:
                 return $this->apply_edit_provider_dlg($user_input, $plugin_cookies);
+
+            case self::ACTION_PROVIDER_DLG_CANCEL:
+                // RETURN in the provider setup dialog: the same as its Cancel button
+                return Action_Factory::close_dialog_and_run($this->make_back_action());
 
             case ACTION_IMPORT_FOLDER_SELECTED:
                 return $this->do_select_folder($user_input);
@@ -938,16 +943,20 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             $provider = $this->plugin->get_provider($playlist_id);
         }
 
+        // the playlists dialog was closed for the list of providers: every way out of here shows it again
         if (is_null($provider)) {
-            return null;
+            return $this->make_back_action();
         }
 
-        $defs = $provider->GetSetupUI($provider->getName(), $playlist_id, $this);
+        $defs = $provider->GetSetupUI($provider->getName(), $playlist_id, $this, ACTION_INVALIDATE);
         if (empty($defs)) {
-            return null;
+            return $this->make_back_action();
         }
 
-        return Action_Factory::show_dialog($defs, "{$provider->getName()} ({$provider->getId()})");
+        return Action_Factory::show_dialog($defs, "{$provider->getName()} ({$provider->getId()})", Action_Factory::DEF_DLG_WIDTH,
+            false,
+            array('actions' => array(
+                GUI_EVENT_KEY_RETURN => User_Input_Handler_Registry::create_action($this, self::ACTION_PROVIDER_DLG_CANCEL))));
     }
 
     /**
@@ -1428,7 +1437,10 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
         $folder_screen = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
         $path = $folder_screen->{PARAM_FILEPATH} . '/' . $folder_screen->{Starnet_Folder_Screen::PARAM_ADD_PARAMS};
-        file_put_contents($path, $list_playlists);
+        if (@file_put_contents($path, $list_playlists) === false) {
+            hd_debug_print("Can't write the export file: $path");
+            return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_copy'), $this->make_back_action());
+        }
         return $this->make_back_action();
     }
 

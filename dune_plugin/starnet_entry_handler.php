@@ -1183,8 +1183,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
 
     /**
      * Dialog with the newest backups of the folder listed like the TV search result, a row restores the backup.
-     * The subfolders of the folder are searched too: the firmware folder dialog can not choose a folder that has
-     * no subfolders from inside it, so the user can choose its parent instead. The last row opens the folder dialog
+     * Only the folder itself is searched, not its subfolders. The last row opens the folder dialog
      *
      * @param string $folder
      * @return array|null null when the folder is not there (a network share that is not mounted) or has no backups
@@ -1198,24 +1197,11 @@ class Starnet_Entry_Handler implements User_Input_Handler
             return null;
         }
 
-        $folders = array($folder => '');
-        foreach (glob_dir($folder, '/^[^.]/', false) as $path) {
-            if (is_dir($path)) {
-                $folders[$path] = basename($path);
-            }
-        }
-
         $backups = array();
-        foreach ($folders as $path => $subfolder) {
-            foreach (glob_dir($path, self::BACKUP_FILE_PATTERN) as $file) {
-                preg_match(self::BACKUP_FILE_PATTERN, basename($file), $m);
-                // the date and the time in the name sort as a string, the version decides within the same minute;
-                // the same backup in several folders is listed once
-                $key = "$m[2] $m[3]:$m[4] $m[1]";
-                if (!isset($backups[$key])) {
-                    $backups[$key] = array($file, $subfolder);
-                }
-            }
+        foreach (glob_dir($folder, self::BACKUP_FILE_PATTERN) as $file) {
+            preg_match(self::BACKUP_FILE_PATTERN, basename($file), $m);
+            // the date and the time in the name sort as a string, the version decides within the same minute
+            $backups["$m[2] $m[3]:$m[4] $m[1]"] = $file;
         }
 
         if (empty($backups)) {
@@ -1226,11 +1212,9 @@ class Starnet_Entry_Handler implements User_Input_Handler
         $defs = array();
         Control_Factory::add_vgap($defs, 10);
         $idx = 0;
-        foreach (array_slice($backups, 0, self::MAX_RESTORE_ITEMS, true) as $key => $backup) {
+        foreach (array_slice($backups, 0, self::MAX_RESTORE_ITEMS, true) as $key => $path) {
             list($date, $time, $version) = explode(' ', $key);
-            list($path, $subfolder) = $backup;
-            // a backup of a subfolder shows the subfolder
-            $text = "$date  $time  ($version)" . ($subfolder === '' ? '' : "  $subfolder/");
+            $text = "$date  $time  ($version)";
             $this->add_restore_row($defs, self::ACTION_RESTORE_FILE . '_' . $idx++, 'zip_file.png', $text,
                 User_Input_Handler_Registry::create_action($this, self::ACTION_RESTORE_FILE, null,
                     array(PARAM_FILEPATH => $path, self::PARAM_BACKUP_FOLDER => $folder)));

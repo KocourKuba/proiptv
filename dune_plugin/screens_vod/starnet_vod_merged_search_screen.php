@@ -39,6 +39,10 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     // the search start asks the media libraries one by one on GUI_EVENT_TIMER, so the user input handler
     // never runs the whole search in one call and does not exceed the firmware operation time limit
     const ACTION_SEARCH_TICK = 'vod_merged_search_tick';
+    // OK on an item of the list: the stub of a lost result starts the search again, a movie opens
+    const ACTION_OPEN_ITEM = 'vod_merged_search_open';
+    // media url parameter of the stub item shown instead of a lost result
+    const PARAM_LOST = 'lost';
     // one media library per tick, the next one is asked after this 5 second pause, so the search
     // window can be cancelled before the next provider request
     const SEARCH_TICK_MS = 5000;
@@ -252,7 +256,7 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
     {
         $add_to_favorite = User_Input_Handler_Registry::create_action($this, ACTION_ADD_FAV, TR::t('add_to_favorite'));
 
-        $actions[GUI_EVENT_KEY_ENTER] = Action_Factory::open_folder();
+        $actions[GUI_EVENT_KEY_ENTER] = User_Input_Handler_Registry::create_action($this, self::ACTION_OPEN_ITEM);
         $actions[GUI_EVENT_KEY_D_BLUE] = $add_to_favorite;
         $actions[GUI_EVENT_KEY_DUNE] = $add_to_favorite;
 
@@ -268,6 +272,22 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 
         if ($user_input->control_id === self::ACTION_SEARCH_TICK) {
             return $this->search_tick($user_input);
+        }
+
+        if ($user_input->control_id === self::ACTION_OPEN_ITEM) {
+            if (!isset($user_input->selected_media_url)) {
+                return null;
+            }
+
+            $selected = MediaURL::decode($user_input->selected_media_url);
+            if (!isset($selected->{self::PARAM_LOST})) {
+                return Action_Factory::open_folder();
+            }
+
+            // the result is gone: the user asked for the search again, it runs with the progress dialog
+            $parent = MediaURL::decode($user_input->parent_media_url);
+            return self::make_search_action($this->plugin, safe_get_value($parent, 'search', ''),
+                explode(',', safe_get_value($parent, 'playlists', '')));
         }
 
         if ($user_input->control_id !== ACTION_ADD_FAV || !isset($user_input->selected_media_url)) {
@@ -478,7 +498,8 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
      */
     public static function get_collected_libraries($plugin, $search_string, $playlist_ids)
     {
-        if (is_null(self::$search) || self::$search['key'] !== self::make_key($search_string, $playlist_ids)) {
+        // a lost result is looked for again: the search may have been run again since then
+        if (is_null(self::$search) || self::is_lost_search() || self::$search['key'] !== self::make_key($search_string, $playlist_ids)) {
             if (!self::load_search_cache($plugin, $search_string, $playlist_ids, false)) {
                 self::set_lost_search($search_string, $playlist_ids);
             }
@@ -532,10 +553,15 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         // the first page collected by the progress dialog: the result list opens with it without a provider
         // request. The provider is asked for that page again only to continue from it when the user scrolls,
         // and the collected ids filter the repeat. The list uses its result whatever its age
-        if (is_null(self::$search) || self::$search['key'] !== self::make_key($search_string, $playlist_ids)) {
+        // a lost result is looked for again: the search may have been run again since then
+        if (is_null(self::$search) || self::is_lost_search() || self::$search['key'] !== self::make_key($search_string, $playlist_ids)) {
             if (!self::load_search_cache($this->plugin, $search_string, $playlist_ids, false)) {
                 self::set_lost_search($search_string, $playlist_ids);
             }
+        }
+
+        if (self::is_lost_search()) {
+            return $this->make_lost_search_range($from_ndx);
         }
 
         // next parts of the libraries
@@ -604,8 +630,8 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 
     /**
      * The result of an open list whose collected search is gone (another search dropped it after a day, or the
-     * file is broken): the list stays empty, the search is not run again behind the user's back. Starting the
-     * search again shows the progress dialog
+     * file is broken): the list tells it, the search is not run again behind the user's back. OK in the list or
+     * starting the search again shows the progress dialog
      *
      * @param string $search_string
      * @param string[] $playlist_ids
@@ -618,6 +644,47 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
             'key' => self::make_key($search_string, $playlist_ids),
             'libraries' => array(),
             'movies' => array(),
+            'lost' => true,
+        );
+    }
+
+    /**
+     * @return bool the result of the current search is gone, see set_lost_search()
+     */
+    public static function is_lost_search()
+    {
+        return !empty(self::$search['lost']);
+    }
+
+    /**
+     * The list of a lost result: one item that tells it, OK on it starts the search again
+     *
+     * @param int $from_ndx
+     * @return array
+     */
+    private function make_lost_search_range($from_ndx)
+    {
+        $items = array();
+        if ((int)$from_ndx === 0) {
+            $icon = get_image_path('search.png');
+            $items[] = array(
+                PluginRegularFolderItem::media_url => MediaURL::encode(array(self::PARAM_LOST => 1)),
+                PluginRegularFolderItem::caption => TR::t('vod_search_result_lost'),
+                PluginRegularFolderItem::view_item_params => array(
+                    ViewItemParams::icon_path => $icon,
+                    ViewItemParams::item_detailed_icon_path => $icon,
+                    ViewItemParams::item_detailed_info => TR::t('vod_search_result_lost'),
+                    ViewItemParams::item_caption_color => DEF_LABEL_TEXT_COLOR_WHITE,
+                ),
+            );
+        }
+
+        return array(
+            PluginRegularFolderRange::total => 1,
+            PluginRegularFolderRange::more_items_available => false,
+            PluginRegularFolderRange::from_ndx => min((int)$from_ndx, 1),
+            PluginRegularFolderRange::count => count($items),
+            PluginRegularFolderRange::items => $items
         );
     }
 

@@ -197,7 +197,9 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
     {
         if (empty($path)) {
             hd_debug_print("Chosen location has no usable path: $error");
-            return Action_Factory::show_title_dialog(TR::t('err_mount'), empty($error) ? TR::t('err_error_file_not_found') : $error);
+            // the caller closed its dialog for the chooser: closing the error shows it again
+            return Action_Factory::show_title_dialog(TR::t('err_mount'), empty($error) ? TR::t('err_error_file_not_found') : $error,
+                self::make_chooser_end_action($data));
         }
 
         hd_debug_print("Chosen path: $path", true);
