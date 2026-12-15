@@ -167,6 +167,7 @@ err_provider_not_available = Провайдер этого плейлиста н
 err_required_firmware = r21 или выше
 err_restore = Ошибка восстановления резервной копии!
 err_restore_patch = Восстановление палитры не удалось!\nФайл палитры не был изменен или отсутствует резервная копия.
+err_set_server = Провайдер не сменил сервер!
 err_same_cache_folder = Кэш XMLTV и кэш Интернет сервера EPG должны находиться в разных папках!
 err_search_empty = Не задана строка поиска!
 err_too_old_player = Прошивка DUNE HD слишком старая

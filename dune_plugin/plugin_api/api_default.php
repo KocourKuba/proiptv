@@ -1540,6 +1540,7 @@ class api_default
         $this->plugin->clear_playlist_cache($this->playlist_id);
         $this->RemoveProviderCookie(PARAM_TOKEN);
         $this->RemoveProviderCookie(PARAM_REFRESH_TOKEN);
+        $this->reset_account_data();
 
         if (!$this->request_provider_token(true)) {
             hd_debug_print("Can't get provider token");
@@ -1547,6 +1548,18 @@ class api_default
         }
 
         return $this->playlist_id;
+    }
+
+    /**
+     * Account info, servers and devices belong to the old credentials: they are requested again for the new ones
+     *
+     * @return void
+     */
+    protected function reset_account_data()
+    {
+        $this->account_info = null;
+        $this->servers = array();
+        $this->devices = array();
     }
 
     /**

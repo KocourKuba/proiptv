@@ -353,10 +353,12 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
 
             case api_default::CONTROL_SERVER:
                 $msg = '';
-                $provider->SetServer($user_input->{$control_id}, $msg);
-                /** @noinspection PhpConditionAlreadyCheckedInspection */
-                if (!empty($msg)) {
-                    return Action_Factory::show_title_dialog(TR::t('error'), wrap_string_to_lines($msg, 80));
+                if (!$provider->SetServer($user_input->{$control_id}, $msg)) {
+                    // the provider refused the server: the combo goes back to the current one
+                    $post_action = empty($msg)
+                        ? Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_set_server'))
+                        : Action_Factory::show_title_dialog(TR::t('error'), wrap_string_to_lines($msg, 80));
+                    break;
                 }
 
                 $this->force_parent_reload = true;

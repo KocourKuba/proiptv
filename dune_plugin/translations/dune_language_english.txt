@@ -167,6 +167,7 @@ err_provider_not_available = The provider of this playlist is not available (dis
 err_required_firmware = r21 or higher
 err_restore = Restore error!
 err_restore_patch = Palette restore failed!\nThe palette file has not been modified or there is no backup.
+err_set_server = The provider did not change the server!
 err_same_cache_folder = XMLTV and Internet EPG Server caches must use different folders!
 err_search_empty = Search string is empty!
 err_too_old_player = Firmware of DUNE HD is too old

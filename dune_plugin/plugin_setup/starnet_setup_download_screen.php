@@ -70,7 +70,7 @@ class Starnet_Setup_Download_Screen extends Abstract_Controls_Screen
 
         //////////////////////////////////////
         // Curl cache time
-        foreach (array(1, 2, 3, 6, 12, 24) as $hour) {
+        foreach (array(1, 2, 3, 4, 6, 12, 24) as $hour) {
             $cache_range[$hour] = $hour;
         }
         Control_Factory::add_combobox($defs, $this, PARAM_CURL_FILE_CACHE_TIME, TR::t('setup_cache_time'),

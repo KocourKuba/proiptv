@@ -167,6 +167,7 @@ err_provider_not_available = 此播放列表的提供商不可用（已在配置
 err_required_firmware = 需升级r21 或更高版本固件
 err_restore = 恢复失败!
 err_restore_patch = 调色板恢复失败!\n调色板文件未被修改或无可用备份.
+err_set_server = 提供商未更换服务器！
 err_same_cache_folder = XMLTV缓存和互联网EPG服务器缓存必须使用不同的文件夹!
 err_search_empty = 搜索内容为空!
 err_too_old_player = DUNE播放器固件版本过旧

@@ -206,6 +206,7 @@ class api_edem extends api_default
         }
 
         $this->plugin->clear_playlist_cache($this->playlist_id);
+        $this->reset_account_data();
 
         return $this->playlist_id;
     }

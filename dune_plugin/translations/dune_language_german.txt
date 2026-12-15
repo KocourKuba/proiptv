@@ -167,6 +167,7 @@ err_provider_not_available = Der Anbieter dieser Playlist ist nicht verfügbar (
 err_required_firmware = r21 oder höher
 err_restore = Fehler bei der Wiederherstellung!
 err_restore_patch = Die Wiederherstellung der Palette ist fehlgeschlagen!\nDie Palettendatei wurde nicht geändert oder es gibt keine Sicherung.
+err_set_server = Der Anbieter hat den Server nicht gewechselt!
 err_same_cache_folder = XMLTV-Cache und Cache des Internet-EPG-Servers müssen in verschiedenen Ordnern liegen!
 err_search_empty = Suchbegriff ist leer!
 err_too_old_player = Die Firmware von DUNE HD ist zu alt

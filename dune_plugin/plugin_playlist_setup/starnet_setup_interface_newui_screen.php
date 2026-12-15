@@ -51,7 +51,7 @@ class Starnet_Setup_Interface_NewUI_Screen extends Abstract_Controls_Screen
         $params = array();
         //////////////////////////////////////
         // Square icons
-        $square_icon = $this->plugin->get_setting(PARAM_NEWUI_SQUARE_ICONS, SwitchOnOff::on);
+        $square_icon = $this->plugin->get_setting(PARAM_NEWUI_SQUARE_ICONS, SwitchOnOff::off);
         Control_Factory::add_image_button($defs, $this, PARAM_NEWUI_SQUARE_ICONS,
             TR::t('tv_screen_toggle_icons_aspect'), SwitchOnOff::translate($square_icon), SwitchOnOff::to_image($square_icon));
 
@@ -138,8 +138,14 @@ class Starnet_Setup_Interface_NewUI_Screen extends Abstract_Controls_Screen
                 $this->plugin->toggle_setting($control_id, true);
                 break;
 
-            case PARAM_NEWUI_SHOW_CHANNEL_CAPTION:
             case PARAM_NEWUI_SQUARE_ICONS:
+                // the rows screen reads it off by default; the cached default channel icon depends on it
+                $this->plugin->toggle_setting($control_id, false);
+                $this->plugin->update_ui_settings();
+                $this->force_parent_reload = true;
+                break;
+
+            case PARAM_NEWUI_SHOW_CHANNEL_CAPTION:
             case PARAM_NEWUI_SHOW_CONTINUES:
                 $this->plugin->toggle_setting($control_id, true);
                 $this->force_parent_reload = true;
