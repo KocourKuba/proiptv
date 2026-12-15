@@ -442,7 +442,7 @@ static const char *CREATE_CHANNELS =
 static const char *CREATE_PICONS =
     "CREATE TABLE epg_picons (picon_hash TEXT PRIMARY KEY not null, picon_url TEXT);";
 static const char *CREATE_ENTRIES =
-    "CREATE TABLE epg_entries (channel_id STRING not null, start INTEGER, end INTEGER);";
+    "CREATE TABLE epg_entries (channel_id TEXT not null, start INTEGER, end INTEGER);";
 static const char *CREATE_ENTRIES_INDEX =
     "CREATE INDEX IF NOT EXISTS epg_entries_idx ON epg_entries (channel_id, start, end);";
 static const char *CREATE_STAT =

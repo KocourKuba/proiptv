@@ -167,11 +167,13 @@ class Epg_Manager_Json
                     continue;
                 }
 
+                // the id map of a preset is its own: the next preset starts from the ids of the channel again
+                $preset_epg_ids = $epg_ids;
                 if (!empty($config_preset[CONFIG_EPG_ID_MAP])) {
                     if ($config_preset[CONFIG_EPG_ID_MAP] === 'id') {
-                        $epg_ids[COLUMN_EPG_ID] = $channel_row[COLUMN_CHANNEL_ID];
+                        $preset_epg_ids[COLUMN_EPG_ID] = $channel_row[COLUMN_CHANNEL_ID];
                     } else if (isset($channel_row[$config_preset[CONFIG_EPG_ID_MAP]])) {
-                        $epg_ids[COLUMN_EPG_ID] = $channel_row[$config_preset[CONFIG_EPG_ID_MAP]];
+                        $preset_epg_ids[COLUMN_EPG_ID] = $channel_row[$config_preset[CONFIG_EPG_ID_MAP]];
                     }
                 }
 
@@ -186,7 +188,7 @@ class Epg_Manager_Json
                     $config_preset[EPG_JSON_PRESET_DOMAIN] = empty($domain) ? current(array_keys($config_preset[EPG_JSON_PRESET_DOMAINS])) : $domain;
                 }
 
-                $epg_id = $this->check_and_update_epg_id($epg_ids, $config_preset);
+                $epg_id = $this->check_and_update_epg_id($preset_epg_ids, $config_preset);
                 if (empty($epg_id)) {
                     continue;
                 }
@@ -349,8 +351,9 @@ class Epg_Manager_Json
 
         // different EPG servers can serve the same source id, so the info is stored by its url
         $channels_info_url = self::get_channels_info_url($config_preset);
+        // a failed fetch is tried again after a short pause: the network may have been down for a moment
         if (!isset(self::$all_channels_info[$channels_info_url])
-            || (self::$all_channels_info[$channels_info_url]->valid && self::$all_channels_info[$channels_info_url]->expired < time())) {
+            || self::$all_channels_info[$channels_info_url]->expired < time()) {
             $curl_wrapper = Curl_Wrapper::getInstance();
             hd_debug_print("Fetching channels info from server: $channels_info_url");
             $ch_data = $curl_wrapper->download_content($channels_info_url,
@@ -358,6 +361,7 @@ class Epg_Manager_Json
             );
 
             self::$all_channels_info[$channels_info_url] = new ChannelInfo();
+            self::$all_channels_info[$channels_info_url]->expired = time() + 300;
 
             if (!empty($ch_data)) {
                 self::$all_channels_info[$channels_info_url]->valid = true;

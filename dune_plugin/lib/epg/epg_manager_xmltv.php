@@ -44,7 +44,7 @@ class Epg_Manager_Xmltv
     // The (channel_id, start) index is built after the bulk insert instead of being maintained
     // row by row - see CREATE_ENTRIES_INDEX. 'end' is part of the index so that the only query
     // run against this table (start/end by channel_id) is answered from the index alone.
-    const CREATE_ENTRIES_TABLE = 'CREATE TABLE epg_entries (channel_id STRING not null, start INTEGER, end INTEGER);';
+    const CREATE_ENTRIES_TABLE = 'CREATE TABLE epg_entries (channel_id TEXT not null, start INTEGER, end INTEGER);';
     const CREATE_ENTRIES_INDEX = 'CREATE INDEX IF NOT EXISTS epg_entries_idx ON epg_entries (channel_id, start, end);';
     const CREATE_STAT_TABLE = 'CREATE TABLE IF NOT EXISTS epg_stat (name TEXT PRIMARY KEY, value REAL);';
 
@@ -1289,6 +1289,10 @@ class Epg_Manager_Xmltv
                 // Positions at or after $limit are left to the next block: the open tag starting
                 // there may be cut in half by the block boundary.
                 $limit = $block_len;
+                if ($last_block && $block_pos + $block_len > $scan_limit) {
+                    // a source over 2Gb: the bytes past what php can address are not indexed
+                    $limit = (int)($scan_limit - $block_pos);
+                }
                 $next_block_pos = $block_pos + $block_len;
                 if (!$last_block) {
                     $last_open = strrpos($block, '<programme');
@@ -1417,7 +1421,7 @@ class Epg_Manager_Xmltv
                     // the file has no closing tag or was cut off at the addressable limit
                     if ($prev_channel !== null) {
                         $end_tv = strpos($block, '</tv>');
-                        $tag_end_pos = ($end_tv !== false) ? $block_pos + $end_tv : $block_pos + $block_len;
+                        $tag_end_pos = ($end_tv !== false && $end_tv < $limit) ? $block_pos + $end_tv : $block_pos + $limit;
                         $stm->execute();
                     }
                     break;
@@ -2011,6 +2015,15 @@ class Epg_Manager_Xmltv
                 return false;
             }
             return fread($handle, (int)$length);
+        }
+
+        if (!self::can_use_helper()) {
+            // the bundled helper is not allowed (limited apk) or not usable: only the bytes php can address
+            if ((float)$start >= PHP_INT_MAX || fseek32($handle, (int)$start) !== 0) {
+                hd_debug_print("Can't read past the 2Gb mark of $cached_file without " . self::INDEX_HELPER);
+                return false;
+            }
+            return fread($handle, (int)(PHP_INT_MAX - (int)$start));
         }
 
         $helper = self::get_index_helper();
