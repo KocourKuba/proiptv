@@ -89,6 +89,13 @@ class Starnet_Setup_Plugin_Interface_Screen extends Abstract_Controls_Screen
             TR::t('setup_vod_save_recent'), SwitchOnOff::translate($save_recent), SwitchOnOff::to_image($save_recent));
 
         //////////////////////////////////////
+        // the media library category of the classic TV screen opens the media libraries of all playlists
+        $show_all_libraries = $this->plugin->get_parameter(PARAM_TV_SHOW_ALL_LIBRARIES, SwitchOnOff::off);
+        hd_debug_print(PARAM_TV_SHOW_ALL_LIBRARIES . ": $show_all_libraries", true);
+        Control_Factory::add_image_button($defs, $this, PARAM_TV_SHOW_ALL_LIBRARIES,
+            TR::t('setup_vod_show_all_libraries'), SwitchOnOff::translate($show_all_libraries), SwitchOnOff::to_image($show_all_libraries));
+
+        //////////////////////////////////////
         // show media libraries of all playlists as a separate icon
         $show_libraries_icon = $this->plugin->get_parameter(PARAM_SHOW_VOD_LIBRARIES_ICON, SwitchOnOff::off);
         hd_debug_print(PARAM_SHOW_VOD_LIBRARIES_ICON . ": $show_libraries_icon", true);
@@ -131,6 +138,13 @@ class Starnet_Setup_Plugin_Interface_Screen extends Abstract_Controls_Screen
                     null,
                     Action_Factory::reset_controls($this->do_get_control_defs(null, $plugin_cookies))
                 );
+
+            case PARAM_TV_SHOW_ALL_LIBRARIES:
+                // the category list of the classic TV screen gets the media libraries category instead of the
+                // media library one
+                $this->plugin->toggle_parameter($control_id, false);
+                return Action_Factory::invalidate_folders(array(Starnet_Tv_Groups_Screen::ID),
+                    Action_Factory::reset_controls($this->do_get_control_defs(null, $plugin_cookies)));
         }
 
         return Action_Factory::reset_controls($this->do_get_control_defs(null, $plugin_cookies));

@@ -57,6 +57,8 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     const PARAM_FROM_DIALOG = 'from_dialog';
     // the media library is opened from the dialog: RETURN from its categories shows the dialog again on it
     const PARAM_FROM_LIBRARIES = 'from_libraries';
+    // the dialog is opened from the media libraries category of the classic TV screen
+    const PARAM_FROM_TV_GROUPS = 'from_tv_groups';
 
     // control name of a media library button: prefix and index of the media library in the shown list
     const CONTROL_LIBRARY = 'lib_item_';
@@ -79,15 +81,62 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     protected $libraries = null;
 
     /**
+     * @var bool the dialog is opened from the media libraries category of the classic TV screen: RETURN from the
+     *      opened media library comes back to the category list, not to the dialog
+     */
+    protected $from_tv_groups = false;
+
+    /**
      * Action that shows the media libraries dialog
      *
      * @param string|null $playlist_id the focused media library, the one of the active playlist if none is given
+     * @param bool $from_tv_groups opened from the media libraries category of the classic TV screen
      * @return array|null
      */
-    public static function make_show_dialog_action($playlist_id = null)
+    public static function make_show_dialog_action($playlist_id = null, $from_tv_groups = false)
     {
+        $params = array();
+        if (!empty($playlist_id)) {
+            $params[PARAM_PLAYLIST_ID] = $playlist_id;
+        }
+        if ($from_tv_groups) {
+            $params[self::PARAM_FROM_TV_GROUPS] = 1;
+        }
+
         return User_Input_Handler_Registry::create_screen_action(static::ID, self::ACTION_SHOW_DIALOG, null,
-            empty($playlist_id) ? null : array(PARAM_PLAYLIST_ID => $playlist_id));
+            empty($params) ? null : $params);
+    }
+
+    /**
+     * The classic TV screen shows the media libraries category instead of the media library one: 'show all media
+     * libraries' is on and the media libraries dialog has another media library than the one of the active playlist
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @return bool
+     */
+    public static function has_tv_libraries_group($plugin)
+    {
+        if (!$plugin->get_bool_parameter(PARAM_TV_SHOW_ALL_LIBRARIES, false)) {
+            return false;
+        }
+
+        // the same list as get_search_playlist_ids() (a library missing in the saved view is shown), but it stops at
+        // the first one: finding VOD creates the provider of the playlist (~4 ms each on a Dune4K), the category list
+        // asks it every time it is built
+        $saved = json_decode($plugin->get_parameter(PARAM_VOD_LIBRARIES_VIEW, ''), true);
+        $active_id = (string)$plugin->get_active_playlist_id();
+        foreach ($plugin->get_all_playlists_ids() as $playlist_id) {
+            $playlist_id = (string)$playlist_id;
+            if ($playlist_id === $active_id || (is_array($saved) && isset($saved[$playlist_id]) && !$saved[$playlist_id])) {
+                continue;
+            }
+
+            if ($plugin->has_playlist_vod($playlist_id)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     ///////////////////////////////////////////////////////////////////////
@@ -121,6 +170,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
                 // RETURN from a media library opened here brings its id: the focus goes back to it
                 $this->dlg_open = false;
                 $this->libraries = null;
+                $this->from_tv_groups = (bool)safe_get_value($user_input, self::PARAM_FROM_TV_GROUPS, 0);
                 $playlist_id = safe_get_value($user_input, PARAM_PLAYLIST_ID);
                 $idx = $this->get_library_idx($playlist_id);
                 if ($idx < 0) {
@@ -182,9 +232,12 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
                 $this->apply_setup();
                 $this->libraries = null;
                 // the setup opened from the dialog shows it again, the one of the TV pane comes back to the pane
-                $post_action = safe_get_value($user_input, self::PARAM_FROM_DIALOG, 0)
-                    ? self::make_show_dialog_action()
-                    : null;
+                $from_dialog = (bool)safe_get_value($user_input, self::PARAM_FROM_DIALOG, 0);
+                $post_action = $from_dialog ? self::make_show_dialog_action(null, $this->from_tv_groups) : null;
+                if ($from_dialog && $this->from_tv_groups) {
+                    // the shown media libraries decide between the media library and the media libraries category
+                    $post_action = Action_Factory::invalidate_folders(array(Starnet_Tv_Groups_Screen::ID), $post_action);
+                }
 
                 // the strip of the TV pane shows these media libraries (the own one first), invalidate_epfs_folders()
                 // rebuilds it and the shell reads it again at once
@@ -353,7 +406,8 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         // the media libraries dialog is a classic entry: its media library is shown by the classic screens
         $this->plugin->set_vod_rows_mode(false);
         $info = self::get_library_info($this->plugin, $playlist_id);
-        $action = self::make_open_library_action($this->plugin, $playlist_id, $info[PARAM_NAME], true);
+        // from the TV category list RETURN from the media library comes back to the list, otherwise to the dialog
+        $action = self::make_open_library_action($this->plugin, $playlist_id, $info[PARAM_NAME], !$this->from_tv_groups);
         if (safe_get_value($action, GuiAction::handler_string_id) === PLUGIN_OPEN_FOLDER_ACTION_ID) {
             return $this->close_dialog_and_run($action);
         }

@@ -331,6 +331,7 @@ const PARAM_SELECTED_XMLTV_FIRST = 'selected_xmltv_first';
 const PARAM_SETTINGS_PASSWORD = 'settings_password';
 const PARAM_SHOW_TV = 'show_tv';
 const PARAM_SHOW_VOD_LIBRARIES_ICON = 'show_vod_libraries_icon';
+const PARAM_TV_SHOW_ALL_LIBRARIES = 'tv_show_all_libraries';
 const PARAM_VOD_LIBRARIES_VIEW = 'vod_libraries_view';
 const PARAM_VOD_ROWS_MODE = 'vod_rows_mode';
 const PARAM_VOD_SEARCH_LIBRARIES = 'vod_search_libraries';

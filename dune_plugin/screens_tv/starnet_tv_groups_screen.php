@@ -120,6 +120,13 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
 
             case ACTION_OPEN_FOLDER:
             case ACTION_PLAY_FOLDER:
+                if ($selected_media_url->{PARAM_GROUP_ID} === VOD_GROUP_ID
+                    && Starnet_Vod_Libraries_Screen::has_tv_libraries_group($this->plugin)) {
+                    // the media libraries category: the media library is chosen in the dialog, RETURN from it
+                    // comes back to this list
+                    return Starnet_Vod_Libraries_Screen::make_show_dialog_action(null, true);
+                }
+
                 $has_error = Dune_Last_Error::get_last_error(LAST_ERROR_PLAYLIST);
                 if (empty($has_error)) {
                     if ($selected_media_url->{PARAM_GROUP_ID} !== VOD_GROUP_ID) {
@@ -444,10 +451,17 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
                     break;
 
                 case VOD_GROUP_ID:
-                    if ($this->plugin->has_vod_support() && $this->plugin->get_bool_setting(PARAM_SHOW_VOD)) {
+                    if (!$this->plugin->get_bool_setting(PARAM_SHOW_VOD)) break;
+
+                    if (Starnet_Vod_Libraries_Screen::has_tv_libraries_group($this->plugin)) {
+                        // 'show all media libraries' and other media libraries than the own one
+                        $caption = TR::t('plugin_vod_libraries_group');
+                    } else if ($this->plugin->has_vod_support()) {
                         $caption = TR::t(VOD_GROUP_CAPTION);
-                        $special_items[] = $this->add_item($group_id, $group_icon, $caption, DEF_LABEL_TEXT_COLOR_LIGHTGREEN, $caption);
+                    } else {
+                        break;
                     }
+                    $special_items[] = $this->add_item($group_id, $group_icon, $caption, DEF_LABEL_TEXT_COLOR_LIGHTGREEN, $caption);
                     break;
             }
         }
