@@ -1137,7 +1137,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
 
         $defs = array();
         Control_Factory::add_vgap($defs, 10);
-        $this->add_restore_row($defs, self::ACTION_SAVE_LAST_FOLDER, 'recent_folder.png', $folder,
+        // the path is shown as the user knows it: the network folder or the disk, not the mount point
+        $this->add_restore_row($defs, self::ACTION_SAVE_LAST_FOLDER, 'recent_folder.png', smb_tree::get_readable_path($folder),
             User_Input_Handler_Registry::create_action($this, self::ACTION_SAVE_LAST_FOLDER, null,
                 array(PARAM_FILEPATH => $folder)));
         $this->add_restore_row($defs, self::ACTION_SAVE_OTHER_FOLDER, 'folder.png', TR::load('setup_backup_other_folder'),

@@ -170,6 +170,37 @@ class smb_tree
     }
 
     /**
+     * Readable form of a folder or file path for the user: under a share - the name of its network folder or
+     * smb://server/share, on a storage of the box - its name; another path is returned as is
+     *
+     * @param string $path
+     * @return string
+     */
+    public static function get_readable_path($path)
+    {
+        if (preg_match('#^/tmp/mnt/storage/(.+)$#', $path, $m)) {
+            return $m[1];
+        }
+
+        $share = self::make_network_share($path);
+        if ($share === null) {
+            return $path;
+        }
+
+        $rest = $share[self::SHARE_PATH] === '' ? '' : '/' . $share[self::SHARE_PATH];
+        foreach (self::parse_network_config() as $folder) {
+            $name = safe_get_value($folder, 'name', '');
+            if ($name !== ''
+                && strcasecmp(safe_get_value($folder, self::PARAM_SERVER, ''), $share[self::SHARE_SERVER]) === 0
+                && strcasecmp(trim(safe_get_value($folder, self::PARAM_DIRECTORY, ''), '/'), trim($share[self::SHARE_DIR], '/')) === 0) {
+                return $name . $rest;
+            }
+        }
+
+        return rtrim(self::get_network_share_uri($share), '/');
+    }
+
+    /**
      * Current path of a share file, the share is mounted by the firmware network manager if needed.
      *
      * @param array $share made by make_network_share()
