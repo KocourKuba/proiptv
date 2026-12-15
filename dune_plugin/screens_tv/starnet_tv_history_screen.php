@@ -117,6 +117,11 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
             return Action_Factory::composite($actions);
         }
 
+        // a new php process: the popup menu, the favorites and the playback query the playlist db
+        if ($user_input->control_id !== GUI_EVENT_TIMER) {
+            $this->plugin->ensure_channels_loaded($plugin_cookies);
+        }
+
         if ($user_input->control_id === GUI_EVENT_TIMER) {
             if (!$this->blue_restore_pending) {
                 return null;
@@ -204,6 +209,9 @@ class Starnet_Tv_History_Screen extends Abstract_Preloaded_Regular_Screen
     {
         hd_debug_print(null, true);
         hd_debug_print($media_url, true);
+
+        // a new php process asks for the open screen again without the entry handler
+        $this->plugin->ensure_channels_loaded($plugin_cookies);
 
         $items = array();
         // without the playlist channels get_channel_info() fails for every history entry

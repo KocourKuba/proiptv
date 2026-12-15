@@ -267,6 +267,11 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             ));
         }
 
+        $reload = $this->make_lost_rows_reload($user_input);
+        if ($reload !== null) {
+            return $reload;
+        }
+
         if ($control_id === GUI_EVENT_TIMER) {
             return $this->on_rows_timer($user_input);
         }
@@ -781,6 +786,29 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
                 PluginRowsFolderView::sel_state => $sel_state,
             )
         );
+    }
+
+    /**
+     * The movies of the rows view are kept only in memory: a new php process (the plugin server was restarted) or
+     * a list opened after this one has not got them, the keys on the shown tiles would find no movie. The folder is
+     * loaded again instead, get_rows_folder_view() fetches the list anew
+     *
+     * @param object $user_input
+     * @return array|null null when the list of the folder is there
+     */
+    protected function make_lost_rows_reload($user_input)
+    {
+        if (!$this->is_rows_view() || !isset($user_input->parent_media_url)) {
+            return null;
+        }
+
+        $key = MediaURL::decode($user_input->parent_media_url)->get_raw_string();
+        if (!is_null($this->rows_list) && $this->rows_list['key'] === $key) {
+            return null;
+        }
+
+        hd_debug_print('The movies of the rows view are lost, the folder is loaded again');
+        return Action_Factory::invalidate_folders(array($user_input->parent_media_url));
     }
 
     /**

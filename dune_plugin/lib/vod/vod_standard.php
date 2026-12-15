@@ -555,6 +555,13 @@ class vod_standard extends Abstract_Vod
         hd_debug_print(null, true);
         hd_debug_print("getMovieList: $query_id");
 
+        // the VOD playlist database is opened with the categories, a fresh php process (the plugin server was
+        // restarted while a movie list or the search history stayed open) has not opened it yet
+        if (!isset($this->category_index) && !$this->fetchVodCategories()) {
+            hd_debug_print('failed to load VOD playlist');
+            return array();
+        }
+
         $movies = array();
 
         $page_idx = $this->get_current_page_index($query_id);
@@ -604,6 +611,13 @@ class vod_standard extends Abstract_Vod
     {
         hd_debug_print(null, true);
         hd_debug_print("getSearchList: $keyword");
+
+        // the VOD playlist database is opened with the categories, a fresh php process (the plugin server was
+        // restarted while a movie list or the search history stayed open) has not opened it yet
+        if (!isset($this->category_index) && !$this->fetchVodCategories()) {
+            hd_debug_print('failed to load VOD playlist');
+            return array();
+        }
 
         $perf = new Perf_Collector();
         $perf->reset('start');

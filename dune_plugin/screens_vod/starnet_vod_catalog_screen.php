@@ -669,6 +669,16 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
     }
 
     /**
+     * The catalog restores its rows itself, see ensure_catalog_rows()
+     *
+     * @inheritDoc
+     */
+    protected function make_lost_rows_reload($user_input)
+    {
+        return null;
+    }
+
+    /**
      * "Search in all media libraries" after the search of this library: the search of 'Медиатеки ProIPTV' (the
      * standard search dialog, the media libraries selected in the show settings, one list of the found movies).
      * Only when 'Show all media libraries' is on and more than one library is selected, the search of this one is

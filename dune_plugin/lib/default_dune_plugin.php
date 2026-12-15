@@ -418,6 +418,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     {
         hd_debug_print(null, true);
 
+        // the player opened from a classic channel list of a new php process
+        $this->ensure_channels_loaded($plugin_cookies);
+
         if (is_null($this->iptv)) {
             hd_debug_print('TV is not supported');
             print_backtrace();
@@ -796,6 +799,23 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     public function is_channels_load_failed()
     {
         return $this->channels_load_failed;
+    }
+
+    /**
+     * A new php process (the plugin server was restarted while a TV screen or the player stayed open) has no playlist:
+     * it is loaded here. A playlist that has just failed to load is not downloaded again on every request
+     *
+     * @param object $plugin_cookies
+     * @return bool the channels are loaded
+     */
+    public function ensure_channels_loaded(&$plugin_cookies)
+    {
+        if (!$this->channels_loaded && !$this->channels_load_failed) {
+            hd_debug_print('TV playlist is not loaded, loading');
+            $this->load_channels($plugin_cookies);
+        }
+
+        return $this->channels_loaded;
     }
 
     /**
