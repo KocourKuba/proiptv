@@ -62,14 +62,11 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     const VOD_EPF_PREFIX = 'vod_lib_';
     // period of a screen timer while an xmltv source is indexed, see is_indexing_poll_needed()
     const INDEXING_POLL_MS = 3000;
-    // search result dialog of the classic TV screens, see do_search(): channels per page (UP/DOWN past an edge
-    // turn pages), control name prefix of a channel button (+ index of the channel in the result) and the param of
-    // the page turn
-    const SEARCH_CHANNELS_PER_PAGE = 10;
+    // search result dialog of the classic TV screens, see do_search(): the firmware scrolls the whole list itself,
+    // P+/P- move the focus by SEARCH_PAGE_SIZE rows; control name prefix of a channel button (+ index of the channel
+    // in the result)
+    const SEARCH_PAGE_SIZE = 10;
     const CONTROL_SEARCH_CHANNEL = 'search_channel_';
-    const PARAM_SEARCH_PAGE_DIR = 'search_page_dir';
-    const PARAM_SEARCH_TEXT = 'search_text';
-    const PARAM_SEARCH_BY_PAGE = 'search_by_page';
     // channel icon before the name in the search result dialog, fits the 44 px button
     const SEARCH_ICON_WIDTH = 60;
     const SEARCH_ICON_HEIGHT = 40;
@@ -218,11 +215,6 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
     private $internet_status = -2;
     private $opexec_id = -1;
-
-    /**
-     * @var array the last result of do_search(): search text => found channel rows, for the page turns of its dialog
-     */
-    private $tv_search_found = array();
 
     ///////////////////////////////////////////////////////////////////////////
     // DunePlugin implementations
@@ -4243,116 +4235,30 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             return $this->show_search_not_found($handler);
         }
 
-        $this->tv_search_found = array($search_text => $found);
-
-        $params = array(self::PARAM_SEARCH_TEXT => $search_text);
-        // UP/DOWN move the focus through the plugin: past the first or the last row of a page they turn the page;
-        // P+/P- turn the page keeping the row. The dialog gets the P keys swapped: GUI_EVENT_KEY_P_PLUS comes from
-        // the P- key of the remote
-        $by_page = safe_merge_array($params, array(self::PARAM_SEARCH_BY_PAGE => 1));
-        $actions = array(
-            GUI_EVENT_KEY_UP => User_Input_Handler_Registry::create_action($handler, ACTION_SEARCH_RESULT_PAGE, null,
-                safe_merge_array($params, array(self::PARAM_SEARCH_PAGE_DIR => -1))),
-            GUI_EVENT_KEY_DOWN => User_Input_Handler_Registry::create_action($handler, ACTION_SEARCH_RESULT_PAGE, null,
-                safe_merge_array($params, array(self::PARAM_SEARCH_PAGE_DIR => 1))),
-            GUI_EVENT_KEY_P_PLUS => User_Input_Handler_Registry::create_action($handler, ACTION_SEARCH_RESULT_PAGE, null,
-                safe_merge_array($by_page, array(self::PARAM_SEARCH_PAGE_DIR => -1))),
-            GUI_EVENT_KEY_P_MINUS => User_Input_Handler_Registry::create_action($handler, ACTION_SEARCH_RESULT_PAGE, null,
-                safe_merge_array($by_page, array(self::PARAM_SEARCH_PAGE_DIR => 1))),
-        );
-
-        return Action_Factory::show_dialog($this->get_search_result_defs($handler, $found, 0), TR::t('search'), 0, true,
+        // the whole result is one list scrolled by the firmware: no keys in the actions map, they would replace its
+        // own navigation and every move would be a round trip to the plugin
+        return Action_Factory::show_dialog($this->get_search_result_defs($handler, $found), TR::t('search'), 0, true,
             array(
                 'initial_sel_ndx' => 0,
-                'actions' => $actions,
                 'max_height' => Starnet_Vod_Search_Screen::DLG_MAX_HEIGHT,
+                'dialog_params' => array('page_size' => self::SEARCH_PAGE_SIZE),
             )
         );
     }
 
     /**
-     * UP/DOWN of the search result dialog. The keys in the actions map of a dialog replace its own navigation and
-     * run_default does not bring it back there, so the plugin moves the focus itself: the page is set again with the
-     * focus on the next or the previous channel; DOWN on the last row of a page opens the next page with the focus
-     * on its first row, UP on the first row opens the previous page with the focus on its last row.
-     * P+/P- (PARAM_SEARCH_BY_PAGE) open the next or the previous page with the focus on the same row, on the last
-     * channel when the last page is shorter; on the first or the last page they move the focus to the first or the
-     * last channel
-     *
-     * @param User_Input_Handler $handler
-     * @param object $user_input
-     * @return array|null
-     */
-    public function turn_search_result_page($handler, $user_input)
-    {
-        $search_text = (string)safe_get_value($user_input, self::PARAM_SEARCH_TEXT, '');
-        if (isset($this->tv_search_found[$search_text])) {
-            $found = $this->tv_search_found[$search_text];
-        } else {
-            $found = $this->search_channels($search_text);
-            $this->tv_search_found = array($search_text => $found);
-        }
-
-        $control_id = (string)safe_get_value($user_input, 'selected_control_id', '');
-        if (strpos($control_id, self::CONTROL_SEARCH_CHANNEL) !== 0) {
-            return null;
-        }
-
-        $dir = (int)safe_get_value($user_input, self::PARAM_SEARCH_PAGE_DIR, 0) < 0 ? -1 : 1;
-        $idx = (int)substr($control_id, strlen(self::CONTROL_SEARCH_CHANNEL));
-        $count = count($found);
-        if (safe_get_value($user_input, self::PARAM_SEARCH_BY_PAGE)) {
-            $new_page = (int)floor($idx / self::SEARCH_CHANNELS_PER_PAGE) + $dir;
-            if ($new_page < 0 || $new_page >= self::get_search_pages_count($count)) {
-                // no page before the first or after the last one: the focus goes to the first or the last channel
-                $new_idx = $new_page < 0 ? 0 : $count - 1;
-                if ($new_idx === $idx) {
-                    return null;
-                }
-            } else {
-                $new_idx = min($new_page * self::SEARCH_CHANNELS_PER_PAGE + $idx % self::SEARCH_CHANNELS_PER_PAGE, $count - 1);
-            }
-        } else {
-            $new_idx = $idx + $dir;
-            if ($new_idx < 0 || $new_idx >= $count) {
-                // the first or the last channel of the whole result
-                return null;
-            }
-        }
-
-        return Action_Factory::reset_controls(
-            $this->get_search_result_defs($handler, $found, (int)floor($new_idx / self::SEARCH_CHANNELS_PER_PAGE)),
-            null, $new_idx % self::SEARCH_CHANNELS_PER_PAGE);
-    }
-
-    /**
-     * @param int $count number of the found channels
-     * @return int
-     */
-    private static function get_search_pages_count($count)
-    {
-        return max(1, (int)ceil($count / self::SEARCH_CHANNELS_PER_PAGE));
-    }
-
-    /**
-     * A page of the search result dialog: the channels with their icons are list buttons as in the search history
-     * of the media library (Starnet_Vod_Search_Screen); the result is shown by pages so the list does not scroll,
-     * moving past the first or the last row turns the page
+     * The search result dialog: the channels with their icons are list buttons as in the search history of the
+     * media library (Starnet_Vod_Search_Screen)
      *
      * @param User_Input_Handler $handler
      * @param array $found channel rows
-     * @param int $page
      * @return array
      */
-    private function get_search_result_defs($handler, $found, $page)
+    private function get_search_result_defs($handler, $found)
     {
-        $count = count($found);
-        $pages = self::get_search_pages_count($count);
-        $page = max(0, min($page, $pages - 1));
-
         $defs = array();
         Control_Factory::add_vgap($defs, 10);
-        foreach (array_slice($found, $page * self::SEARCH_CHANNELS_PER_PAGE, self::SEARCH_CHANNELS_PER_PAGE, true) as $idx => $channel_row) {
+        foreach (array_values($found) as $idx => $channel_row) {
             $params = array('action_type' => 'apply', COLUMN_CHANNEL_ID => $channel_row[COLUMN_CHANNEL_ID]);
             $defs[] = array(
                 GuiControlDef::name => self::CONTROL_SEARCH_CHANNEL . $idx,
@@ -4374,14 +4280,6 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                         User_Input_Handler_Registry::create_action($handler, ACTION_JUMP_TO_CHANNEL_IN_GROUP, null, $params)),
                 ),
             );
-        }
-
-        if ($pages > 1) {
-            // the last page is padded to the height of a full one: the dialog does not shrink when it is reached
-            $missing = self::SEARCH_CHANNELS_PER_PAGE - min(self::SEARCH_CHANNELS_PER_PAGE, $count - $page * self::SEARCH_CHANNELS_PER_PAGE);
-            if ($missing > 0) {
-                Control_Factory::add_vgap($defs, $missing * Starnet_Vod_Search_Screen::DLG_ROW_STEP);
-            }
         }
 
         return $defs;
