@@ -128,7 +128,10 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
         switch ($control_id) {
             case GUI_EVENT_KEY_TOP_MENU:
             case GUI_EVENT_KEY_RETURN:
-                return self::make_return_action($parent_media_url, $this->force_parent_reload ? ACTION_RELOAD : ACTION_EMPTY);
+                // the screen object lives as long as the plugin server: the flag is of this visit only
+                $ret_action = $this->force_parent_reload ? ACTION_RELOAD : ACTION_EMPTY;
+                $this->force_parent_reload = false;
+                return self::make_return_action($parent_media_url, $ret_action);
 
             case self::CONTROL_EDIT_CATEGORY_ICONS_SCREEN: // show category settings dialog
                 return Action_Factory::open_folder(
@@ -196,7 +199,10 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
 
             case ACTION_RELOAD:
                 $this->force_parent_reload = true;
-                $this->plugin->reset_channels_loaded();
+                // only the active playlist is loaded
+                if ($playlist_id === $this->plugin->get_active_playlist_id()) {
+                    $this->plugin->reset_channels_loaded();
+                }
                 // the settings of the playlist being edited stay open, as on the playlist settings screen
                 if ($this->plugin->init_playlist_settings_db($playlist_id)) {
                     $post_action = Action_Factory::invalidate_all_folders($plugin_cookies);

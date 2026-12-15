@@ -3466,6 +3466,14 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      */
     public function update_ui_settings()
     {
+        // the values are of the active playlist, its TV screens use them: the settings of another playlist being
+        // edited (its settings db is open) must not replace them
+        if ($this->sql_playlist_settings
+            && $this->sql_playlist_settings->get_db_path() !== get_data_path($this->get_active_playlist_id() . '.db')) {
+            hd_debug_print('Settings of a not active playlist, UI settings are kept', true);
+            return;
+        }
+
         $this->picons_sources = $this->get_picons_sources();
         $this->default_channel_icon_classic = '';
         $this->default_channel_icon_newui = '';

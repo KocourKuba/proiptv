@@ -287,10 +287,10 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
         switch ($control_id) {
             case GUI_EVENT_KEY_TOP_MENU:
             case GUI_EVENT_KEY_RETURN:
-                $ret_action = ACTION_REFRESH_SCREEN;
-                if ($this->force_parent_reload) {
-                    $ret_action = ACTION_RELOAD;
-                }
+                // the screen object lives as long as the plugin server: the flag is of this visit only.
+                // The playlist settings screen decides whether the TV playlist is reloaded (only the active one)
+                $ret_action = $this->force_parent_reload ? ACTION_RELOAD : ACTION_REFRESH_SCREEN;
+                $this->force_parent_reload = false;
                 return self::make_return_action($parent_media_url, $ret_action);
 
             case ACTION_EDIT_PROVIDER_DLG:

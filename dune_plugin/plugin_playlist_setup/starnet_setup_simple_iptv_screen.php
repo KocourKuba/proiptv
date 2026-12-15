@@ -148,9 +148,14 @@ class Starnet_Setup_Simple_IPTV_Screen extends Abstract_Controls_Screen
         switch ($control_id) {
             case GUI_EVENT_KEY_TOP_MENU:
             case GUI_EVENT_KEY_RETURN:
+                // the screen object lives as long as the plugin server: the flag is of this visit only.
+                // Only the active playlist is loaded, a change of another one needs no reload
                 $ret_action = ACTION_REFRESH_SCREEN;
                 if ($this->force_parent_reload) {
-                    $this->plugin->reset_channels_loaded();
+                    $this->force_parent_reload = false;
+                    if ($playlist_id === $this->plugin->get_active_playlist_id()) {
+                        $this->plugin->reset_channels_loaded();
+                    }
                     $ret_action = ACTION_RELOAD;
                 }
                 return self::make_return_action($parent_media_url, $ret_action);
