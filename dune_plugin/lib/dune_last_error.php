@@ -19,7 +19,7 @@ class Dune_Last_Error
             $error_file = get_temp_path($entity);
             $last_error = file_exists($error_file) ? file_get_contents($error_file) : '';
         } else {
-            $last_error = self::$last_error[$entity];
+            $last_error = isset(self::$last_error[$entity]) ? self::$last_error[$entity] : '';
         }
 
         if ($clear_after) {

@@ -988,8 +988,14 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             }
         }
 
+        // no config at all (server unavailable, nothing cached): empty lists, the next init tries again
+        if (!is_array($jsonArray)) {
+            $jsonArray = array();
+        }
+        self::$providers = new Hashed_Array();
+
         self::$image_libs = new Hashed_Array();
-        foreach ($jsonArray['plugin_config']['image_libs'] as $key => $value) {
+        foreach (safe_get_value($jsonArray, array('plugin_config', 'image_libs'), array()) as $key => $value) {
             hd_debug_print("available image lib: $key");
             self::$image_libs->set($key, $value);
         }
@@ -1023,17 +1029,16 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         $this->epg_xmltv_presets = new Hashed_Array();
-        foreach ($jsonArray[CONFIG_XMLTV_SOURCES] as $key => $value) {
+        foreach (safe_get_value($jsonArray, CONFIG_XMLTV_SOURCES, array()) as $key => $value) {
             hd_debug_print("available xmltv preset: $key");
             $this->epg_xmltv_presets->set($key, $value);
         }
 
-        if ($jsonArray === false || !isset($jsonArray['providers'])) {
+        if (!isset($jsonArray['providers'])) {
             hd_debug_print('Problem to get providers configuration');
             return $action;
         }
 
-        self::$providers = new Hashed_Array();
         foreach ($jsonArray['providers'] as $item) {
             if (!isset($item['id'], $item['enable']) || $item['enable'] === false) continue;
 
@@ -1293,7 +1298,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                     hd_debug_print("copy file: $file_path to $m3u_file");
                     $res = copy($file_path, $m3u_file);
                     if ($res === false) {
-                        $errors = error_get_last();
+                        $errors = get_last_php_error();
                         $logfile = "Copy error: " . $errors['type'] . "\n" . $errors['message'];
                     }
                 } else {
@@ -1327,7 +1332,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                     hd_debug_print("m3u copy local file: $file_path to $m3u_file");
                     $res = copy($file_path, $m3u_file);
                     if ($res === false) {
-                        $errors = error_get_last();
+                        $errors = get_last_php_error();
                         $logfile = "Copy error: " . $errors['type'] . "\n" .$errors['message'];
                     }
                 } else if ($type === PARAM_LINK || $type === PARAM_CONF) {
@@ -4017,14 +4022,15 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         $defs = array();
         Control_Factory::add_vgap($defs, -20);
-        Control_Factory::format_smart_label($defs, TR::load('name'), $series[PluginVodSeriesInfo::name]);
+        // provider values ('&' in a title, a url with a query) are escaped for the smart label markup
+        Control_Factory::format_smart_label($defs, TR::load('name'), $series[PluginVodSeriesInfo::name], 105, true);
 
         if (!empty($series['dune_params'])) {
             Control_Factory::add_vgap($defs, 10);
-            Control_Factory::format_smart_label($defs, 'dune_params:', $series['dune_params']);
+            Control_Factory::format_smart_label($defs, 'dune_params:', $series['dune_params'], 105, true);
         }
 
-        Control_Factory::format_smart_label($defs, TR::load('url'), htmlspecialchars($series['stream_url']));
+        Control_Factory::format_smart_label($defs, TR::load('url'), $series['stream_url'], 105, true);
 
         Control_Factory::add_vgap($defs, 30);
         Control_Factory::add_ok_button($defs, true);
@@ -4112,8 +4118,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $defs = array();
         Control_Factory::add_vgap($defs, -20);
         Control_Factory::add_vgap($defs, 15);
+        // ffmpeg output ('<', '&' in the stream info and the log) is escaped for the smart label markup
         foreach ($out as $line) {
-            Control_Factory::format_smart_label($defs, $title, $line);
+            Control_Factory::format_smart_label($defs, $title, $line, 105, true);
         }
 
         Control_Factory::add_vgap($defs, 15);
@@ -4931,6 +4938,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             $paths[] = "$apk_subst/tmp/run/$plugin_name.*";
         }
 
+        // the archive stays in the temp folder (the backup path is the temp file itself), removed after sending
         $plugin_backup = self::do_backup_settings(get_temp_path(), false);
         if ($plugin_backup === false) {
             $paths[] = get_data_path('*.settings');
@@ -4997,6 +5005,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             @fclose($handle);
         }
         safe_unlink($zip_file);
+        if ($plugin_backup !== false) {
+            safe_unlink($plugin_backup);
+        }
 
         return $ret;
     }
@@ -5018,6 +5029,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             $zip_file_name = 'proiptv_backup.zip';
         }
         $zip_file = get_temp_path($zip_file_name);
+        // ZipArchive::CREATE adds to an existing archive: a leftover one would keep the files of the previous backup
+        safe_unlink($zip_file);
 
         try {
             $zip = new ZipArchive();

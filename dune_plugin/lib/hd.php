@@ -268,8 +268,8 @@ class HD
             $dest_file = get_slash_trailed_path($destPath) . basename($file);
             hd_debug_print("copy $file to $dest_file");
             if (!copy($file, $dest_file)) {
-                // error_get_last() is an array: passed as is it is a fatal error on php 5.3
-                $error = error_get_last();
+                // the error is an array: passed as is it is a fatal error on php 5.3
+                $error = get_last_php_error();
                 throw new Exception("Can't copy $file to $dest_file: " . safe_get_value($error, 'message', ''));
             }
         }
@@ -346,7 +346,7 @@ class HD
         }
 
         if ($is_file) {
-            $error = error_get_last();
+            $error = get_last_php_error();
             $reason = "Copy error: {$error['type']}\n{$error['message']}";
         } else {
             $reason = Curl_Wrapper::get_error_summary();

@@ -1189,7 +1189,7 @@ class vod_standard extends Abstract_Vod
                     hd_debug_print("m3u copy local file: $file_path to $m3u_file");
                     $res = copy($file_path, $m3u_file);
                     if ($res === false) {
-                        $errors = error_get_last();
+                        $errors = get_last_php_error();
                         $msg = sprintf("%s\nm3u copy local file: %s to %s\nCopy error: %s\n%s",
                             TR::load('err_load_vod'), $uri, $m3u_file, $errors['type'], $errors['message']);
                         throw new Exception($msg);

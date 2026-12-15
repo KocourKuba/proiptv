@@ -507,11 +507,13 @@ class Control_Factory
     {
         $items = array();
         if (is_array($img)) {
+            // each geometry parameter is an array per image or one value for all images
+            // (isset() on a string offset would take one character of 'right')
             foreach ($img as $k => $im) {
-                $im_x = isset($img_x[$k]) ? $img_x[$k] : 0;
-                $im_y = isset($img_y[$k]) ? $img_y[$k] : 0;
-                $im_halign = isset($img_halign[$k]) ? $img_halign[$k] : 'right';
-                $im_valign = isset($img_valign[$k]) ? $img_valign[$k] : 'top';
+                $im_x = is_array($img_x) ? safe_get_value($img_x, $k, 0) : $img_x;
+                $im_y = is_array($img_y) ? safe_get_value($img_y, $k, 0) : $img_y;
+                $im_halign = is_array($img_halign) ? safe_get_value($img_halign, $k, 'right') : $img_halign;
+                $im_valign = is_array($img_valign) ? safe_get_value($img_valign, $k, 'top') : $img_valign;
                 $items[] = self::sticker_geometry($im, $im_x, $im_y, $im_halign, $im_valign);
             }
         } else {

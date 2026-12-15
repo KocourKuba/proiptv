@@ -2192,6 +2192,24 @@ function safe_merge_array($ar1, $ar2)
 }
 
 /**
+ * Last php error (type, message, file, line). The plugin error handler takes the errors, so error_get_last()
+ * stays empty: the handler stores the error here. Without the plugin handler the php value is returned.
+ *
+ * @param array|null $error set by the error handler
+ * @return array|null
+ */
+function get_last_php_error($error = null)
+{
+    static $last_error = null;
+
+    if ($error !== null) {
+        $last_error = $error;
+    }
+
+    return $last_error === null ? error_get_last() : $last_error;
+}
+
+/**
  * Safe get value from array or object by key or the keys chain
  *
  * @param array|object $src

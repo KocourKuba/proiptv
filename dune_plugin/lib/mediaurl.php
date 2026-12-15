@@ -178,7 +178,12 @@ class MediaURL extends Json_Serializer
      */
     public function duplicate()
     {
-        return clone $this;
+        $copy = clone $this;
+        // the decoded map is an object (nested objects too): clone shares it, changes of the copy would reach the original
+        if (is_object($this->map)) {
+            $copy->map = unserialize(serialize($this->map));
+        }
+        return $copy;
     }
 
 

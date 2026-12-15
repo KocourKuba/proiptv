@@ -124,13 +124,22 @@ class Default_Dune_Plugin_Fw extends DunePluginFw
  * @param string $message
  * @param string $file
  * @param int $line
- * @return void
+ * @return bool
  */
 function plugin_error_handler($error_type, $message, $file, $line)
 {
+    // error_get_last() is not filled for an error taken by the handler
+    get_last_php_error(array('type' => $error_type, 'message' => $message, 'file' => $file, 'line' => $line));
+
+    // suppressed with @ (error_reporting() is 0 there on php 5.3): no log, no backtrace
+    if (error_reporting() === 0) {
+        return true;
+    }
+
     hd_print("Error intercepted at $file on line $line");
     print_backtrace();
     hd_error_handler($error_type, $message, $file, $line);
+    return true;
 }
 
 set_error_handler('plugin_error_handler');
