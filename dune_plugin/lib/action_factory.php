@@ -607,6 +607,12 @@ class Action_Factory
      */
     public static function invalidate_folders($media_urls, $post_action = null, $all_except = false)
     {
+        // the categories of a media library opened from the media libraries dialog have their own url
+        // (from_libraries): it goes together with the plain url of the categories
+        if (is_array($media_urls) && !empty($media_urls) && class_exists('Starnet_Vod_Libraries_Screen', false)) {
+            $media_urls = Starnet_Vod_Libraries_Screen::add_from_libraries_urls($media_urls);
+        }
+
         return array(
             GuiAction::handler_string_id => PLUGIN_INVALIDATE_FOLDERS_ACTION_ID,
             GuiAction::data => array(

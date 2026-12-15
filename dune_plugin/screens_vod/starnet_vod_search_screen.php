@@ -610,7 +610,9 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
      */
     protected function make_run_search_action($user_input, $query)
     {
-        return Starnet_Vod_Movie_List_Screen::make_search_action($this->plugin, $query, TR::t('search__1', $query));
+        // 'Nothing found' brings the search history back: it was closed to run the search
+        return Starnet_Vod_Movie_List_Screen::make_search_action($this->plugin, $query, TR::t('search__1', $query),
+            self::make_show_history_action(safe_get_value($user_input, PARAM_PLAYLIST_ID)));
     }
 
     ///////////////////////////////////////////////////////////////////////

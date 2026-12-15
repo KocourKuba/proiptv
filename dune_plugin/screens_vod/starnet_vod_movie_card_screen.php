@@ -107,6 +107,13 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     const SCROLL_KEYS_URL = 'plugin_file://%shell_ext%/icons/p_plus_p_minus.png';
 
     /**
+     * Playlist and movie of the focus state below (make_state_key()), null - not set in this php process
+     *
+     * @var string|null
+     */
+    protected $state_key = null;
+
+    /**
      * @var int
      */
     protected $menu_sel = self::MENU_WATCH;
@@ -265,28 +272,11 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         hd_debug_print(null, true);
 
         $state = is_string($sel_state) ? json_decode($sel_state, true) : null;
-        $sel = isset($state['sel']) ? (int)$state['sel'] : self::MENU_WATCH;
-        $this->menu_sel = in_array($sel, $this->get_menu_ids($media_url->{PARAM_MOVIE_ID}), true) ? $sel : self::MENU_WATCH;
-        $this->desc_top = isset($state['top']) ? max(0, (int)$state['top']) : 0;
-
         $movie = $this->plugin->vod->get_loaded_movie($media_url->{PARAM_MOVIE_ID});
         $info = is_null($movie) ? array() : $movie->get_movie_info();
 
-        $has_seasons = !is_null($movie) && $movie->has_seasons();
-        $this->focus = $this->menu_sel === self::MENU_EPISODES && isset($state['focus']) && (int)$state['focus'] === self::FOCUS_LIST
-            ? self::FOCUS_LIST : self::FOCUS_MENU;
-        $this->list_level = isset($state['level']) ? (int)$state['level'] : ($has_seasons ? self::LEVEL_SEASONS : self::LEVEL_SERIES);
-        if (!$has_seasons) {
-            $this->list_level = self::LEVEL_SERIES;
-        }
-        $this->list_season = isset($state['season']) ? (string)$state['season'] : '';
-        $this->list_sel = isset($state['list_sel']) ? max(0, (int)$state['list_sel']) : 0;
-        $this->list_top = isset($state['list_top']) ? max(0, (int)$state['list_top']) : 0;
-        $this->season_sel = isset($state['season_sel']) ? max(0, (int)$state['season_sel']) : 0;
-
-        if ($this->is_series_view($movie)) {
-            $this->load_series_state($movie, $state);
-        }
+        $this->state_key = self::make_state_key($media_url->{PARAM_MOVIE_ID}, safe_get_value($media_url, PARAM_PLAYLIST_ID));
+        $this->apply_sel_state($media_url->{PARAM_MOVIE_ID}, $movie, $state);
 
         return array(
             PluginFolderView::multiple_views_supported => false,
@@ -303,6 +293,84 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     }
 
     /**
+     * Sets the focus of the card from its saved selection state (get_sel_state()), the defaults without it
+     *
+     * @param string $movie_id
+     * @param Movie|null $movie
+     * @param array|null $state
+     * @return void
+     */
+    protected function apply_sel_state($movie_id, $movie, $state)
+    {
+        $sel = isset($state['sel']) ? (int)$state['sel'] : self::MENU_WATCH;
+        $this->menu_sel = in_array($sel, $this->get_menu_ids($movie_id), true) ? $sel : self::MENU_WATCH;
+        $this->desc_top = isset($state['top']) ? max(0, (int)$state['top']) : 0;
+
+        $has_seasons = !is_null($movie) && $movie->has_seasons();
+        $this->focus = $this->menu_sel === self::MENU_EPISODES && isset($state['focus']) && (int)$state['focus'] === self::FOCUS_LIST
+            ? self::FOCUS_LIST : self::FOCUS_MENU;
+        $this->list_level = isset($state['level']) ? (int)$state['level'] : ($has_seasons ? self::LEVEL_SEASONS : self::LEVEL_SERIES);
+        if (!$has_seasons) {
+            $this->list_level = self::LEVEL_SERIES;
+        }
+        $this->list_season = isset($state['season']) ? (string)$state['season'] : '';
+        $this->list_sel = isset($state['list_sel']) ? max(0, (int)$state['list_sel']) : 0;
+        $this->list_top = isset($state['list_top']) ? max(0, (int)$state['list_top']) : 0;
+        $this->season_sel = isset($state['season_sel']) ? max(0, (int)$state['season_sel']) : 0;
+
+        if ($this->is_series_view($movie)) {
+            $this->load_series_state($movie, $state);
+        }
+    }
+
+    /**
+     * @param string $movie_id
+     * @param string|null $playlist_id
+     * @return string
+     */
+    protected static function make_state_key($movie_id, $playlist_id)
+    {
+        return "$playlist_id/$movie_id";
+    }
+
+    /**
+     * The keys bring no selection state: a restarted php_server takes the focus of the card from the state file
+     * written by get_sel_state(), it outlives a restart of php_server, not a reboot
+     *
+     * @return string
+     */
+    protected static function get_state_path()
+    {
+        return get_temp_path(static::ID . '_state.json');
+    }
+
+    /**
+     * After a restart of php_server the card on the screen gets its focus back
+     *
+     * @param string $movie_id
+     * @param string|null $playlist_id
+     * @param Movie|null $movie
+     * @return void
+     */
+    protected function restore_sel_state($movie_id, $playlist_id, $movie)
+    {
+        $key = self::make_state_key($movie_id, $playlist_id);
+        if ($this->state_key === $key) {
+            return;
+        }
+
+        $this->state_key = $key;
+        $saved = file_exists(self::get_state_path()) ? parse_json_file(self::get_state_path()) : null;
+        $state = null;
+        if (is_array($saved) && safe_get_value($saved, 'key') === $key) {
+            $state = json_decode((string)safe_get_value($saved, 'state', ''), true);
+        }
+
+        hd_debug_print("Restore the card state of $key: " . (is_array($state) ? 'saved' : 'default'), true);
+        $this->apply_sel_state($movie_id, $movie, is_array($state) ? $state : null);
+    }
+
+    /**
      * @inheritDoc
      */
     public function handle_user_input(&$user_input, &$plugin_cookies)
@@ -315,6 +383,7 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         }
 
         $movie = $this->plugin->vod->get_loaded_movie($movie_id);
+        $this->restore_sel_state($movie_id, safe_get_value($user_input, PARAM_PLAYLIST_ID), $movie);
         if ($this->is_series_view($movie)) {
             $action = $this->handle_series_input($movie, $user_input, $plugin_cookies);
             if ($action !== false) {
@@ -755,7 +824,7 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
      */
     protected function get_sel_state()
     {
-        return json_encode(array(
+        $state = json_encode(array(
             'sel' => $this->menu_sel,
             'top' => $this->desc_top,
             'focus' => $this->focus,
@@ -770,6 +839,12 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
             'series_ep' => $this->series_ep,
             'series_desc_top' => $this->series_desc_top,
         ));
+
+        if ($this->state_key !== null) {
+            store_to_json_file(self::get_state_path(), array('key' => $this->state_key, 'state' => $state));
+        }
+
+        return $state;
     }
 
     ///////////////////////////////////////////////////////////////////////

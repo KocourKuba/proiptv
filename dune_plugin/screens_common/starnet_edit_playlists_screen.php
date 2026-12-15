@@ -82,6 +82,12 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
      */
     protected $dlg_open = false;
 
+    /**
+     * @var bool the state above was read from the state file: a restarted php_server gets it back from there,
+     * the dialog it showed is still on the screen
+     */
+    protected $state_loaded = false;
+
     ///////////////////////////////////////////////////////////////////////
 
     /**
@@ -122,6 +128,66 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             $this->plugin->init_plugin();
         }
 
+        $this->load_dialog_state();
+        $action = $this->do_handle_user_input($user_input, $plugin_cookies);
+        $this->save_dialog_state();
+
+        return $action;
+    }
+
+    /**
+     * The state of the dialog is kept in the temp folder: it outlives a restart of php_server, not a reboot
+     *
+     * @return string
+     */
+    protected static function get_dialog_state_path()
+    {
+        return get_temp_path(static::ID . '_dlg_state.json');
+    }
+
+    /**
+     * @return void
+     */
+    protected function load_dialog_state()
+    {
+        if ($this->state_loaded) {
+            return;
+        }
+
+        $this->state_loaded = true;
+        if (!file_exists(self::get_dialog_state_path())) {
+            return;
+        }
+
+        $state = parse_json_file(self::get_dialog_state_path());
+        if (!is_array($state)) {
+            return;
+        }
+
+        $this->dlg_context = is_array(safe_get_value($state, 'context')) ? $state['context'] : array();
+        $this->dlg_open = (bool)safe_get_value($state, 'open', false);
+        $this->force_parent_reload = (bool)safe_get_value($state, 'reload', false);
+    }
+
+    /**
+     * @return void
+     */
+    protected function save_dialog_state()
+    {
+        store_to_json_file(self::get_dialog_state_path(), array(
+            'context' => $this->dlg_context,
+            'open' => $this->dlg_open,
+            'reload' => $this->force_parent_reload,
+        ));
+    }
+
+    /**
+     * @param object $user_input
+     * @param object $plugin_cookies
+     * @return array|null
+     */
+    protected function do_handle_user_input(&$user_input, &$plugin_cookies)
+    {
         $control_id = $user_input->control_id;
 
         if (strpos($control_id, self::CONTROL_ADD) === 0) {

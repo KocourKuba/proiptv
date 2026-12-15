@@ -672,6 +672,34 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
+     * The categories opened from the dialog have from_libraries in the url (make_open_library_action()): it is added
+     * for every url of the categories, so invalidate_folders() reaches them as well
+     *
+     * @param array $media_urls
+     * @return array
+     */
+    public static function add_from_libraries_urls($media_urls)
+    {
+        $added = array();
+        foreach ($media_urls as $url_str) {
+            if (!is_string($url_str) || strpos($url_str, Starnet_Vod_Category_List_Screen::ID) === false) {
+                continue;
+            }
+
+            $media_url = MediaURL::decode($url_str);
+            if ($media_url->{PARAM_SCREEN_ID} !== Starnet_Vod_Category_List_Screen::ID
+                || isset($media_url->{self::PARAM_FROM_LIBRARIES})) {
+                continue;
+            }
+
+            $media_url->{self::PARAM_FROM_LIBRARIES} = 1;
+            $added[] = $media_url->get_media_url_string();
+        }
+
+        return empty($added) ? $media_urls : array_values(array_unique(array_merge($media_urls, $added)));
+    }
+
+    /**
      * Playlists that have VOD, in the order of the playlists
      *
      * @param Default_Dune_Plugin $plugin
@@ -819,14 +847,15 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      * @param string[] $playlist_ids
      * @param bool $rows the search is started from the catalog of the TV section or by Play in apps with NewUI on:
      *                   the found movies are shown in the rows view
+     * @param array|null $back_action run by OK of the 'Nothing found' and error dialogs
      * @return array
      */
-    public static function make_search_action($plugin, $search_string, $playlist_ids, $rows = false)
+    public static function make_search_action($plugin, $search_string, $playlist_ids, $rows = false, $back_action = null)
     {
         // a classic entry (the menu of the media libraries screen): its movie lists keep the classic view
         $plugin->set_vod_rows_mode($rows && is_r25_or_higher());
 
-        return Starnet_Vod_Merged_Search_Screen::make_search_action($plugin, $search_string, $playlist_ids);
+        return Starnet_Vod_Merged_Search_Screen::make_search_action($plugin, $search_string, $playlist_ids, $back_action);
     }
 
     /**

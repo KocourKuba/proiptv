@@ -174,6 +174,8 @@ class Starnet_Vod_Merged_Search_History_Screen extends Starnet_Vod_Search_Screen
 
         $from_tv = (bool)safe_get_value($user_input, PARAM_FROM_TV, 0);
 
-        return Starnet_Vod_Libraries_Screen::make_search_action($this->plugin, $query, $playlist_ids, $from_tv);
+        // 'Nothing found' and the search errors bring the search history back: it was closed to run the search
+        return Starnet_Vod_Libraries_Screen::make_search_action($this->plugin, $query, $playlist_ids, $from_tv,
+            self::make_show_libraries_history_action($from_tv));
     }
 }

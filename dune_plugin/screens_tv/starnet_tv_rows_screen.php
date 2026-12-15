@@ -292,6 +292,11 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                     return Action_Factory::invalidate_all_folders($plugin_cookies);
                 }
 
+                // a row header has no channel: nothing to add or remove
+                if ((string)$media_url->{PARAM_CHANNEL_ID} === '') {
+                    return null;
+                }
+
                 $is_in_favorites = $this->plugin->is_channel_in_order($fav_id, $media_url->{PARAM_CHANNEL_ID});
                 $opt_type = $is_in_favorites ? PLUGIN_FAVORITES_OP_REMOVE : PLUGIN_FAVORITES_OP_ADD;
                 $this->plugin->change_tv_favorites($opt_type, $media_url->{PARAM_CHANNEL_ID});
@@ -1361,12 +1366,14 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             // the count goes on every row of the group, so it has to be known
             // before the first one is emitted - counted in the database rather
             // than by collecting the group's channels first
-            $title = str_replace('|', '¦', $group_row[COLUMN_TITLE]);
+            // the caption of the cluster is the title too: a renamed group keeps its id
+            $caption = str_replace('|', '¦', $group_row[COLUMN_TITLE]);
+            $title = $caption;
             if ($show_count) {
                 $title .= " (" . $this->plugin->get_channels_by_order_cnt($group_id, $show_adult) . ")";
             }
 
-            $streamer = $this->make_group_streamer($sink, $group_id, $title, $group_id, $action_enter);
+            $streamer = $this->make_group_streamer($sink, $group_id, $title, $caption, $action_enter);
 
             // icons_only: only the caption and the picon columns are read here
             $cursor = $this->plugin->query_channels_by_order($group_id, $show_adult);

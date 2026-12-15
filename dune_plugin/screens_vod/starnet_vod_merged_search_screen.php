@@ -98,30 +98,32 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
      * @param Default_Dune_Plugin $plugin
      * @param string $search_string plain string or json encoded array with title and original_title
      * @param string[] $playlist_ids
+     * @param array|null $back_action run by OK of the 'Nothing found' and error dialogs (the search history
+     *                                comes back)
      * @return array
      */
-    public static function make_search_action($plugin, $search_string, $playlist_ids)
+    public static function make_search_action($plugin, $search_string, $playlist_ids, $back_action = null)
     {
         if (empty($playlist_ids)) {
-            return Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_no_vod_libraries'));
+            return Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_no_vod_libraries'), $back_action);
         }
 
         if (count($playlist_ids) === 1) {
             // one library: its own search result with all its actions
             if (!$plugin->select_vod_playlist($playlist_ids[0])) {
                 hd_debug_print('VOD not supported or disabled');
-                return Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_vod_not_available'));
+                return Action_Factory::show_title_dialog(TR::t('search'), TR::t('err_vod_not_available'), $back_action);
             }
 
             // as on entering the VOD: M3U VOD playlist is loaded to the search database, providers init their data
             if (!$plugin->vod->fetchVodCategories()) {
                 hd_debug_print('Error: Fetch categories');
                 return Action_Factory::show_title_dialog(TR::t('err_load_vod'),
-                    Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST));
+                    Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST), $back_action);
             }
 
             return Starnet_Vod_Movie_List_Screen::make_search_action($plugin, $search_string,
-                self::make_caption($search_string));
+                self::make_caption($search_string), $back_action);
         }
 
         hd_debug_print("Search in media libraries: " . implode(', ', $playlist_ids));
@@ -136,7 +138,11 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
             return self::make_open_result_action($plugin, $search_string, $playlist_ids);
         }
 
-        return self::show_search_dialog($plugin, self::make_search_state($plugin, $search_string, $playlist_ids));
+        $state = self::make_search_state($plugin, $search_string, $playlist_ids);
+        // the action goes through the params of the timer action as a string, like the found movie
+        $back_str = is_null($back_action) ? '' : json_encode($back_action);
+        $state['back'] = is_string($back_str) ? $back_str : '';
+        return self::show_search_dialog($plugin, $state);
     }
 
     /**
@@ -332,6 +338,7 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         $count = (int)safe_get_value($user_input, 'count', 0);
         $names = (string)safe_get_value($user_input, 'names', '');
         $movie = json_decode((string)safe_get_value($user_input, 'movie', ''), true);
+        $back_str = (string)safe_get_value($user_input, 'back', '');
         $total = count($playlist_ids);
 
         if ($next < $total) {
@@ -384,7 +391,9 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
         }
 
         if ($next >= $total) {
-            return self::finish_search($this->plugin, $search_string, $playlist_ids, $count, $movie, $failed);
+            $back_action = $back_str === '' ? null : json_decode($back_str, true);
+            return self::finish_search($this->plugin, $search_string, $playlist_ids, $count, $movie, $failed,
+                is_array($back_action) ? $back_action : null);
         }
 
         // json_encode() returns null on invalid UTF-8 of the provider strings: do not lose the movie this way
@@ -397,6 +406,7 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
             'failed' => $failed,
             'count' => $count,
             'movie' => is_string($movie_str) ? $movie_str : '',
+            'back' => $back_str,
         );
 
         // the dialog is reopened rather than re-armed: closing the dialog and showing it again is the pattern
@@ -416,9 +426,10 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
      * @param int $count
      * @param array|null $movie
      * @param int $failed
+     * @param array|null $back_action run by OK of the 'Nothing found' and error dialogs
      * @return array
      */
-    private static function finish_search($plugin, $search_string, $playlist_ids, $count, $movie, $failed)
+    private static function finish_search($plugin, $search_string, $playlist_ids, $count, $movie, $failed, $back_action = null)
     {
         $caption = self::make_caption($search_string);
         hd_debug_print("Search finished, movies found: $count, failed libraries: $failed");
@@ -433,12 +444,12 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
                 hd_debug_print("All media libraries failed to load");
                 return Action_Factory::close_dialog_and_run(
                     Action_Factory::show_title_dialog(TR::t('err_load_vod'),
-                        Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST)));
+                        Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST), $back_action));
             }
 
             hd_debug_print("Nothing found: $search_string");
             return Action_Factory::close_dialog_and_run(
-                Action_Factory::show_title_dialog($caption, TR::t('tv_screen_not_found')));
+                Action_Factory::show_title_dialog($caption, TR::t('tv_screen_not_found'), $back_action));
         }
 
         if ($count === 1 && is_array($movie) && isset($movie['playlist'], $movie['id'])) {

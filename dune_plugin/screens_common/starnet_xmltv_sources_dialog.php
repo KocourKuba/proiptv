@@ -649,6 +649,14 @@ class Starnet_Xmltv_Sources_Dialog extends Abstract_Sources_Dialog
             } else {
                 $this->plugin->update_xmltv_source_parameters($item, $is_playlist);
             }
+            // the selection belongs to the id: a new url keeps the source selected in its place (its priority)
+            if ($id !== $new_id && $this->plugin->is_selected_xmltv_id($id)) {
+                $selected = array();
+                foreach ($this->plugin->get_selected_xmltv_ids() as $hash) {
+                    $selected[] = (string)$hash === (string)$id ? (string)$new_id : $hash;
+                }
+                $this->plugin->set_selected_xmltv_ids(array_values(array_unique($selected)));
+            }
             $this->changed = true;
         }
 

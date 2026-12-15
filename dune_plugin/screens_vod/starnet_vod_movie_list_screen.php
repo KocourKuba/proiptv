@@ -518,15 +518,16 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      * @param Default_Dune_Plugin $plugin
      * @param string $search_string plain string or json encoded array with title and original_title
      * @param string $caption
+     * @param array|null $back_action run by OK of the 'Nothing found' dialog (the search history comes back)
      * @return array
      */
-    public static function make_search_action($plugin, $search_string, $caption)
+    public static function make_search_action($plugin, $search_string, $caption, $back_action = null)
     {
         $movies = $plugin->vod->prefetchSearchList($search_string);
         if (empty($movies)) {
             $plugin->vod->takePrefetchedSearchList($search_string);
             hd_debug_print("Nothing found: $search_string");
-            return Action_Factory::show_title_dialog($caption, TR::t('tv_screen_not_found'));
+            return Action_Factory::show_title_dialog($caption, TR::t('tv_screen_not_found'), $back_action);
         }
 
         if (count($movies) === 1) {
