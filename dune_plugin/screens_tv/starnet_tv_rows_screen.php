@@ -356,9 +356,16 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
                     hd_debug_print('Hide channel: ' . $media_url->{PARAM_CHANNEL_ID});
                     $this->plugin->set_channel_visible($media_url->{PARAM_CHANNEL_ID}, false);
                 } else {
-                    if ($media_url->{PARAM_GROUP_ID} === TV_CHANGED_CHANNELS_GROUP_ID || $media_url->{PARAM_GROUP_ID} === TV_HISTORY_GROUP_ID) {
-                        return Action_Factory::show_confirmation_dialog(TR::t('yes_no_confirm_clear_all_msg'),
-                            $this, ACTION_CONFIRM_CLEAR_DLG_APPLY);
+                    $group_id = $media_url->{PARAM_GROUP_ID};
+                    if (!self::is_regular_group_id($group_id, $fav_id)) {
+                        // a special row is never hidden: hiding drops the table of the group, for the favorites the
+                        // favorites themselves. The history and the changed channels are cleared after a confirmation,
+                        // as from the popup menu; CLEAR does nothing on the favorites
+                        if ($group_id === TV_CHANGED_CHANNELS_GROUP_ID || $group_id === TV_HISTORY_GROUP_ID) {
+                            return Action_Factory::show_confirmation_dialog(TR::t('yes_no_confirm_clear_all_msg'),
+                                $this, ACTION_CONFIRM_CLEAR_DLG_APPLY);
+                        }
+                        return null;
                     }
                     hd_debug_print('Hide group: ' . $media_url->{PARAM_GROUP_ID});
                     $this->plugin->set_groups_visible($media_url->{PARAM_GROUP_ID}, false);

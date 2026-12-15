@@ -400,6 +400,11 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
 
             case PARAM_USE_COMMON_FAV:
                 $this->plugin->toggle_setting($control_id, false);
+                // the favorites of the playlist are in the orders db of the active playlist only: for another
+                // playlist the copy would mix them with the favorites of the active one
+                if ($playlist_id !== $this->plugin->get_active_playlist_id()) {
+                    break;
+                }
                 $msg = $this->plugin->get_bool_setting(PARAM_USE_COMMON_FAV)
                     ? TR::t('yes_no_confirm_to_cmn_msg')
                     : TR::t('yes_no_confirm_to_pl_msg');
@@ -412,6 +417,9 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
                 break;
 
             case self::ACTION_COPY_FAVORITE:
+                if ($playlist_id !== $this->plugin->get_active_playlist_id()) {
+                    break;
+                }
                 $cmn_fav_ids = $this->plugin->get_channels_order(TV_FAV_COMMON_GROUP_ID);
                 $pl_fav_ids = $this->plugin->get_channels_order(TV_FAV_GROUP_ID);
                 $target = $this->plugin->get_fav_id();

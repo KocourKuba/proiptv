@@ -131,6 +131,17 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     public $epg_json_presets;
 
     /**
+     * @var bool the JSON EPG presets of the providers config are incomplete: the config was not loaded or the EPG
+     *           server of a preset did not answer
+     */
+    protected $config_json_presets_failed = false;
+
+    /**
+     * @var bool the presets of a user defined EPG server could not be loaded
+     */
+    protected $server_json_presets_failed = false;
+
+    /**
      * @var Hashed_Array
      */
     public $epg_xmltv_presets;
@@ -821,7 +832,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         Epg_Manager_Json::clear_old_epg_files(EPG_CACHE_MAX_AGE_DAYS);
 
         $this->load_epg_json_servers();
-        $this->update_all_json_source($this->epg_json_presets);
+        $this->update_all_json_source($this->epg_json_presets, $this->is_json_presets_complete());
 
         $this->inited = true;
 
@@ -963,13 +974,19 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         $this->epg_json_presets = new Hashed_Array();
-        foreach ($jsonArray[EPG_JSON_PRESETS] as $key => $value) {
+        // without the config the presets are unknown, not removed
+        $this->config_json_presets_failed = !isset($jsonArray[EPG_JSON_PRESETS]) || !is_array($jsonArray[EPG_JSON_PRESETS]);
+        foreach ($this->config_json_presets_failed ? array() : $jsonArray[EPG_JSON_PRESETS] as $key => $value) {
             if (isset($value[EPG_JSON_DISABLED])) continue;
 
             hd_debug_print("available epg preset: $key");
 
             if (!empty($value[EPG_JSON_PRESETS_URL])) {
-                $value = self::get_preset_from_server($key, $value[EPG_JSON_PRESETS_URL]);
+                $unavailable = false;
+                $value = self::get_preset_from_server($key, $value[EPG_JSON_PRESETS_URL], $unavailable);
+                if ($unavailable) {
+                    $this->config_json_presets_failed = true;
+                }
                 if ($value === null) continue;
             }
 
@@ -1640,7 +1657,8 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         $this->move_playlist_xmltv_source($playlist_id);
         $this->move_selected_xmltv_source($playlist_id);
-        $this->update_selected_json_source($this->epg_json_presets->get_keys(), $provider_epg_presets);
+        $this->update_selected_json_source($this->epg_json_presets->get_keys(), $provider_epg_presets,
+            $this->is_json_presets_complete());
 
         //////////////////////////////////////////////////////
         /// Upgrade settings 5.x to database
@@ -2392,13 +2410,15 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      *
      * @param string $key
      * @param string $url url to presets file
+     * @param bool $unavailable set to true when the server gave no presets (not reachable)
      * @return array|null
      */
-    protected static function get_preset_from_server($key, $url)
+    protected static function get_preset_from_server($key, $url, &$unavailable)
     {
         $presets = self::load_server_presets($url);
         if (empty($presets)) {
             hd_debug_print("EPG server $url is not available, preset '$key' skipped");
+            $unavailable = true;
             return null;
         }
 
@@ -2412,6 +2432,18 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         hd_debug_print("No EPG preset '$key' found on server $url, preset skipped");
         return null;
+    }
+
+    /**
+     * All JSON EPG presets are known: only then a preset missing in the list is really removed and its selection
+     * and settings may be dropped. A server that is down for a while (the box started before the network) must not
+     * lose the user's choice
+     *
+     * @return bool
+     */
+    public function is_json_presets_complete()
+    {
+        return !$this->config_json_presets_failed && !$this->server_json_presets_failed;
     }
 
     /**
@@ -2472,7 +2504,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         $this->load_epg_json_servers();
-        $this->update_all_json_source($this->epg_json_presets);
+        $this->update_all_json_source($this->epg_json_presets, $this->is_json_presets_complete());
         return true;
     }
 
@@ -2494,10 +2526,11 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         }
 
         $this->load_epg_json_servers();
-        $this->update_all_json_source($this->epg_json_presets);
+        $complete = $this->is_json_presets_complete();
+        $this->update_all_json_source($this->epg_json_presets, $complete);
         // selection of other playlists is cleaned up when the playlist is loaded
         if ($this->sql_playlist_settings) {
-            $this->update_selected_json_source($this->epg_json_presets->get_keys(), array());
+            $this->update_selected_json_source($this->epg_json_presets->get_keys(), array(), $complete);
         }
     }
 
@@ -2525,9 +2558,14 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             $this->epg_json_presets->erase_keys($old_keys);
         }
 
+        $this->server_json_presets_failed = false;
         foreach ($this->get_epg_json_servers() as $url) {
             $server_name = self::get_epg_server_name($url);
-            foreach (self::load_server_presets($url) as $name => $preset) {
+            $presets = self::load_server_presets($url);
+            if (empty($presets)) {
+                $this->server_json_presets_failed = true;
+            }
+            foreach ($presets as $name => $preset) {
                 hd_debug_print("available epg server preset: $server_name ($name)");
                 $preset[EPG_JSON_PRESET_NAME] = $name;
                 $preset[EPG_JSON_SERVER] = $url;

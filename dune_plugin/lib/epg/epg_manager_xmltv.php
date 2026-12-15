@@ -717,9 +717,12 @@ class Epg_Manager_Xmltv
         } else {
             hd_debug_print("Cached file '$hash': $cached_file is not expired");
             $indexed = self::get_indexes_info($params);
-            // index for picons has not verified because it always exist if channels index is present
-            $channels_valid = ($indexed[self::TABLE_CHANNELS] !== -1);
-            $entries_valid = ($indexed[self::TABLE_ENTRIES] !== -1);
+            // index for picons has not verified because it always exist if channels index is present.
+            // An empty table is not an index: a pass creates its table in one transaction and fills it in
+            // another, so an indexing killed in between (reboot, crash) leaves it empty. The check runs only
+            // when the source is not locked, so a pass in progress is not mistaken for a broken one
+            $channels_valid = ($indexed[self::TABLE_CHANNELS] > 0);
+            $entries_valid = ($indexed[self::TABLE_ENTRIES] > 0);
         }
 
         // Drop the passes whose index is already there. $new_index_flag starts as everything the

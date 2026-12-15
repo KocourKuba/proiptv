@@ -867,9 +867,11 @@ class Dune_Default_Sqlite_Engine
      *
      * @param array $all_presets
      * @param array $provider_epg_presets
+     * @param bool $prune remove the selected presets missing in $all_presets; false when some presets could not be
+     *                    loaded (an EPG server is not reachable): their selection is kept until they are back
      * @return void
      */
-    public function update_selected_json_source($all_presets, $provider_epg_presets)
+    public function update_selected_json_source($all_presets, $provider_epg_presets, $prune = true)
     {
         hd_debug_print(null, true);
 
@@ -883,6 +885,13 @@ class Dune_Default_Sqlite_Engine
                 $query .= sprintf(Sql_Wrapper::INSERT_OR_IGNORE_INTO,
                     self::SELECTED_JSON_TABLE, COLUMN_NAME, Sql_Wrapper::sql_quote(reset($provider_epg_presets)));
             }
+        }
+
+        if (!$prune) {
+            if ($query !== '') {
+                $this->safe_sql_playlist_settings(SQL_EXEC, $query);
+            }
+            return;
         }
 
         // remove stale presets but keep presets from provider config
@@ -996,9 +1005,11 @@ class Dune_Default_Sqlite_Engine
 
     /**
      * @param Hashed_Array $presets
+     * @param bool $prune remove the presets missing in $presets; false when some presets could not be loaded
+     *                    (an EPG server is not reachable): their domain and cache settings are kept
      * @return void
      */
-    public function update_all_json_source($presets)
+    public function update_all_json_source($presets, $prune = true)
     {
         if ($presets->is_empty()) {
             return;
@@ -1011,8 +1022,10 @@ class Dune_Default_Sqlite_Engine
                 COLUMN_NAME, COLUMN_DOMAIN, COLUMN_CACHE, Sql_Wrapper::sql_quote($name), Sql_Wrapper::sql_quote($domain), 3);
         }
 
-        $query .= sprintf('DELETE FROM %s WHERE %s NOT IN (%s)',
-            self::JSON_TABLE, COLUMN_NAME, Sql_Wrapper::sql_make_list_from_values($presets->get_keys()));
+        if ($prune) {
+            $query .= sprintf('DELETE FROM %s WHERE %s NOT IN (%s)',
+                self::JSON_TABLE, COLUMN_NAME, Sql_Wrapper::sql_make_list_from_values($presets->get_keys()));
+        }
 
         $this->safe_sql_plugin(SQL_EXEC, $query);
     }
