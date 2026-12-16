@@ -455,6 +455,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
 
                     case self::ACTION_UNINSTALL:
                         Default_Archive::clear_cache();
+                        // the "Media libraries" item of the shell's top menu would point to the removed plugin
+                        Starnet_Epfs_Handler::remove_vod_topmenu();
                         if (!is_color_palette_patched()) break;
 
                         return Action_Factory::show_confirmation_dialog(
@@ -502,23 +504,26 @@ class Starnet_Entry_Handler implements User_Input_Handler
         $item_id = safe_get_value($user_input, 'selected_topmenu_item_id', '');
         $root_id = safe_get_value($user_input, 'topmenu_root_id', '');
         hd_debug_print("topmenu popup for: $item_id, root: $root_id", true);
-        // an icon of the plugin in the strip, or the TV tab of the shell when the plugin is its TV supplier
+        // a media library of the "Media libraries" top menu item, or the TV tab of the shell when the plugin is its
+        // TV supplier (the TV section has no strip of the plugin anymore, its root is not the plugin's)
         $prefix = 'plugin:' . get_plugin_name() . ':';
-        if (strpos($item_id, $prefix) !== 0
-            && !($item_id === 'plugin:shell_ext:tv' && strpos($root_id, $prefix) === 0)) {
+        $is_tv_tab = $item_id === 'plugin:shell_ext:tv'
+            && (strpos($root_id, $prefix) === 0 || Starnet_Epfs_Handler::get_current_epfs_plugin() === get_plugin_name());
+        if (strpos($item_id, $prefix) !== 0 && !$is_tv_tab) {
             return null;
         }
 
-        // a media library of the strip: its reload, moved here from the popup menu of its catalog
+        // a media library: its reload, moved here from the popup menu of its catalog
         $vod_playlist_id = strpos($item_id, $prefix) === 0
             ? Default_Dune_Plugin::get_vod_epf_playlist_id(substr($item_id, strlen($prefix))) : null;
 
-        // the choice and the reload of the playlist, moved here from the popup menu of the TV pane. The choice is
-        // not shown on a media library of another playlist (user's choice)
+        // the choice of the playlist on the own media library (a VOD only playlist has no channels pane), not on a
+        // media library of another playlist (user's choice). On the TV tab the choice and the reload of the playlist
+        // are in the popup menu of the left list of the TV pane (user, 2026-12-16)
         $this->plugin->init_plugin();
         $active_id = $this->plugin->get_active_playlist_id();
         $menu_items = array();
-        if (is_null($vod_playlist_id) || $vod_playlist_id === (string)$active_id) {
+        if (!is_null($vod_playlist_id) && $vod_playlist_id === (string)$active_id) {
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
                 ACTION_ITEMS_EDIT,
                 TR::t('topmenu_select_edit_playlists'),
@@ -526,23 +531,19 @@ class Starnet_Entry_Handler implements User_Input_Handler
                 array(CONTROL_ACTION_EDIT => Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST));
         }
 
-        // all media libraries in the strip: their show settings (which ones and in what order),
-        // only on the items of the strip, not on the TV tab of the shell
-        if (strpos($item_id, $prefix) === 0 && $this->plugin->get_bool_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, false)) {
-            $action = User_Input_Handler_Registry::create_screen_action(Starnet_Vod_Libraries_Screen::ID,
-                Starnet_Vod_Libraries_Screen::ACTION_SHOW_SETUP, TR::t('vod_libraries_setup'), array(PARAM_FROM_TV => 1));
-            if (!is_null($action)) {
-                $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($action,
-                    TR::t('vod_libraries_setup'), 'settings.png');
-            }
+        // the media libraries of the "Media libraries" top menu item: their show settings (which ones and in what
+        // order), on a media library and on the TV tab (with no media library the item is gone)
+        $action = User_Input_Handler_Registry::create_screen_action(Starnet_Vod_Libraries_Screen::ID,
+            Starnet_Vod_Libraries_Screen::ACTION_SHOW_SETUP, TR::t('vod_libraries_setup'), array(PARAM_FROM_TV => 1));
+        if (!is_null($action)) {
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($action,
+                TR::t('vod_libraries_setup'), 'settings.png');
         }
 
         // the reload is the last item of the plugin (user's choice). A media library has only its own reload,
         // not the reload of the IPTV playlist
         if (!is_null($vod_playlist_id)) {
             $menu_items[] = $this->vod_library_reload_menu_item($vod_playlist_id);
-        } else if ($active_id !== null) {
-            $menu_items[] = $this->plugin->playlist_reload_menu_item($this);
         }
 
         return Action_Factory::add_menu_items($menu_items);

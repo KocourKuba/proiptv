@@ -1822,12 +1822,8 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             // popup menu for left side list
             hd_debug_print('in menu side', true);
 
-            // the reload and the choice of the playlist are in the popup menu of the strip (user's request), see
-            // Starnet_Entry_Handler::get_topmenu_popup_action(). The strip has no popup menu before r25: the reload
-            // and the choice of the playlist stay here there
-            if (!is_r25_or_higher()) {
-                $this->plugin->playlist_menu_items($this, $menu_items, false);
-            }
+            // the choice and the reload of the playlist (moved back from the popup menu of the TV tab, user 2026-12-16)
+            $this->plugin->playlist_menu_items($this, $menu_items, false);
 
             // the yellow key searches on the title of a regular category: the search goes last with the key icon,
             // elsewhere it is an ordinary action

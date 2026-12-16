@@ -38,8 +38,14 @@ require_once "lib/epfs/dummy_epfs_screen.php";
 class Starnet_Epfs_Handler
 {
     const EPFS_PATH = '/flashdata/plugins_epfs/';
-    // the top menu strip of the shell in the TV section: the TV itself and the media libraries
+    // the top menu strip of the shell in the TV section: no items, see write_rows_menu_config()
     const VOD_MENU_CONFIG = 'rows_menu_config.json';
+    // the top menu of the shell: the copy in config replaces the firmware one, other plugins add their items there too
+    const SHELL_MENU_CONFIG = '/config/rows_menu_config.json';
+    const FW_MENU_CONFIG = '/firmware/config/rows_menu_config.json';
+    // the "Media libraries" item of the top menu is a group named <plugin>_vod, the shell takes its sub items from
+    // EPFS_PATH/rows_menu_config_<plugin>_vod.json
+    const VOD_TOPMENU_SUFFIX = '_vod';
     // the empty marker files of the earlier versions next to the media library epfs, only removed now
     const VOD_EPF_STUB_SUFFIX = '.stub';
     // the media library epfs (hint stubs) opened by their timer or ENTER in this plugin process
@@ -166,10 +172,9 @@ class Starnet_Epfs_Handler
     }
 
     /**
-     * Media libraries of the TV section: the top menu strip of the shell and one epfs file per media library.
-     * The strip is drawn by the shell (rows_menu_config.json in the epfs directory of the plugin), its item
-     * switches the TV section to the epfs of the media library, the TV item returns to the channels.
-     * The pane of a media library epfs is the catalog of the playlist itself. Only the catalog of the active
+     * Media libraries of the "Media libraries" top menu item and one epfs file per media library.
+     * The sub items of the item are drawn by the shell (see write_vod_topmenu()), every one shows the epfs of its
+     * media library. The pane of a media library epfs is the catalog of the playlist itself. Only the catalog of the active
      * playlist is built here: the providers of the other libraries are not asked on every start of the shell. Every
      * other library keeps its file - the catalog saved when it was opened from its hint (see store_vod_epf_catalog())
      * or the hint stub. A library whose provider did not answer keeps the previous file, a new one gets the stub
@@ -445,7 +450,10 @@ class Starnet_Epfs_Handler
 
         self::$plugin->init_plugin();
         $libraries = self::get_vod_epf_libraries();
-        $changed = self::write_rows_menu_config($libraries);
+        $changed = self::write_rows_menu_config();
+        // the top menu item only when it is turned on in the NewUI settings, the epfs of the libraries are kept
+        $show_item = self::$plugin->get_bool_parameter(PARAM_VOD_TOPMENU_LIBRARIES);
+        $changed = self::write_vod_topmenu($show_item ? $libraries : array()) || $changed;
 
         foreach ($libraries as $playlist_id) {
             $epf_id = Default_Dune_Plugin::make_vod_epf_id($playlist_id);
@@ -707,14 +715,15 @@ class Starnet_Epfs_Handler
     }
 
     /**
-     * Older firmware: the strip file and the media library epfs are removed, the ones written by the versions
-     * that built them there too (r22 2026-11-30)
+     * Older firmware: the strip file, the "Media libraries" top menu item and the media library epfs are removed,
+     * the ones written by the versions that built them there too (r22 2026-11-30)
      *
      * @return bool true when a file has been removed
      */
     private static function remove_vod_strip()
     {
-        $removed = self::remove_stale_vod_epfs(array());
+        $removed = self::write_vod_topmenu(array());
+        $removed = self::remove_stale_vod_epfs(array()) || $removed;
         $config = self::$dir_path . '/' . self::VOD_MENU_CONFIG;
         if (is_file($config)) {
             hd_debug_print("remove the strip of the media libraries: $config", true);
@@ -726,9 +735,9 @@ class Starnet_Epfs_Handler
     }
 
     /**
-     * Media libraries of the strip: the own library (of the active playlist, when it has VOD) first. With the
-     * option "show all media libraries" on, the other shown libraries follow in the order of the show settings
-     * dialog (user's choice, 2026-11-29)
+     * Media libraries of the "Media libraries" top menu item: the own library (of the active playlist, when it has
+     * VOD) first, the other shown libraries follow in the order of the show settings dialog (user's choice,
+     * 2026-11-29). The option "show all media libraries" is gone with the separate item (user, 2026-12-16)
      *
      * @return string[]
      */
@@ -746,12 +755,10 @@ class Starnet_Epfs_Handler
             $libraries[] = $own_id;
         }
 
-        if ($plugin->get_bool_parameter(PARAM_VOD_SHOW_ALL_LIBRARIES, false)) {
-            foreach ($cfg as $playlist_id => $shown) {
-                $playlist_id = (string)$playlist_id;
-                if ($shown && $playlist_id !== $own_id) {
-                    $libraries[] = $playlist_id;
-                }
+        foreach ($cfg as $playlist_id => $shown) {
+            $playlist_id = (string)$playlist_id;
+            if ($shown && $playlist_id !== $own_id) {
+                $libraries[] = $playlist_id;
             }
         }
 
@@ -759,58 +766,180 @@ class Starnet_Epfs_Handler
     }
 
     /**
-     * The strip of the TV section. It is always there, with the TV item alone when there is no media library
-     * (user's choice): a strip that appears or disappears makes the shell open the TV pane again, and the next
-     * invalidation of the pane aborts the r25 shell (DUNE8K 261101, 261128)
+     * The strip of the TV section: none, the media libraries are in their own top menu item and the TV section has
+     * no sub items (user, 2026-12-16). The file is kept with no items rather than removed: a strip that appears or
+     * disappears makes the shell open the TV pane again, and the next invalidation of the pane aborts the r25 shell
+     * (DUNE8K 261101, 261128), an empty strip never changes
      *
-     * @param string[] $libraries
      * @return bool true when the file has been rewritten
      */
-    private static function write_rows_menu_config($libraries)
+    private static function write_rows_menu_config()
     {
-        // text items (no small_icon_url), like the DUNE HD / ANDROID tabs of the shell's Applications section
-        // the TV item is named after the active playlist, "TV" when it has no name (user's request)
-        $tv_caption = (string)safe_get_value(
-            self::$plugin->get_playlist_parameters(self::$plugin->get_active_playlist_id()), PARAM_NAME, '');
-        if (trim($tv_caption) === '') {
-            $tv_caption = TR::load('tv_rows_top_tv');
+        return self::write_file_if_changed(self::$dir_path . '/' . self::VOD_MENU_CONFIG,
+            json_format_readable(array('rows_menu_items' => array())));
+    }
+
+    /**
+     * A strip of text items, as low as the DUNE HD / ANDROID strip of the shell's Applications section (the
+     * firmware TV item has sub_height 180 for icons with captions)
+     *
+     * @return array
+     */
+    private static function get_text_strip_params()
+    {
+        return array(
+            'sub_height' => 100,
+            'sub_small_icon_height' => 0,
+            'sub_caption_with_small_icon' => false,
+        );
+    }
+
+    /**
+     * The "Media libraries" item of the top menu of the shell (r25): a group after the TV item in
+     * config/rows_menu_config.json, its sub items - the media libraries - in EPFS_PATH/rows_menu_config_<group>.json,
+     * the epfs of every library is the one of this plugin. Without a media library the item is removed.
+     * The shell takes config/rows_menu_config.json instead of the firmware one; other plugins add their items to it
+     * too, so only the group is added, replaced or removed and the other items are kept (user, 2026-12-16). The
+     * file is formatted as the firmware one (one key per line): line based scripts of other plugins find the TV
+     * item there as in the firmware file. A file left equal to the firmware one is removed
+     *
+     * @param string[] $libraries
+     * @return bool true when a file has been changed
+     */
+    private static function write_vod_topmenu($libraries)
+    {
+        $group = self::get_vod_topmenu_group();
+        $items_path = getenv('FS_PREFIX') . self::EPFS_PATH . "rows_menu_config_$group.json";
+
+        if (empty($libraries)) {
+            // the group first: an item without its file would show the sub items of its own config line
+            $changed = self::update_shell_topmenu(null);
+            if (is_file($items_path)) {
+                hd_debug_print("remove the media libraries of the top menu: $items_path", true);
+                safe_unlink($items_path);
+                $changed = true;
+            }
+            return $changed;
         }
 
         $items = array();
-        $items[] = array(
-            'type' => 'plugin',
-            'name' => self::$epf_id,
-            'epf_id' => self::$epf_id,
-            'caption' => $tv_caption,
-            'left' => 50,
-        );
-
-        // the own media library (first, see get_vod_epf_libraries()): "Media library", the others: the names
-        // of their playlists
-        $own_id = (string)self::$plugin->get_active_playlist_id();
         foreach ($libraries as $playlist_id) {
-            $caption = $playlist_id === $own_id ? TR::load('tv_rows_top_vod') : self::get_vod_library_caption($playlist_id);
-
             $items[] = array(
                 'type' => 'plugin',
                 'name' => self::$epf_id,
                 'epf_id' => Default_Dune_Plugin::make_vod_epf_id($playlist_id),
-                'caption' => $caption,
+                'caption' => self::get_vod_library_caption($playlist_id),
                 'left' => 50,
             );
         }
 
-        // rows_menu_parent_item overrides the sub strip settings of the shell's TV item (firmware
-        // config/rows_menu_config.json: sub_height 180 for icons with captions): a text strip as low as in the
-        // Applications section (shell.log: "rmc D: sub_height changed 180 -> 100", r25 261128)
-        $config = json_encode(array(
-            'rows_menu_parent_item' => array(
-                'sub_height' => 100,
-                'sub_small_icon_height' => 0,
-                'sub_caption_with_small_icon' => false,
-            ),
-            'rows_menu_items' => $items));
-        return self::write_file_if_changed(self::$dir_path . '/' . self::VOD_MENU_CONFIG, $config);
+        // the sub items first: the shell reads them when it finds the group
+        $changed = self::write_file_if_changed($items_path, json_format_readable(array('rows_menu_items' => $items)));
+
+        $item = array_merge(array(
+            'type' => 'group',
+            'name' => $group,
+            // the shell translates the key in its current language: the translations of a plugin are in its
+            // dictionary as <plugin>_plugin_<key> (shell_ext_plugin_title_ep_movies of the firmware file)
+            'caption_t_key' => get_plugin_name() . '_plugin_tv_rows_top_vod_libraries',
+            'icon_url' => 'plugin_file://%' . self::$epf_id . '%/icons/default_logo_vod.png',
+            'left' => 50,
+        ), self::get_text_strip_params(), array(
+            'sub_items_from_file' => true,
+            // the shell requires the sub items of a group; they are used only when the file above is missing
+            'sub_items' => array_slice($items, 0, 1),
+        ));
+
+        return self::update_shell_topmenu($item) || $changed;
+    }
+
+    /**
+     * Removes the "Media libraries" item of the top menu and its sub items: the plugin is uninstalled, NewUI is
+     * turned off. Works without init()
+     *
+     * @return bool true when the item has been removed
+     */
+    public static function remove_vod_topmenu()
+    {
+        $removed = self::update_shell_topmenu(null);
+        if ($removed) {
+            hd_debug_print('the media libraries item is removed from the top menu');
+        }
+        safe_unlink(getenv('FS_PREFIX') . self::EPFS_PATH . 'rows_menu_config_' . self::get_vod_topmenu_group() . '.json');
+        return $removed;
+    }
+
+    /**
+     * @return string
+     */
+    private static function get_vod_topmenu_group()
+    {
+        return get_plugin_name() . self::VOD_TOPMENU_SUFFIX;
+    }
+
+    /**
+     * Adds, replaces or removes the group in config/rows_menu_config.json (the firmware file is the base when it is
+     * missing): the group goes after the TV item of the shell (at the start of the items when there is none), the
+     * other items stay as they are. The file is written formatted, as the firmware one; a file whose items do not
+     * change is not touched, the file is never removed
+     *
+     * @param array|null $item the group, null to remove it
+     * @return bool true when the file has been changed
+     */
+    private static function update_shell_topmenu($item)
+    {
+        $path = getenv('FS_PREFIX') . self::SHELL_MENU_CONFIG;
+        $fw_path = getenv('FS_PREFIX') . self::FW_MENU_CONFIG;
+        $exists = is_file($path);
+        if (!$exists && is_null($item)) {
+            return false;
+        }
+
+        $config = self::read_menu_config($exists ? $path : $fw_path);
+        if ($config === null) {
+            return false;
+        }
+
+        $group = self::get_vod_topmenu_group();
+        $items = array();
+        $tv_pos = 0;
+        foreach ($config['rows_menu_items'] as $menu_item) {
+            if (safe_get_value($menu_item, 'type') === 'group' && safe_get_value($menu_item, 'name') === $group) {
+                continue;
+            }
+            $items[] = $menu_item;
+            if (safe_get_value($menu_item, 'epf_id') === 'tv') {
+                $tv_pos = count($items);
+            }
+        }
+
+        if (!is_null($item)) {
+            array_splice($items, $tv_pos, 0, array($item));
+        }
+
+        if ($exists && $items === $config['rows_menu_items']) {
+            return false;
+        }
+
+        // the file is only rewritten, never removed: it is shared with other plugins (e.g. Melange keeps its items
+        // there), even when it is left equal to the firmware one
+        $config['rows_menu_items'] = $items;
+        return self::write_file_if_changed($path, json_format_readable($config));
+    }
+
+    /**
+     * @param string $path
+     * @return array|null the decoded top menu, null when the file is missing or has no items
+     */
+    private static function read_menu_config($path)
+    {
+        $config = json_decode((string)@file_get_contents($path), true);
+        if (!isset($config['rows_menu_items']) || !is_array($config['rows_menu_items'])) {
+            hd_debug_print("the top menu of the shell is not readable: $path");
+            return null;
+        }
+
+        return $config;
     }
 
     /**
@@ -987,8 +1116,9 @@ class Starnet_Epfs_Handler
         safe_unlink(self::get_epfs_path(self::$epf_id));
         safe_unlink(self::get_epfs_path(self::$no_internet_epfs));
 
-        // the strip of the TV section and the media libraries it switches to
+        // the strip of the TV section, the "Media libraries" top menu item and the media libraries it shows
         safe_unlink(self::$dir_path . '/' . self::VOD_MENU_CONFIG);
+        self::remove_vod_topmenu();
         self::clear_vod_epf_opened();
         safe_unlink(get_temp_path(self::VOD_EPF_REFRESH));
         safe_unlink(get_temp_path(self::EPFS_WARMED_UP));

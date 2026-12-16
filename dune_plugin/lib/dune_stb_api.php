@@ -2494,7 +2494,7 @@ function json_format($content, $options = 0)
                 $result .= $newLine . str_repeat($indentStr, $pos);
             } else {
                 // Collapse empty {} and []
-                $result = rtrim($result) . $newLine . $newLine . $indentStr;
+                $result = rtrim($result);
             }
         }
 
