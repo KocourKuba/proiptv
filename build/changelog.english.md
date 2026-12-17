@@ -1,3 +1,93 @@
+### Version 10.0.2053
+- Playlists: the playlist choice opens as a dialog with key hints, a popup menu and pages (P+/P−); the active playlist has a check mark, LEFT/RIGHT move a playlist.
+- ProIPTV media libraries (classic view): the media library choice opens as a dialog like the playlists.
+- TV, classic view: the new interface setting "Show all Media Libraries" adds the All Media Libraries category.
+- Interface settings: "Show ProIPTV media libraries as a separate application" is renamed to "Show Media Libraries as an icon".
+- EPG: the JSON and XMLTV source lists open as a dialog, the priority of a source is its position in the list.
+- Media library: the search history and filters open as dialogs, saved filters have readable names.
+- Media library: Filters and Search left the category list, the green and yellow keys and the menu open them.
+- Search in media libraries: has its own search history, a repeated query shows the earlier result at once.
+- TV: the channel search result is a list with channel icons.
+- TV: for a channel in favorites the blue key item says Remove from favorites.
+- TV, NewUI: the blue key in the Changed channels row removes the channel from the row, the menu has Delete and Clear Changed.
+- NewUI: the yellow key in TV categories opens the channel search, key hints are icons on dark plates, menus show colour key items with their icons.
+- NewUI: the TV info text is wider, the 'Continue watching' progress bar is green.
+- Dialog lists: pages also turn past the first or the last row, icons and notes are aligned with the name.
+- Plugin menu: "Save settings" and "Restore settings" replace the backup screen and offer the folder used last time.
+- Download errors show the HTTP code with its meaning, e.g. 'HTTP error: 404 Not Found'.
+- Sending the log: a failed upload shows the reason.
+- EPG descriptions: the parsing rules are checked for an update once a day instead of at every start.
+- XMLTV: the Iptvx.One and Iptvx.One (Lite) presets are removed.
+- Mir Kino: the server (Russia, Europe, Europe Cloudflare) can be chosen.
+- Media library, firmware r25 and newer: the movie info looks like the series card, posters show watched and favorite marks.
+- Media library, firmware r25 and newer: new movie and series card with seasons and a row of episodes, the blue key toggles favorites.
+- Media library, firmware r25 and newer: the menus have View, Favorites, Filters and Search for remotes without colour keys.
+- Media libraries, firmware r25 and newer: the media library tabs moved from the TV section to a separate "Media Libraries" top menu item (turned off by "Show Media Libraries in the menu" in the NewUI settings), it holds all libraries of "Show settings"; the playlist choice and reload are in the menu of the TV category list.
+- TV, classic view: after a plugin server restart the category list and its menu were empty, channel lists, favorites and history stayed empty and the player got no channel info.
+- XMLTV: a source could be downloaded again for nothing when several sources were indexed at once.
+- Media library: a movie that failed to load closed the plugin with 'Application error'.
+- After a failed playlist load the log filled with errors.
+- Image library: an already unpacked icon pack was unpacked again at every opening.
+- NewUI: a program title with '┊' or emoji was missing from the channel info.
+- NewUI, firmware before r25: the playlist items are back in the category list menu.
+- NewUI: the category list menu no longer waits for the provider's account server.
+- Network folders: the SMB search on Android firmware found nothing, the error and login of one share were passed to the next.
+- Upgrade from 6.x: playlist logins, passwords and settings were lost.
+- Playlists: a channel without a supported link gave its attributes to the next channel, attributes in single quotes are read.
+- Playback parameters: a parameter was lost when another one had the same value, a User-Agent with a comma broke the stream headers, the #EXTVLCOPT user agent dropped the Referer.
+- The channel User-Agent from #EXTHTTP replaces the playlist one.
+- After background EPG indexing the playing channel got the program of a wrong day.
+- Media library history: a series could show the wrong episode and position, PLAY gave an error instead of playback.
+- Media library search: D on 'New search' added a query that could not be deleted, an empty search is no longer saved, after 'Nothing found' or a search error the search history did not come back.
+- Texts with emoji broke groups and settings, texts with '&' or '<' broke the channel and movie info, the media info and messages.
+- NewUI: channels of a group with ':' or ';' in its name could not be used, CLEAR on the Favorites header deleted the favorites without a question, the blue key on a header added an empty channel to favorites, a renamed group kept its old name.
+- An empty channel list could not be left with RETURN.
+- TV history: channels without EPG were not shown, adding to favorites switched them twice.
+- Playlist settings of an inactive playlist changed the active one (also its channel icon sources), leaving them or the provider and interface settings reloaded the TV playlist for nothing, switching common favorites there copied favorites into the active playlist.
+- Media libraries: a library that failed to load broke the libraries opened before it, a library opened from the media libraries dialog could miss updates of its lists.
+- 'ProIPTV media libraries': 'Refresh media library playlist' reloaded the TV playlist.
+- M3U media library, classic view: the search results repeated endlessly while scrolling.
+- M3U media library: after a plugin server restart categories and saved searches were empty.
+- Search in all media libraries: after a view change the focus left the movie.
+- XMLTV and JSON EPG: programs without an end time broke the program of the day, an EPG server that did not answer at start lost its selected sources.
+- JSON EPG: the id mapping of one source changed the id asked from the next one, a failed load of the EPG server channel list was not retried.
+- XMLTV: channels with '&amp;' or '&apos;' in the id had no EPG, sources starting with a BOM, spaces or '<!DOCTYPE' were rejected, channels with ids like '7' and '007' got mixed programs, on Android TV a source over 2 Gb lost its last channel.
+- XMLTV: an indexing error or an interrupted indexing could leave the EPG empty, the same source could be indexed twice at once, while channels were indexed the EPG said 'no EPG' and did not appear afterwards.
+- Providers: special characters in the password broke the requests, OAuth providers did not log in again after a failed token refresh, after new access data the account info and servers of the old account were shown, a server change refused by the provider showed no error.
+- Changed channels: a removed channel back in the playlist stayed hidden.
+- Deleting a playlist could delete the data of another playlist.
+- 'Hide SD channels': a second SD copy of a channel was not hidden.
+- Settings password: '1e1' and '10' were accepted as the same password.
+- NewUI settings: square icons were shown as on while they were off, the icon of channels without an icon did not follow the change. Download settings: the default cache time of 4 hours was missing from the list.
+- Media info: the dialog could show the output of a background check.
+- Sending the log: the settings archive stayed in the temporary folder and sent the databases of deleted playlists again.
+- A stored 0 of a plugin parameter was replaced by its default value.
+- Long texts in dialogs were wrapped wrongly.
+- EPG descriptions: '&lt;' was shown as "<'>", names starting with 'Донат' cut the description.
+- Copying the history to a full or read-only folder stopped the plugin, exporting the list of playlists or XMLTV sources there showed no error.
+- Sleep timer, Android firmware: the box did not go to standby.
+- EPG progress bar: a program with zero duration caused an error.
+- NewUI: the TV pane and media libraries (firmware r25 and newer) could keep their old look after a plugin update.
+- Folder selection: an empty folder can be chosen from inside it.
+- NewUI: 'Edit channels' and 'Hide channel' are hidden for special rows.
+- Edit channels: channels restored from the hidden list did not appear after leaving the editor.
+- Playback from favorites starts in the favorites list of the player.
+- Media library: the position of movies with ':' in the id was not restored.
+- Playlist load errors: an empty 'Direct URL' gives a clear error.
+- Providers: a provider disabled on the server or a missing provider list (the server did not answer at the first start) stopped the plugin.
+- Media library, firmware r25 and newer: after a plugin restart the movie list in the rows view could request rows endlessly and the keys on the posters did nothing.
+- Adding an account with an existing name overwrote the existing playlist.
+- Import of playlists: a password with ':' was cut.
+- TorrentTV: the media library hung when the image servers did not answer.
+- Edem: the export lost the subdomain, the playlist template is loaded from ru.epg.one (mirror cdn.epg.one), a media library server error is shown.
+- Mir Kino: playback failed after the token was revoked, the movie length was shown as '0h 04m'.
+- Cbilling: fixed media library links, movies without a file and the year filter.
+- JSON EPG: the closed iptvx.one source (1cent, Glanz, IPTV Play, Nasharu TV, Satq TV) is removed.
+- iptvonline: fixed the empty search, paging of a new search and the empty server.
+- Sharaclub: payment QR codes piled up in the temporary folder.
+- Sharaclub, TVClub, Vidok, TV Team: a server change refused by the provider was still used.
+- Korona: the token expired at once when the answer had no lifetime.
+
 ### Version 10.0.2004
 - A playlist from a network folder (SMB/NFS, Dune boxes) loads after a reboot as well: the plugin mounts the share itself and stores no passwords. Such playlists added earlier have to be added again.
 - Plugin settings: new 'NewUI interface settings' screen with 'Enable NewUI support' and, on r25 and newer, 'Show all media libraries' and 'Full movie info'. These settings are now shared by all playlists, the 'VOD settings' screen is removed, the old values have to be set again.
