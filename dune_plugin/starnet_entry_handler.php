@@ -504,26 +504,26 @@ class Starnet_Entry_Handler implements User_Input_Handler
         $item_id = safe_get_value($user_input, 'selected_topmenu_item_id', '');
         $root_id = safe_get_value($user_input, 'topmenu_root_id', '');
         hd_debug_print("topmenu popup for: $item_id, root: $root_id", true);
-        // a media library of the "Media libraries" top menu item, or the TV tab of the shell when the plugin is its
-        // TV supplier (the TV section has no strip of the plugin anymore, its root is not the plugin's)
+        // only a media library of the "Media libraries" top menu item: the TV tab of the shell has no items of the
+        // plugin (the show settings moved to the media libraries, user, 2026-12-18; the playlist choice and reload
+        // are in the popup menu of the left list of the TV pane)
         $prefix = 'plugin:' . get_plugin_name() . ':';
-        $is_tv_tab = $item_id === 'plugin:shell_ext:tv'
-            && (strpos($root_id, $prefix) === 0 || Starnet_Epfs_Handler::get_current_epfs_plugin() === get_plugin_name());
-        if (strpos($item_id, $prefix) !== 0 && !$is_tv_tab) {
+        if (strpos($item_id, $prefix) !== 0) {
             return null;
         }
 
         // a media library: its reload, moved here from the popup menu of its catalog
-        $vod_playlist_id = strpos($item_id, $prefix) === 0
-            ? Default_Dune_Plugin::get_vod_epf_playlist_id(substr($item_id, strlen($prefix))) : null;
+        $vod_playlist_id = Default_Dune_Plugin::get_vod_epf_playlist_id(substr($item_id, strlen($prefix)));
+        if (is_null($vod_playlist_id)) {
+            return null;
+        }
 
         // the choice of the playlist on the own media library (a VOD only playlist has no channels pane), not on a
-        // media library of another playlist (user's choice). On the TV tab the choice and the reload of the playlist
-        // are in the popup menu of the left list of the TV pane (user, 2026-12-16)
+        // media library of another playlist (user's choice)
         $this->plugin->init_plugin();
         $active_id = $this->plugin->get_active_playlist_id();
         $menu_items = array();
-        if (!is_null($vod_playlist_id) && $vod_playlist_id === (string)$active_id) {
+        if ($vod_playlist_id === (string)$active_id) {
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
                 ACTION_ITEMS_EDIT,
                 TR::t('topmenu_select_edit_playlists'),
@@ -532,7 +532,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
         }
 
         // the media libraries of the "Media libraries" top menu item: their show settings (which ones and in what
-        // order), on a media library and on the TV tab (with no media library the item is gone)
+        // order), only on a media library, not on the TV tab (user, 2026-12-18). MENU on the "Media libraries" tab
+        // itself does not call the plugin
         $action = User_Input_Handler_Registry::create_screen_action(Starnet_Vod_Libraries_Screen::ID,
             Starnet_Vod_Libraries_Screen::ACTION_SHOW_SETUP, TR::t('vod_libraries_setup'), array(PARAM_FROM_TV => 1));
         if (!is_null($action)) {
@@ -542,9 +543,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
 
         // the reload is the last item of the plugin (user's choice). A media library has only its own reload,
         // not the reload of the IPTV playlist
-        if (!is_null($vod_playlist_id)) {
-            $menu_items[] = $this->vod_library_reload_menu_item($vod_playlist_id);
-        }
+        $menu_items[] = $this->vod_library_reload_menu_item($vod_playlist_id);
 
         return Action_Factory::add_menu_items($menu_items);
     }
