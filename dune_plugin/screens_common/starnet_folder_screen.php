@@ -817,7 +817,10 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
             return Action_Factory::show_dialog($defs, TR::t('err_error_smb'));
         }
 
-        if ($selected_media_url->{self::PARAM_CHOOSE_FILE} !== false && $selected_media_url->{PARAM_EXTENSION} === $selected_media_url->{PARAM_TYPE}) {
+        // a folder chooser that shows the files only for orientation (backup zips, playlists of a folder) has no
+        // file action: ENTER on a file does nothing, the folder is chosen by the blue key
+        if (!empty($selected_media_url->{self::PARAM_CHOOSE_FILE})
+            && $selected_media_url->{PARAM_EXTENSION} === $selected_media_url->{PARAM_TYPE}) {
             $post_action = User_Input_Handler_Registry::create_screen_action($selected_media_url->{PARAM_SOURCE_WINDOW_ID},
                 $selected_media_url->{self::PARAM_CHOOSE_FILE},
                 '',

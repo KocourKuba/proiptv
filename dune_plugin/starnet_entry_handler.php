@@ -63,6 +63,8 @@ class Starnet_Entry_Handler implements User_Input_Handler
     const ACTION_SAVE_OTHER_FOLDER = 'save_other_folder';
     const ACTION_RESTORE_FOLDER_SELECTED = 'restore_folder_selected';
     const ACTION_RESTORE_FILE = 'restore_file';
+    // a backup file chosen in the folder screen itself (r22/r24: the firmware folder chooser of r25+ shows no files)
+    const ACTION_RESTORE_FILE_SELECTED = 'restore_file_selected';
     const ACTION_RESTORE_OTHER_FOLDER = 'restore_other_folder';
     // the folder the backups of the restore dialog were looked up in
     const PARAM_BACKUP_FOLDER = 'backup_folder';
@@ -213,13 +215,19 @@ class Starnet_Entry_Handler implements User_Input_Handler
                 return $dialog;
 
             case self::ACTION_RESTORE_FILE:
+            case self::ACTION_RESTORE_FILE_SELECTED:
                 $this->plugin->init_plugin();
-                $filepath = $user_input->{PARAM_FILEPATH};
+                if ($user_input->control_id === self::ACTION_RESTORE_FILE) {
+                    $filepath = $user_input->{PARAM_FILEPATH};
+                    $folder = (string)safe_get_value($user_input, self::PARAM_BACKUP_FOLDER, '');
+                } else {
+                    $filepath = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA})->{PARAM_FILEPATH};
+                    $folder = dirname($filepath);
+                }
                 if (!preg_match(self::BACKUP_FILE_PATTERN, basename($filepath))) {
                     return Action_Factory::show_title_dialog(TR::t('information'), TR::t('err_bad_backup_file'));
                 }
-                return $this->do_restore_settings(basename($filepath), $filepath,
-                    (string)safe_get_value($user_input, self::PARAM_BACKUP_FOLDER, ''));
+                return $this->do_restore_settings(basename($filepath), $filepath, $folder);
 
             case self::ACTION_CALL_SEND_LOG:
                 if (!is_r22_or_higher()) {
@@ -1190,6 +1198,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
             array(
                 PARAM_EXTENSION => 'zip',
                 Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => self::ACTION_RESTORE_FOLDER_SELECTED,
+                Starnet_Folder_Screen::PARAM_CHOOSE_FILE => self::ACTION_RESTORE_FILE_SELECTED,
                 Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
                 Starnet_Folder_Screen::PARAM_READ_ONLY => true,
             )
