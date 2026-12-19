@@ -51,6 +51,9 @@ class vod_tvteam extends vod_standard
     // playlist profile of the account the streams are requested for, the apps use the first one
     const SLOT = 0;
 
+    // public mp4 of the trailers on the site, by the sha256 name the documents give
+    const TRAILERS_PATH = '/vod-lab/assets/vod-trailers/';
+
     const MOVIE_PREFIX = 'm:';
     const SERIES_PREFIX = 's:';
 
@@ -388,6 +391,7 @@ class vod_tvteam extends vod_standard
             $details,                                                       // details
             $rate_details                                                   // rate_details
         );
+        $movie->set_trailer_url($this->get_trailer_url($data));
 
         if ($is_movie) {
             $this->add_movie_variants($movie, $movie_id, $title, safe_get_value($data, 'variants', array()));
@@ -396,6 +400,27 @@ class vod_tvteam extends vod_standard
         }
 
         return $movie->has_series() ? $movie : null;
+    }
+
+    /**
+     * The trailer as the TeamPlay app plays it: the url of the document (api.teamplay.city/factory_cat/trailers/, 404
+     * itself) names a public mp4 of the site by its sha256; any other url is no trailer for the app either
+     *
+     * @param array $data movie or series document
+     * @return string empty - no trailer
+     */
+    protected function get_trailer_url($data)
+    {
+        if (safe_get_value($data, 'adult')) {
+            return '';
+        }
+
+        $url = (string)safe_get_value($data, 'trailer_url', '');
+        if (!preg_match('#^https://api\.teamplay\.city/factory_cat/trailers/([a-f0-9]{64}\.mp4)$#', $url, $m)) {
+            return '';
+        }
+
+        return $this->site . self::TRAILERS_PATH . $m[1];
     }
 
     /**

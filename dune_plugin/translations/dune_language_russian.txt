@@ -540,6 +540,7 @@ vod_card_season = Сезон
 vod_card_series = Серии
 vod_card_series_count__1 = Серий: %s
 vod_card_select__1 = Вариант: %s
+vod_card_trailer = Трейлер
 vod_card_watch = Смотреть
 vod_card_watch_episode__1 = Смотреть %s
 vod_card_watched = Просмотрено

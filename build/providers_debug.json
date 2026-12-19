@@ -1785,6 +1785,7 @@
         "film_filter": "{API}/film_filter.php?session={SESSION_ID}",
         "film_filter_countries": "{API}/film_filter_countries.php?session={SESSION_ID}",
         "film_alt_info": "{API}/film_alt_info.php?session={SESSION_ID}",
+        "film_trailers": "{API}/film_trailers.php?session={SESSION_ID}",
         "film_alt_http": "{API}/film_alt_http.php?session={SESSION_ID}",
         "film_alt_search": "{API}/film_alt_search.php?session={SESSION_ID}",
         "film_list": "{API}/film_list.php?session={SESSION_ID}",

@@ -50,8 +50,9 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     const MENU_EPISODES = 2;
     const MENU_SELECT = 3;
     const MENU_MAX_ITEMS = 4;
-    // a button of the series page only, not an item of the menu of a movie
+    // buttons of the series page only, not items of the menu of a movie
     const MENU_WATCHED = 10;
+    const MENU_TRAILER = 11;
 
     const KEY_GREEN_ICON_URL = 'plugin_file://%shell_ext%/icons/green.png';
     const KEY_BLUE_ICON_URL = 'plugin_file://%shell_ext%/icons/blue.png';
@@ -1010,6 +1011,9 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
         if (count($qualities) > 1 || count($audios) > 1) {
             $ids[] = self::MENU_SELECT;
         }
+        if ($movie->has_trailer()) {
+            $ids[] = self::MENU_TRAILER;
+        }
         if (!is_null($this->get_selected_series_id($movie))) {
             $ids[] = self::MENU_WATCHED;
         }
@@ -1133,6 +1137,10 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
 
                 if ($this->series_btn === self::MENU_SELECT) {
                     return $this->open_series_menu($movie);
+                }
+
+                if ($this->series_btn === self::MENU_TRAILER) {
+                    return $this->play_trailer($movie);
                 }
 
                 return $this->watch($movie_id, $user_input, $plugin_cookies);
@@ -1317,6 +1325,18 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
     }
 
     /**
+     * The trailer of the movie, the card stays as it is under the player
+     *
+     * @param Movie $movie
+     * @return array|null
+     */
+    protected function play_trailer($movie)
+    {
+        $vod_info = $movie->get_trailer_vod_info();
+        return is_null($vod_info) ? null : Action_Factory::vod_play($vod_info);
+    }
+
+    /**
      * Label of a season tab: its number, the place in the list for a season without a numeric id
      *
      * @param Movie_Season $season
@@ -1460,6 +1480,8 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
                 $buttons[] = array($id, $caption, get_image_path('play_small.png'));
             } else if ($id === self::MENU_SELECT) {
                 $buttons[] = array($id, $this->get_select_caption($movie_id), '');
+            } else if ($id === self::MENU_TRAILER) {
+                $buttons[] = array($id, TR::load('vod_card_trailer'), get_image_path('trailer.png'));
             } else if ($id === self::MENU_WATCHED) {
                 // what the button (and the green key) does with the selected episode
                 $series_id = $this->get_selected_series_id($movie);

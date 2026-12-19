@@ -36,6 +36,7 @@ class vod_ttv extends vod_standard
     const CMD_FILM_FILTER_COUNTRIES = 'film_filter_countries';
     const CMD_FILM_ALT_INFO = 'film_alt_info';
     const CMD_FILM_ALT_HTTP = 'film_alt_http';
+    const CMD_FILM_TRAILERS = 'film_trailers';
     const CMD_FILM_ALT_SEARCH = 'film_alt_search';
     const CMD_FILM_LIST = 'film_list';
     const CMD_FILM_ALT_LIST = 'film_alt_list';
@@ -478,6 +479,7 @@ class vod_ttv extends vod_standard
             '',             // budget
             $details        // details
         );
+        $movie->set_trailer_url($this->get_trailer_url($movie_id));
 
         $is_serial = false;
         foreach ($files as $file) {
@@ -982,6 +984,34 @@ class vod_ttv extends vod_standard
         }
 
         return trim("$quality $hd");
+    }
+
+    /**
+     * The first trailer of the film (an HLS playlist), most films have none
+     *
+     * @param string $movie_id
+     * @return string empty - no trailer
+     */
+    protected function get_trailer_url($movie_id)
+    {
+        // a providers config without the command (an older copy on the server): no trailers
+        if (!$this->provider->hasApiCommand(self::CMD_FILM_TRAILERS)) {
+            return '';
+        }
+
+        $response = $this->make_json_request(self::CMD_FILM_TRAILERS, array('film_id' => $movie_id));
+        if ($response === false || (int)safe_get_value($response, 'success') !== 1) {
+            return '';
+        }
+
+        foreach ((array)safe_get_value($response, 'data', array()) as $trailer) {
+            $path = is_array($trailer) ? (string)safe_get_value($trailer, 'path', '') : '';
+            if (preg_match('#^https?://#i', $path)) {
+                return $path;
+            }
+        }
+
+        return '';
     }
 
     /**

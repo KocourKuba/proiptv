@@ -540,6 +540,7 @@ vod_card_season = 季
 vod_card_series = 剧集
 vod_card_series_count__1 = 集数: %s
 vod_card_select__1 = 版本: %s
+vod_card_trailer = 预告片
 vod_card_watch = 观看
 vod_card_watch_episode__1 = 观看 %s
 vod_card_watched = 已观看

@@ -540,6 +540,7 @@ vod_card_season = Season
 vod_card_series = Series
 vod_card_series_count__1 = Series: %s
 vod_card_select__1 = Version: %s
+vod_card_trailer = Trailer
 vod_card_watch = Watch
 vod_card_watch_episode__1 = Watch %s
 vod_card_watched = Watched

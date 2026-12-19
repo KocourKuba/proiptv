@@ -63,6 +63,13 @@ class Movie extends Json_Serializer implements User_Input_Handler
     public $playlist_id;
 
     /**
+     * Url of the trailer the media library gives, empty - none (the card shows the "Trailer" button for it)
+     *
+     * @var string
+     */
+    public $trailer_url = '';
+
+    /**
      * @var Default_Dune_Plugin
      */
     private $plugin;
@@ -670,6 +677,53 @@ class Movie extends Json_Serializer implements User_Input_Handler
         }
 
         return $vod_info;
+    }
+
+    /**
+     * @param string|null $url http(s) url of the trailer, anything else is ignored
+     * @return void
+     */
+    public function set_trailer_url($url)
+    {
+        $url = trim((string)$url);
+        $this->trailer_url = preg_match('#^https?://#i', $url) ? $url : '';
+    }
+
+    /**
+     * @return bool
+     */
+    public function has_trailer()
+    {
+        return !empty($this->trailer_url);
+    }
+
+    /**
+     * The playback of the trailer: no actions of the plugin and no recent_* fields, so neither the history of the plugin
+     * nor the one of the box gets the clip, and it always starts from the beginning
+     *
+     * @return array|null
+     */
+    public function get_trailer_vod_info()
+    {
+        if (!$this->has_trailer()) {
+            return null;
+        }
+
+        $caption = $this->make_movie_caption();
+        return array(
+            PluginVodInfo::id => "$this->id:trailer",
+            PluginVodInfo::name => $caption,
+            PluginVodInfo::description => (string)safe_get_value($this->movie_info, PluginMovie::description, ''),
+            PluginVodInfo::poster_url => (string)safe_get_value($this->movie_info, PluginMovie::poster_url, ''),
+            PluginVodInfo::series => array(array(
+                PluginVodSeriesInfo::name => $caption,
+                PluginVodSeriesInfo::playback_url => make_ts($this->trailer_url),
+                PluginVodSeriesInfo::playback_url_is_stream_url => true,
+            )),
+            PluginVodInfo::initial_series_ndx => 0,
+            PluginVodInfo::buffering_ms => (int)$this->plugin->get_vod_setting(PARAM_BUFFERING_TIME, 1000),
+            PluginVodInfo::initial_position_ms => 0,
+        );
     }
 
     /**
