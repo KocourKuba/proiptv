@@ -407,7 +407,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         $this->plugin->set_vod_rows_mode(false);
         $info = self::get_library_info($this->plugin, $playlist_id);
         // from the TV category list RETURN from the media library comes back to the list, otherwise to the dialog
-        $action = self::make_open_library_action($this->plugin, $playlist_id, $info[PARAM_NAME], !$this->from_tv_groups);
+        $action = self::make_open_library_action($this->plugin, $playlist_id, $info[PARAM_NAME], !$this->from_tv_groups, true);
         if (safe_get_value($action, GuiAction::handler_string_id) === PLUGIN_OPEN_FOLDER_ACTION_ID) {
             return $this->close_dialog_and_run($action);
         }
@@ -647,17 +647,27 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
      * @param string $playlist_id
      * @param string $caption
      * @param bool $from_dialog opened from the media libraries dialog: RETURN from the categories shows it again
+     * @param bool $in_dialog the action is run by the media libraries dialog, it is closed before the folder opens
      * @return array
      */
-    public static function make_open_library_action($plugin, $playlist_id, $caption, $from_dialog = false)
+    public static function make_open_library_action($plugin, $playlist_id, $caption, $from_dialog = false, $in_dialog = false)
     {
         $selected = $plugin->select_vod_playlist($playlist_id);
         $fetched = $selected && $plugin->vod->fetchVodCategories();
 
-        if (!$selected || !$fetched) {
-            return $selected
-                ? Action_Factory::show_title_dialog(TR::t('err_load_vod'), Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST))
-                : Action_Factory::show_title_dialog(TR::t('err_load_vod'), TR::t('err_vod_not_available'));
+        if (!$selected) {
+            return Action_Factory::show_title_dialog(TR::t('err_load_vod'), TR::t('err_vod_not_available'));
+        }
+
+        if (!$fetched) {
+            // the library needs the one-time code: it is asked and the library is opened again
+            $auth_action = $plugin->vod->get_auth_action(
+                Starnet_Vod_Auth_Dialog::make_open_library_post_action($playlist_id, $caption, $from_dialog, $in_dialog));
+            if (!is_null($auth_action)) {
+                return $auth_action;
+            }
+
+            return Action_Factory::show_title_dialog(TR::t('err_load_vod'), Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST));
         }
 
         // the category list url gets the playlist of the selected VOD context

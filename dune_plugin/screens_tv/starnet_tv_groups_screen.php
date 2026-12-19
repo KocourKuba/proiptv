@@ -145,6 +145,12 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
                         return Action_Factory::open_folder();
                     }
 
+                    // the library needs the one-time code: it is asked and the group is opened then
+                    $auth_action = $this->plugin->vod->get_auth_action(Action_Factory::open_folder($user_input->selected_media_url));
+                    if (!is_null($auth_action)) {
+                        return $auth_action;
+                    }
+
                     $has_error = Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST);
                 }
 

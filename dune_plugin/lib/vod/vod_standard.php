@@ -338,6 +338,18 @@ class vod_standard extends Abstract_Vod
     }
 
     /**
+     * The media library could not be loaded because the user has to authorize it first (a one-time code and the like):
+     * the action that asks for it, shown instead of the load error. Null if no authorization is needed.
+     *
+     * @param array|null $post_action run when the authorization succeeded (the library is opened again and the like)
+     * @return array|null
+     */
+    public function get_auth_action($post_action = null)
+    {
+        return null;
+    }
+
+    /**
      * @param string $movie_id
      * @return Movie|null
      */

@@ -117,6 +117,12 @@ class Curl_Wrapper
     private static $http_response_headers = null;
 
     /**
+     * body of the last response that failed with an http error, the error code of an api is there
+     * @var string
+     */
+    private static $error_response = '';
+
+    /**
      * @var Sql_Wrapper
      */
     private static $etag_db;
@@ -197,6 +203,7 @@ class Curl_Wrapper
         self::$http_response_headers = null;
         self::$error_no = 0;
         self::$error_desc = '';
+        self::$error_response = '';
         self::$http_code = 0;
         self::$last_from_cache = false;
         $this->send_headers = array();
@@ -354,6 +361,16 @@ class Curl_Wrapper
     public static function get_http_code()
     {
         return self::$http_code;
+    }
+
+    /**
+     * Body of the last response that failed with an http error (4xx, 5xx), empty otherwise
+     *
+     * @return string
+     */
+    public static function get_error_response()
+    {
+        return self::$error_response;
     }
 
     /**
@@ -561,6 +578,7 @@ class Curl_Wrapper
         self::$http_code = 0;
         self::$error_no = 0;
         self::$error_desc = '';
+        self::$error_response = '';
         self::$http_response_headers = null;
         self::$last_from_cache = false;
 
@@ -746,6 +764,7 @@ class Curl_Wrapper
         if (self::$http_code < 200 || (self::$http_code >= 300 && self::$http_code != 301 && self::$http_code != 304)) {
             hd_debug_print('HTTP request failed (' . http_status_code_with_text(self::$http_code) . ')');
             hd_debug_print('HTTP response: ' . $content);
+            self::$error_response = is_string($content) ? $content : '';
             safe_unlink($tmp_file);
             return false;
         }

@@ -1895,11 +1895,13 @@
       "enable": true,
       "id": "tvteam",
       "class": "tvteam",
+      "vod": "tvteam",
       "name": "TV Team",
       "type": "login",
       "logo": "https://iptv.proiptv.info/res/logo_tvteam.png",
       "provider_url": "https://tv.team/",
       "api_url": "http://{API_DOMAIN_ID}",
+      "vod_api_url": "https://teamplay.city",
       "api_commands": {
         "account_info": "{API}/api/?apiAction=getUserData,getServersGroups,getUserPackages&sessionId={SESSION_ID}",
         "get_servers": "{API}/api/?apiAction=getServersGroups&sessionId={SESSION_ID}",
@@ -1929,6 +1931,12 @@
           "default": {
             "name": "Default",
             "url": "http://{DOMAIN_ID}/pl/11/{TOKEN}/playlist.m3u8"
+          }
+        },
+        "playlists_vod": {
+          "default": {
+            "name": "Default",
+            "url": "{VOD_API}/vod-lab/api"
           }
         },
         "streams": {

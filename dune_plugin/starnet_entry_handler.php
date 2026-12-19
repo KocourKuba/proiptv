@@ -595,6 +595,15 @@ class Starnet_Entry_Handler implements User_Input_Handler
         }
 
         if (!Starnet_Epfs_Handler::store_vod_epf_catalog($playlist_id, $plugin_cookies)) {
+            // the library needs the one-time code: it is asked and the library is reloaded then
+            if ($this->plugin->select_vod_playlist($playlist_id)) {
+                $auth_action = $this->plugin->vod->get_auth_action(User_Input_Handler_Registry::create_action($this,
+                    self::ACTION_RELOAD_VOD_LIBRARY, null, array(PARAM_PLAYLIST_ID => $playlist_id)));
+                if (!is_null($auth_action)) {
+                    return $auth_action;
+                }
+            }
+
             $error = Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST);
             return Action_Factory::show_title_dialog(TR::t('err_load_vod'),
                 empty($error) ? TR::t('err_vod_not_available') : $error);
@@ -834,6 +843,13 @@ class Starnet_Entry_Handler implements User_Input_Handler
 
         // as on entering the VOD: M3U VOD playlist is loaded to its database, providers init their data
         if (!$this->plugin->vod->fetchVodCategories()) {
+            // the library needs the one-time code: it is asked and the movie is started then
+            $auth_action = $this->plugin->vod->get_auth_action(User_Input_Handler_Registry::create_action($this,
+                self::ACTION_PLAY_RECENT, null, array(PARAM_PLAYLIST_ID => $playlist_id, PARAM_MOVIE_ID => $movie_id)));
+            if (!is_null($auth_action)) {
+                return $auth_action;
+            }
+
             return Action_Factory::show_title_dialog(TR::t('err_load_vod'), Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST));
         }
 

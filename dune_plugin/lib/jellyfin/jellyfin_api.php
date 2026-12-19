@@ -66,7 +66,7 @@ class jellyfin_api
         $this->plugin = $plugin;
         $this->deviceId = get_serial_number();
         $this->baseUrl = rtrim($baseUrl, '/');
-        $this->base_auth_string = sprintf('MediaBrowser Client="ProIPTV", Device="dunehd", DeviceId="%s", Version="%s"', $this->deviceId, $appVersion);
+        $this->base_auth_string = sprintf('MediaBrowser Client="Jellyfin Web", Device="dunehd", DeviceId="%s", Version="%s"', $this->deviceId, $appVersion);
         $this->curl_wrapper = $plugin->setup_curl($playlist_id);
     }
 

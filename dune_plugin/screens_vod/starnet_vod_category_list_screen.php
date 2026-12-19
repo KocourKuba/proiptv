@@ -158,6 +158,12 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
                 $error = Dune_Last_Error::get_last_error(LAST_ERROR_VOD_LIST);
                 if (empty($error)) break;
 
+                // the library needs the one-time code (the server rejected the tokens): the list is loaded then
+                $auth_action = $this->plugin->vod->get_auth_action(User_Input_Handler_Registry::create_action($this, ACTION_INVALIDATE));
+                if (!is_null($auth_action)) {
+                    return $auth_action;
+                }
+
                 return Action_Factory::show_title_dialog(TR::t('err_load_playlist'), $error);
 
             case ACTION_INVALIDATE:
