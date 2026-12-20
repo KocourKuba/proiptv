@@ -1,0 +1,2 @@
+# intermediate build tree. The shipped artifact is installed into dune_plugin/bin/webp2jpg by build.ps1.
+build/

@@ -1614,6 +1614,85 @@ function get_ffmpeg_path()
 }
 
 /**
+ * Poster url for the shell. Firmware older than r25 cannot show webp images, so on a Dune box with such
+ * firmware a webp url goes through www/cgi-bin/webp, which converts the image to jpeg with bin/webp2jpg
+ * and caches it. r25 and newer show webp themselves; the ATV app may not run bundled binaries, and its
+ * older versions get no posters (newer app versions exist) - the url stays as is there.
+ *
+ * @param string $url
+ * @return string
+ */
+function get_webp_proxy_url($url)
+{
+    static $use_proxy = null;
+
+    if ($use_proxy === null) {
+        $use_proxy = !is_limited_apk() && !is_r25_or_higher() && file_exists(get_install_path('bin/webp2jpg'));
+        hd_debug_print("webp posters through the converter: " . var_export($use_proxy, true), true);
+    }
+
+    if (!$use_proxy || !preg_match('#^https?://[^?\#]+\.webp(?:[?\#]|$)#i', $url)) {
+        return $url;
+    }
+
+    return get_plugin_cgi_url('webp?' . $url);
+}
+
+/**
+ * Removes the converted posters of www/cgi-bin/webp that were not requested for WEBP_CACHE_MAX_AGE_DAYS
+ * (the cgi refreshes the file time on every hit) and leftovers of interrupted conversions.
+ * Runs at most once a day. After a firmware upgrade to r25 the whole cache goes: r25 shows webp itself.
+ *
+ * @return void
+ */
+function clean_webp_cache()
+{
+    $dir = get_data_path(WEBP_CACHE_SUBDIR);
+    if (!is_dir($dir)) {
+        return;
+    }
+
+    if (is_r25_or_higher()) {
+        hd_debug_print("firmware r25 or newer shows webp itself, remove the webp poster cache: $dir");
+        delete_directory($dir);
+        return;
+    }
+
+    $now = time();
+    $marker = "$dir/.cleaned";
+    if (file_exists($marker) && $now - filemtime($marker) < 86400) {
+        return;
+    }
+    touch($marker);
+
+    $expired = $now - WEBP_CACHE_MAX_AGE_DAYS * 86400;
+    $removed = 0;
+    $left = 0;
+    $handle = opendir($dir);
+    if ($handle === false) {
+        return;
+    }
+    while (($name = readdir($handle)) !== false) {
+        if ($name[0] === '.') continue;
+
+        $path = "$dir/$name";
+        $mtime = filemtime($path);
+        // name.jpg.<pid> is a conversion in progress, older than an hour it was interrupted
+        $is_tmp = substr($name, -4) !== '.jpg';
+        if ($mtime !== false && $mtime < ($is_tmp ? $now - 3600 : $expired)) {
+            if (unlink($path)) {
+                $removed++;
+                continue;
+            }
+        }
+        $left++;
+    }
+    closedir($handle);
+
+    hd_debug_print("webp poster cache: removed $removed, kept $left");
+}
+
+/**
  * Language of the system interface
  *
  * @return string

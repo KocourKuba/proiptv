@@ -5,6 +5,8 @@
 *.sh			text eol=lf
 channels		text eol=lf
 epg				text eol=lf
+delay			text eol=lf
+webp			text eol=lf
 
 *.[cC][mM][dD] text eol=crlf
 *.[bB][aA][tT] text eol=crlf

@@ -858,6 +858,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $this->init_json_cache_dir();
         Epg_Manager_Xmltv::clear_old_epg_files(EPG_CACHE_MAX_AGE_DAYS);
         Epg_Manager_Json::clear_old_epg_files(EPG_CACHE_MAX_AGE_DAYS);
+        clean_webp_cache();
 
         $this->load_epg_json_servers();
         $this->update_all_json_source($this->epg_json_presets, $this->is_json_presets_complete());

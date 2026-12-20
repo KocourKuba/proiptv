@@ -1,18 +1,24 @@
 #!/bin/sh
-thisdir=`dirname $0`
-plugin_root=`builtin cd "$thisdir/../.." && pwd`
-plugin_name=$(basename $plugin_root)
+# Placeholder icon of a channel whose picon is loaded later (delayed picons loading).
+#
+# r25 runs this script through firmware/bin/run_plugin_cgi, r22/r24 httpd runs it directly (then $0 is the
+# bare name); both start it in the plugin's www/cgi-bin folder.
 
-CHANNELS="$FS_PREFIX/tmp/plugins/$plugin_name/delay_cache.json"
+plugin_root=$(pwd -P)
+plugin_root="${plugin_root%/www/cgi-bin}"
+plugin_name="${plugin_root##*/}"
+
 ICON="$plugin_root/icons/delay_channel.png"
-LOG=$FS_PREFIX/tmp/plugins/$plugin_name/delay.log
+LOG="$FS_PREFIX/tmp/plugins/$plugin_name/delay.log"
 
-echo -e "Requested: $QUERY_STRING" >>$LOG
+echo "Requested: $QUERY_STRING" >> "$LOG" 2>/dev/null
 
-if [[ -f $ICON ]]; then
-  size=$(find $ICON -printf "%s")
-  echo -e "Accept-Ranges: bytes\Content-Type: image/png\nContent-Length: $size\n"
-  cat $ICON
+if [ -f "$ICON" ]; then
+    echo "Content-Type: image/png"
+    echo "Content-Length: $(wc -c < "$ICON")"
+    echo
+    cat "$ICON"
 else
-  echo -e "HTTP/1.1 404 Not found"
+    echo "Status: 404 Not Found"
+    echo
 fi

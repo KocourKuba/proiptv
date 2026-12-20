@@ -554,7 +554,7 @@ class vod_tvteam extends vod_standard
     }
 
     /**
-     * The small poster: the big one is 2160x3240
+     * The small poster: the big one is 2160x3240. The server has webp only, older firmware gets a jpeg copy
      *
      * @param array $data
      * @return string
@@ -564,7 +564,7 @@ class vod_tvteam extends vod_standard
         foreach (array('poster_thumb_url', 'poster_url') as $key) {
             $url = safe_get_value($data, $key);
             if (!empty($url)) {
-                return $this->make_absolute_url($url);
+                return get_webp_proxy_url($this->make_absolute_url($url));
             }
         }
 
@@ -658,7 +658,7 @@ class vod_tvteam extends vod_standard
                 foreach (array('episode_poster_thumb_url', 'poster_thumb_url') as $key) {
                     $poster = safe_get_value($episode, $key);
                     if (!empty($poster)) {
-                        $series->poster = $this->make_absolute_url($poster);
+                        $series->poster = get_webp_proxy_url($this->make_absolute_url($poster));
                         break;
                     }
                 }

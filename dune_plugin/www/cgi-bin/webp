@@ -1,0 +1,55 @@
+#!/bin/sh
+# webp poster -> jpeg for firmware older than r25, which cannot show webp images.
+#
+# The plugin gives such posters as <plugin_cgi_url>webp?<source url> (get_webp_proxy_url()); the source url
+# follows the '?' as is, it is already url-encoded. The poster is downloaded with the firmware curl,
+# converted by bin/webp2jpg and kept in plugins_data/<plugin>/webp_cache. A cache hit refreshes the file
+# time; the plugin deletes the files that were not requested for a while (clean_webp_cache()).
+#
+# The shell remembers a poster url that failed and does not ask for it again until it restarts, so an
+# error answer here hides the poster for the session - the download gets one retry.
+#
+# r25 runs this script through firmware/bin/run_plugin_cgi, r22/r24 httpd runs it directly; both start it
+# in the plugin's www/cgi-bin folder.
+
+fail()
+{
+    echo "Status: $1"
+    echo "Content-Type: text/plain"
+    echo
+    echo "$1"
+    exit 0
+}
+
+url="$QUERY_STRING"
+case "$url" in
+    http://*|https://*) ;;
+    *) fail "400 Bad Request" ;;
+esac
+
+plugin_dir=$(pwd -P)
+plugin_dir="${plugin_dir%/www/cgi-bin}"
+cache_dir="${plugin_dir%/plugins/*}/plugins_data/${plugin_dir##*/}/webp_cache"
+[ -d "$cache_dir" ] || mkdir -p "$cache_dir" || fail "500 Internal Server Error"
+
+key=$(echo -n "$url" | md5sum)
+out="$cache_dir/${key%% *}.jpg"
+
+if [ -s "$out" ]; then
+    touch "$out"
+else
+    tmp="$out.$$"
+    "$FS_PREFIX/firmware/bin/curl" -sfL --retry 1 --connect-timeout 10 --max-time 30 --max-filesize 16777216 \
+        --cacert "$FS_PREFIX/firmware/certs/ca-bundle.crt" -A "Mozilla/5.0 (Linux; Android) DuneHD" "$url" \
+        | "$plugin_dir/bin/webp2jpg" > "$tmp" 2>/dev/null
+    if [ -s "$tmp" ]; then
+        mv -f "$tmp" "$out"
+    else
+        rm -f "$tmp"
+        fail "502 Bad Gateway"
+    fi
+fi
+
+echo "Content-Type: image/jpeg"
+echo
+cat "$out"
