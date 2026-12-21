@@ -110,6 +110,11 @@ abstract class Abstract_Controls_Screen extends Abstract_Screen
     {
         hd_debug_print(null, true);
 
+        // a settings screen can be the first call of a fresh php process (opened from the shell's
+        // Setup > Applications right after the plugins were restarted): without the parameters db
+        // every option shows its default value and a change is not saved
+        $this->plugin->init_plugin();
+
         $defs = $this->get_control_defs($media_url, $plugin_cookies);
 
         $folder_view = array(

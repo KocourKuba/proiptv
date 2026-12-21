@@ -246,8 +246,13 @@
             <caption>ProIPTV</caption>
             <icon_url>plugin_file://icons/default_logo.png</icon_url>
             <actions>
+                <!-- through the entry handler like the setup item of the plugin menu: it asks the settings password -->
                 <key_enter>
-                    <type>plugin_open_folder</type>
+                    <type>plugin_handle_user_input</type>
+                    <params>
+                        <handler_id>entry_handler</handler_id>
+                        <control_id>call_plugin_setup</control_id>
+                    </params>
                 </key_enter>
             </actions>
         </entry_point>
