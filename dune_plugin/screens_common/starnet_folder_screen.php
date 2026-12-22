@@ -164,6 +164,12 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
         }
 
         hd_debug_print("File chooser result: $url", true);
+        if (smb_tree::is_smbclient_access() && choose_file_url_to_path($url) === null) {
+            // Android TV: no mounting, a smb location is kept as smb://server/share/path for smbclient
+            $error = '';
+            return self::make_chooser_selected_action($data, smb_tree::chooser_url_to_smb_uri($url, $error), $error);
+        }
+
         $resolve = Action_Factory::resolve_chosen_file($user_input,
             User_Input_Handler_Registry::create_action($this, self::ACTION_CHOOSER_RESOLVED, null,
                 array(self::PARAM_CHOOSER_DATA => $user_input->{self::PARAM_CHOOSER_DATA})));

@@ -5020,7 +5020,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      */
     public static function do_backup_settings($folder_path, $complete = true)
     {
-        $folder_path = get_paved_path($folder_path);
+        // a smb folder of Android TV is not a local path: the archive is copied there by smbclient
+        $remote = smb_tree::is_remote_path($folder_path);
+        $folder_path = $remote ? rtrim($folder_path, '/') : get_paved_path($folder_path);
 
         hd_debug_print("Backup path: $folder_path");
         if ($complete) {
@@ -5077,12 +5079,18 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             }
 
             $backup_path = "$folder_path/$zip_file_name";
-            if ($zip_file !== $backup_path && false === copy($zip_file, $backup_path)) {
+            if ($remote) {
+                if (!smb_tree::smb_upload($zip_file, $backup_path)) {
+                    throw new Exception(TR::load('err_copy__2', $zip_file, $backup_path));
+                }
+            } else if ($zip_file !== $backup_path && false === copy($zip_file, $backup_path)) {
                 throw new Exception(TR::load('err_copy__2', $zip_file, $backup_path));
             }
         } catch (Exception $ex) {
             hd_debug_print(HD::get_storage_size(get_temp_path()));
             print_backtrace_exception($ex);
+            // the archive is not kept in the temp folder after a failed copy (a network folder that is gone)
+            safe_unlink($zip_file);
             return false;
         }
 

@@ -152,6 +152,7 @@ err_load_playlist = 播放列表加载失败!
 err_load_vod = 加载视频点播时出错!
 err_load_xmltv_source = 无法加载 XMLTV 节目单!
 err_mount = 挂载失败:
+err_nfs_not_supported = 此设备不支持 NFS 网络文件夹。请选择 SMB 网络文件夹。
 err_no_epg_in_all_range = 在所有EPG可用范围内，未找到所选时间段的EPG数据
 err_no_epg_json_sources = 未选择任何 EPG 服务器!
 err_no_proiptv_epg_sources = 所选 EPG 源中没有来自 ProIPTV EPG 服务器的源!

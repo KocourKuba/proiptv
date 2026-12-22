@@ -152,6 +152,7 @@ err_load_playlist = Fehler beim Laden der Playlist!
 err_load_vod = Fehler beim Laden des VOD!
 err_load_xmltv_source = XMLTV-Quelle kann nicht geladen werden!
 err_mount = Mount-Fehler:
+err_nfs_not_supported = NFS-Netzwerkordner sind auf diesem Gerät nicht verfügbar. Wählen Sie einen SMB-Netzwerkordner.
 err_no_epg_in_all_range = Keine EPG-Einträge für ausgewählte Zeit im verfügbaren Bereich für alle EPG-Voreinstellungen
 err_no_epg_json_sources = Keine EPG-Server-Quelle ausgewählt!
 err_no_proiptv_epg_sources = Keine der ausgewählten EPG-Quellen stammt vom ProIPTV-EPG-Server!

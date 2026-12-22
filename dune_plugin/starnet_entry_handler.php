@@ -294,7 +294,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
                         PARAM_ACTION_ID => $user_input->{PARAM_ACTION_ID},
                         PARAM_EXTENSION => 'zip',
                         Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => self::ACTION_BACKUP_FOLDER_SELECTED,
-                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                     )
                 );
                 return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('setup_backup_folder_path'));
@@ -1134,7 +1134,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
             array(
                 PARAM_EXTENSION => 'zip',
                 Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => self::ACTION_SAVE_FOLDER_SELECTED,
-                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
             )
         );
         return Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('setup_backup_folder_path'));
@@ -1154,7 +1154,9 @@ class Starnet_Entry_Handler implements User_Input_Handler
         }
 
         $folder = rtrim($folder, '/');
-        if (!is_dir($folder) || !is_writable($folder)) {
+        // a smb folder of Android TV (smbclient): only whether it opens, a failed write is reported by the backup
+        $available = smb_tree::is_remote_path($folder) ? smb_tree::smb_is_dir($folder) : (is_dir($folder) && is_writable($folder));
+        if (!$available) {
             hd_debug_print("Backup folder is not available: $folder");
             return null;
         }
@@ -1199,7 +1201,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
                 PARAM_EXTENSION => 'zip',
                 Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => self::ACTION_RESTORE_FOLDER_SELECTED,
                 Starnet_Folder_Screen::PARAM_CHOOSE_FILE => self::ACTION_RESTORE_FILE_SELECTED,
-                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                 Starnet_Folder_Screen::PARAM_READ_ONLY => true,
             )
         );
@@ -1218,12 +1220,20 @@ class Starnet_Entry_Handler implements User_Input_Handler
         hd_debug_print("Backups folder: $folder");
 
         $folder = rtrim($folder, '/');
-        if (!is_dir($folder)) {
+        if (smb_tree::is_remote_path($folder)) {
+            // a smb folder of Android TV: listed by smbclient
+            $files = smb_tree::smb_list_files($folder, self::BACKUP_FILE_PATTERN);
+            if ($files === false) {
+                return null;
+            }
+        } else if (is_dir($folder)) {
+            $files = glob_dir($folder, self::BACKUP_FILE_PATTERN);
+        } else {
             return null;
         }
 
         $backups = array();
-        foreach (glob_dir($folder, self::BACKUP_FILE_PATTERN) as $file) {
+        foreach ($files as $file) {
             preg_match(self::BACKUP_FILE_PATTERN, basename($file), $m);
             // the date and the time in the name sort as a string, the version decides within the same minute
             $backups["$m[2] $m[3]:$m[4] $m[1]"] = $file;
@@ -1299,7 +1309,10 @@ class Starnet_Entry_Handler implements User_Input_Handler
         $tmp_filename = get_temp_path($name);
         try {
             hd_debug_print("Copy $filename to $tmp_filename");
-            if (!copy($filename, $tmp_filename)) {
+            $copied = smb_tree::is_remote_path($filename)
+                ? smb_tree::smb_download($filename, $tmp_filename)
+                : copy($filename, $tmp_filename);
+            if (!$copied) {
                 throw new Exception(TR::t('err_copy__2', $filename, $tmp_filename));
             }
 

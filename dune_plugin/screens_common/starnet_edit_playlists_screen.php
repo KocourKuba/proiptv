@@ -945,7 +945,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     {
         return Starnet_Folder_Screen::make_callback_media_url_str(static::ID, safe_merge_array($params,
             array(
-                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                 Starnet_Folder_Screen::PARAM_READ_ONLY => true,
                 PARAM_END_ACTION => ACTION_INVALIDATE,
             )
@@ -1331,8 +1331,16 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     {
         $selected_media_url = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
 
-        hd_debug_print('Choosed file: ' . $selected_media_url->{PARAM_FILEPATH}, true);
-        $lines = readlines($selected_media_url->{PARAM_FILEPATH});
+        $file_path = $selected_media_url->{PARAM_FILEPATH};
+        hd_debug_print("Choosed file: $file_path", true);
+        if (smb_tree::is_remote_path($file_path)) {
+            // a smb file of Android TV: read from a local copy
+            $local_path = get_temp_path('smb_text_list.txt');
+            $lines = smb_tree::smb_download($file_path, $local_path) ? readlines($local_path) : false;
+            safe_unlink($local_path);
+        } else {
+            $lines = readlines($file_path);
+        }
         if ($lines === false || (count($lines) === 1 && trim($lines[0]) === '')) {
             return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_empty_file'), $this->make_back_action());
         }
@@ -1422,7 +1430,10 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         hd_debug_print(null, true);
 
         $selected_media_url = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
-        $files = glob_dir($selected_media_url->{PARAM_FILEPATH}, "/\.(" . PLAYLIST_PATTERN . ")$/i");
+        $folder = $selected_media_url->{PARAM_FILEPATH};
+        $pattern = "/\.(" . PLAYLIST_PATTERN . ")$/i";
+        // a smb folder of Android TV: listed by smbclient
+        $files = smb_tree::is_remote_path($folder) ? smb_tree::smb_list_files($folder, $pattern) : glob_dir($folder, $pattern);
         if (empty($files)) {
             return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_no_files'), $this->make_back_action());
         }
@@ -1547,6 +1558,14 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
         $params[PARAM_TYPE] = $type;
         $params[PARAM_URI] = $uri;
         $params[PARAM_PLAYLIST_TYPE] = $pl_type;
+
+        if ($type === PARAM_FILE) {
+            // the current path of the file: the share is mounted, or smbclient makes a local copy (Android TV)
+            $file_path = Default_Dune_Plugin::get_playlist_file_path($params);
+            if ($file_path === false) {
+                throw new Exception(TR::load('err_mount') . " $uri");
+            }
+        }
 
         $tmp_file = get_temp_path($playlist_id);
         HD::fetch_playlist($type === PARAM_FILE ? $file_path : $uri, $tmp_file, $type === PARAM_FILE);

@@ -704,8 +704,8 @@ class Action_Factory
         // r25+ fields, absent in r24 dune_api.php
         if (defined('FileChooserUiParams::with_network_folders')) {
             // the app on Android TV can not mount network shares: the chooser returns them, but they
-            // resolve to an internal /$smb://... url, and NFS exports can not even be entered
-            if (is_limited_apk()) {
+            // resolve to an internal /$smb://... url. With smbclient (r25+) smb folders are copied by the plugin
+            if (is_limited_apk() && !smb_tree::is_smbclient_access()) {
                 $with_network_folders = false;
                 $with_network_browser = false;
             }

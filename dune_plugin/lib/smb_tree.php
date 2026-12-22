@@ -82,6 +82,338 @@ class smb_tree
         return "'" . str_replace("'", "'\\''", (string)$value) . "'";
     }
 
+    ///////////////////////////////////////////////////////////////////////
+    // smbclient access (Android TV app r25+)
+
+    // smbclient (Samba 4) of the Android TV app, in its native library folder $FS_PREFIX/lib
+    const SMBCLIENT_LIB = '/lib/libxxx_smbclient.so';
+    // seconds smbclient waits for the server
+    const SMBCLIENT_TIMEOUT = 20;
+
+    /**
+     * The Android TV app (r25+) can not mount network shares (no root), but has smbclient: the files and
+     * folders of smb network folders are kept as smb://server/share/path uris and copied with it.
+     * NFS has no client there.
+     *
+     * @return bool
+     */
+    public static function is_smbclient_access()
+    {
+        static $supported = null;
+        if ($supported === null) {
+            // php adds FS_PREFIX only to its own folders (/tmp, /config, ...), not to /lib
+            $supported = is_limited_apk() && is_r25_or_higher() && file_exists(getenv('FS_PREFIX') . self::SMBCLIENT_LIB);
+        }
+
+        return $supported;
+    }
+
+    /**
+     * Network folders can be offered in the file chooser: the firmware mounts them, or smbclient copies the files
+     *
+     * @return bool
+     */
+    public static function is_network_chooser_allowed()
+    {
+        return !is_limited_apk() || self::is_smbclient_access();
+    }
+
+    /**
+     * Path of a file or folder on a smb share that is accessed with smbclient (smb://server/share/path)
+     *
+     * @param string $path
+     * @return bool
+     */
+    public static function is_remote_path($path)
+    {
+        return is_string($path) && strncasecmp($path, 'smb://', 6) === 0 && self::is_smbclient_access();
+    }
+
+    /**
+     * @param string $uri smb://[user@]server/share[/path]
+     * @return array|null (server, share, path in the share without the slashes around it)
+     */
+    public static function parse_smb_uri($uri)
+    {
+        if (!preg_match('#^smb://(?:[^@/]*@)?([^/]+)/([^/]+)(?:/(.*))?$#i', $uri, $m)) {
+            return null;
+        }
+
+        return array($m[1], $m[2], isset($m[3]) ? trim($m[3], '/') : '');
+    }
+
+    /**
+     * Network url returned by the file chooser as a smb uri for smbclient: network_folder_id://NF001/path
+     * becomes smb://server/directory/path, smb://user@server/share/path loses the user.
+     *
+     * @param string $url
+     * @param string $error set when the location can not be used (NFS)
+     * @return string|null
+     */
+    public static function chooser_url_to_smb_uri($url, &$error)
+    {
+        $error = '';
+        if (preg_match('#^network_folder_id://([^/]+)(?:/(.*))?$#', $url, $m)) {
+            $rest = isset($m[2]) ? trim($m[2], '/') : '';
+            foreach (self::parse_network_config() as $folder) {
+                if (safe_get_value($folder, 'id') !== $m[1]) continue;
+
+                if ((int)safe_get_value($folder, PARAM_TYPE, -1) !== 0) {
+                    $error = TR::load('err_nfs_not_supported');
+                    return null;
+                }
+
+                $dir = trim(str_replace('\\', '/', safe_get_value($folder, self::PARAM_DIRECTORY, '')), '/');
+                $uri = 'smb://' . safe_get_value($folder, self::PARAM_SERVER, '') . "/$dir";
+                return $rest === '' ? $uri : "$uri/$rest";
+            }
+
+            hd_debug_print("Unknown network folder $m[1]");
+            return null;
+        }
+
+        if (preg_match('#^smb://(?:[^@/]*@)?(.+)$#i', $url, $m)) {
+            return 'smb://' . rtrim($m[1], '/');
+        }
+
+        if (preg_match('#^nfs#i', $url)) {
+            $error = TR::load('err_nfs_not_supported');
+        }
+
+        return null;
+    }
+
+    /**
+     * Login of a share for smbclient: the network folder of the share (its directory may be a subfolder of the
+     * share), then the logins saved by the firmware file browser
+     *
+     * @param string $server
+     * @param string $share
+     * @return array (user, password)
+     */
+    protected static function find_share_credentials($server, $share)
+    {
+        foreach (self::parse_network_config() as $folder) {
+            if ((int)safe_get_value($folder, PARAM_TYPE, -1) !== 0
+                || strcasecmp(safe_get_value($folder, self::PARAM_SERVER, ''), $server) !== 0) continue;
+
+            $dir = explode('/', trim(str_replace('\\', '/', safe_get_value($folder, self::PARAM_DIRECTORY, '')), '/'));
+            if (strcasecmp($dir[0], $share) === 0) {
+                $user = safe_get_value($folder, self::PARAM_USER, '');
+                return array($user === '' ? 'guest' : $user, safe_get_value($folder, self::PARAM_PASSWORD, ''));
+            }
+        }
+
+        return self::find_smb_credentials($server, $share, '');
+    }
+
+    /**
+     * Name or local path as a smbclient command argument. smbclient splits the commands at ';' without looking
+     * at the quotes, so such names (and names with '"') can not be passed.
+     *
+     * @param string $name
+     * @return string|null
+     */
+    protected static function smb_arg($name)
+    {
+        if (strpbrk($name, "\";\r\n") !== false) {
+            hd_debug_print("Name can not be passed to smbclient: $name");
+            return null;
+        }
+
+        return "\"$name\"";
+    }
+
+    /**
+     * Path for the shell and smbclient: the temp and data folders of the plugin already include FS_PREFIX on
+     * Android TV, the php folders such as /tmp or /config do not
+     *
+     * @param string $path
+     * @return string
+     */
+    protected static function shell_path($path)
+    {
+        $prefix = (string)getenv('FS_PREFIX');
+        if ($prefix === '' || strncmp($path, "$prefix/", strlen($prefix) + 1) === 0) {
+            return $path;
+        }
+
+        return $prefix . $path;
+    }
+
+    /**
+     * Runs smbclient commands on a share. The login goes to a temporary file, never to the command line or the log.
+     *
+     * @param string $server
+     * @param string $share
+     * @param string $commands commands separated by ';', names quoted by smb_arg()
+     * @param array $output lines printed by smbclient
+     * @return bool false when smbclient failed or reported an NT_STATUS error (it exits with 0 after a failed get)
+     */
+    protected static function run_smbclient($server, $share, $commands, &$output)
+    {
+        $output = array();
+        $dir = rtrim(get_temp_path('smbclient'), '/');
+        create_path($dir);
+
+        // a command starting with the .so path is refused by the shell of exec() ("cannot execute binary file"),
+        // the same file through a link without .so runs
+        $bin = "$dir/smbclient";
+        if (!is_link($bin)) {
+            shell_exec(sprintf('ln -sf %s %s 2>&1',
+                self::shell_quote(getenv('FS_PREFIX') . self::SMBCLIENT_LIB), self::shell_quote(self::shell_path($bin))));
+        }
+
+        // there is no smb.conf of the app: an empty one keeps the defaults
+        $conf = "$dir/smb.conf";
+        if (!file_exists($conf)) {
+            file_put_contents($conf, '');
+        }
+
+        list($user, $password) = self::find_share_credentials($server, $share);
+        $auth = "$dir/auth_" . posix_getpid();
+        file_put_contents($auth, "username=$user\npassword=$password\n");
+
+        $cmd = sprintf('%s -s %s -A %s -t %d %s -c %s </dev/null 2>&1',
+            self::shell_quote(self::shell_path($bin)), self::shell_quote(self::shell_path($conf)),
+            self::shell_quote(self::shell_path($auth)), self::SMBCLIENT_TIMEOUT,
+            self::shell_quote("//$server/$share"), self::shell_quote($commands));
+        hd_debug_print("smbclient //$server/$share as $user: $commands", true);
+        $rc = 0;
+        exec($cmd, $output, $rc);
+        safe_unlink($auth);
+
+        $ok = ($rc === 0);
+        foreach ($output as $line) {
+            if (strpos($line, 'NT_STATUS_') !== false) {
+                $ok = false;
+                break;
+            }
+        }
+
+        if (!$ok) {
+            hd_debug_print("smbclient //$server/$share failed ($rc): " . implode(' | ', array_slice($output, 0, 5)));
+        }
+
+        return $ok;
+    }
+
+    /**
+     * Copies a file of a share to a local file
+     *
+     * @param string $uri smb://server/share/path
+     * @param string $local_path local path for php
+     * @return bool
+     */
+    public static function smb_download($uri, $local_path)
+    {
+        $parts = self::parse_smb_uri($uri);
+        if ($parts === null || $parts[2] === '') {
+            return false;
+        }
+
+        $src = self::smb_arg($parts[2]);
+        $dst = self::smb_arg(self::shell_path($local_path));
+        if ($src === null || $dst === null) {
+            return false;
+        }
+
+        safe_unlink($local_path);
+        $output = array();
+        $ok = self::run_smbclient($parts[0], $parts[1], "get $src $dst", $output);
+        clearstatcache();
+        return $ok && file_exists($local_path);
+    }
+
+    /**
+     * Copies a local file to a share
+     *
+     * @param string $local_path local path for php
+     * @param string $uri smb://server/share/path of the new file
+     * @return bool
+     */
+    public static function smb_upload($local_path, $uri)
+    {
+        $parts = self::parse_smb_uri($uri);
+        if ($parts === null || $parts[2] === '' || !file_exists($local_path)) {
+            return false;
+        }
+
+        $src = self::smb_arg(self::shell_path($local_path));
+        $dst = self::smb_arg($parts[2]);
+        if ($src === null || $dst === null) {
+            return false;
+        }
+
+        $output = array();
+        return self::run_smbclient($parts[0], $parts[1], "put $src $dst", $output);
+    }
+
+    /**
+     * Folder of a share can be opened
+     *
+     * @param string $uri smb://server/share[/path]
+     * @return bool
+     */
+    public static function smb_is_dir($uri)
+    {
+        $parts = self::parse_smb_uri($uri);
+        if ($parts === null) {
+            return false;
+        }
+
+        $dir = $parts[2] === '' ? '"/"' : self::smb_arg($parts[2]);
+        $output = array();
+        return $dir !== null && self::run_smbclient($parts[0], $parts[1], "cd $dir", $output);
+    }
+
+    /**
+     * Files of a share folder (not its subfolders), like glob_dir()
+     *
+     * @param string $uri smb://server/share[/path] of the folder
+     * @param string|null $pattern regular expression the file name must match
+     * @return array|false smb uris of the files, false when the folder can not be read
+     */
+    public static function smb_list_files($uri, $pattern = null)
+    {
+        $parts = self::parse_smb_uri($uri);
+        if ($parts === null) {
+            return false;
+        }
+
+        $mask = self::smb_arg($parts[2] === '' ? '*' : "$parts[2]/*");
+        if ($mask === null) {
+            return false;
+        }
+
+        $output = array();
+        if (!self::run_smbclient($parts[0], $parts[1], "ls $mask", $output)) {
+            // an empty folder: the mask finds nothing
+            foreach ($output as $line) {
+                if (strpos($line, 'NT_STATUS_NO_SUCH_FILE') !== false) {
+                    return array();
+                }
+            }
+            return false;
+        }
+
+        $base = rtrim($uri, '/');
+        $files = array();
+        foreach ($output as $line) {
+            // "  name   A   1234  Tue Dec 22 23:45:34 2026", D in the attributes is a folder
+            if (!preg_match('/^  (.+?)\s+([A-Z]*)\s+\d+\s+\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4}$/', $line, $m)
+                || strpos($m[2], 'D') !== false) {
+                continue;
+            }
+
+            if ($pattern === null || preg_match($pattern, $m[1])) {
+                $files[] = "$base/$m[1]";
+            }
+        }
+
+        return $files;
+    }
+
     /**
      * Network shares mounted by the firmware network manager (it mounts the network folders, the shares opened
      * in the file chooser and the ones requested with write_request()).
@@ -128,6 +460,22 @@ class smb_tree
      */
     public static function make_network_share($path)
     {
+        if (self::is_remote_path($path)) {
+            $parts = self::parse_smb_uri($path);
+            if ($parts === null) {
+                return null;
+            }
+
+            return array(
+                self::SHARE_TYPE => 'smb',
+                self::SHARE_SERVER => $parts[0],
+                self::SHARE_DIR => $parts[1],
+                self::SHARE_USER => '',
+                self::SHARE_PROTO => '',
+                self::SHARE_PATH => $parts[2],
+            );
+        }
+
         if (!preg_match('#^/tmp/mnt/(?:smb|network)/[^/]+#', $path, $m)) {
             return null;
         }
@@ -212,6 +560,17 @@ class smb_tree
         $server = $share[self::SHARE_SERVER];
         $dir = $share[self::SHARE_DIR];
         $path = $share[self::SHARE_PATH];
+
+        if ($type === 'smb' && self::is_smbclient_access()) {
+            // no mounting: a local copy of the file, made again on every call
+            $uri = self::get_network_share_uri($share);
+            $local_path = get_temp_path('smb_' . hash('crc32b', $uri) . '_' . basename($path));
+            if (!self::smb_download($uri, $local_path)) {
+                hd_debug_print("Failed to copy $uri");
+                return false;
+            }
+            return $local_path;
+        }
 
         $mounts = self::get_network_mounts();
         foreach ($mounts as $mount_path => $mount) {
