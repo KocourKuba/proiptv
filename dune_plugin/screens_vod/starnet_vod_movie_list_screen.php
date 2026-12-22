@@ -284,6 +284,10 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
 
         $movie_id = $movie->id;
 
+        if ($movie->unavailable && ($control_id === ACTION_PLAY_ITEM || $control_id === ACTION_OPEN_FOLDER)) {
+            return Action_Factory::show_title_dialog(TR::t('vod_movie_unavailable'), TR::t('vod_movie_unavailable_msg'));
+        }
+
         switch ($control_id) {
             case ACTION_PLAY_ITEM:
                 $action = self::play_movie($this->plugin, $movie_id, $user_input, $plugin_cookies);
@@ -294,6 +298,10 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
                 return $this->make_open_card_action($movie);
 
             case ACTION_ADD_FAV:
+                if (!$this->is_favorite_toggle_allowed($movie)) {
+                    return null;
+                }
+
                 $is_in_favorites = $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie_id);
                 $opt_type = $is_in_favorites ? PLUGIN_FAVORITES_OP_REMOVE : PLUGIN_FAVORITES_OP_ADD;
                 $this->plugin->change_vod_favorites($opt_type, $movie_id);
@@ -1382,7 +1390,10 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
         // a movie that is already loaded (its screen was opened) is shown in full anyway.
         // M3U VOD has no more info than its movie list, the setting does not apply to it
         $provider = $this->plugin->vod->get_provider();
-        if (!empty($provider) && !Default_Dune_Plugin::is_provider_m3u_vod($provider)
+        if ($short_movie->unavailable) {
+            // the provider does not return it, see Starnet_Vod_Catalog_Screen::make_unavailable_movie()
+            $movie = null;
+        } else if (!empty($provider) && !Default_Dune_Plugin::is_provider_m3u_vod($provider)
             && $this->plugin->get_bool_parameter(PARAM_VOD_NEWUI_FULL_INFO, false)) {
             $movie = $this->plugin->vod->get_loaded_movie($short_movie->id);
         } else {
@@ -1563,6 +1574,16 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
     }
 
     /**
+     * @param Short_Movie $movie
+     * @return bool
+     */
+    protected function is_favorite_toggle_allowed($movie)
+    {
+        // a movie the provider does not return is not added to the favorites, it can only leave them
+        return !$movie->unavailable || $this->plugin->is_channel_in_order(VOD_FAV_GROUP_ID, $movie->id);
+    }
+
+    /**
      * Favorites of the movie in the popup menu: the blue key, with the icon of the key
      *
      * @param string $movie_id
@@ -1614,7 +1635,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             PaneParams::fav_button_red, PaneParams::fav_button_green, PaneParams::fav_button_yellow,
             PaneParams::fav_button_blue,
         );
-        foreach (array('view_full', 'view_compact', 'fav_off', 'filter', 'search') as $name) {
+        foreach (array('view_full', 'view_compact', 'fav_off', 'filter', 'search', 'remove') as $name) {
             $images[] = get_image_path("$name.png");
         }
         foreach (array('menu', 'accent', 'surface', 'hint') as $kind) {

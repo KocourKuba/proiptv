@@ -50,7 +50,8 @@ class Starnet_Vod_Favorites_Screen extends Abstract_Preloaded_Regular_Screen
 
         $remove = User_Input_Handler_Registry::create_action($this, ACTION_ITEM_DELETE, TR::t('delete'));
 
-        $actions[GUI_EVENT_KEY_ENTER] = Action_Factory::open_folder();
+        // a movie the provider does not return has nothing to open, see get_all_folder_items()
+        $actions[GUI_EVENT_KEY_ENTER] = User_Input_Handler_Registry::create_action($this, ACTION_OPEN_FOLDER);
         $actions[GUI_EVENT_KEY_PLAY] = User_Input_Handler_Registry::create_action($this, ACTION_PLAY_ITEM);
         $actions[GUI_EVENT_KEY_CLEAR] = $remove;
         $actions[GUI_EVENT_KEY_RETURN] = User_Input_Handler_Registry::create_action($this, GUI_EVENT_KEY_RETURN);
@@ -74,7 +75,8 @@ class Starnet_Vod_Favorites_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         $parent_media_url = MediaURL::decode($user_input->parent_media_url);
-        $movie_id = MediaURL::decode($user_input->selected_media_url)->movie_id;
+        $selected_url = MediaURL::decode($user_input->selected_media_url);
+        $movie_id = $selected_url->movie_id;
         $sel_ndx = $user_input->sel_ndx;
 
         switch ($user_input->control_id) {
@@ -92,7 +94,19 @@ class Starnet_Vod_Favorites_Screen extends Abstract_Preloaded_Regular_Screen
                     )
                 );
 
+            case ACTION_OPEN_FOLDER:
+                if (isset($selected_url->unavailable)) {
+                    return Action_Factory::show_title_dialog(TR::t('vod_movie_unavailable'), TR::t('vod_movie_unavailable_msg'));
+                }
+
+                $movie = $this->plugin->vod->get_loaded_movie($movie_id);
+                return Action_Factory::open_folder($user_input->selected_media_url, is_null($movie) ? null : $movie->make_movie_caption());
+
             case ACTION_PLAY_ITEM:
+                if (isset($selected_url->unavailable)) {
+                    return Action_Factory::show_title_dialog(TR::t('vod_movie_unavailable'), TR::t('vod_movie_unavailable_msg'));
+                }
+
                 // no series to play: the movie screen tells about it
                 $action = Starnet_Vod_Movie_List_Screen::play_movie($this->plugin, $movie_id, $user_input, $plugin_cookies);
                 return $action === false ? Action_Factory::open_folder() : $action;
@@ -163,7 +177,20 @@ class Starnet_Vod_Favorites_Screen extends Abstract_Preloaded_Regular_Screen
         $items = array();
         foreach ($this->plugin->get_channels_order(VOD_FAV_GROUP_ID) as $movie_id) {
             $movie = $this->plugin->vod->get_loaded_movie($movie_id);
-            if (is_null($movie)) continue;
+            if (is_null($movie)) {
+                // removed by the provider or its request failed: the item stays to be deleted, it opens nothing
+                $items[] = array(
+                    PluginRegularFolderItem::media_url => MediaURL::encode(Vod_Context::add_playlist_id(array(
+                        PARAM_SCREEN_ID => static::ID, PARAM_MOVIE_ID => $movie_id, 'unavailable' => true))),
+                    PluginRegularFolderItem::caption => TR::t('vod_movie_unavailable'),
+                    PluginRegularFolderItem::view_item_params => array(
+                        ViewItemParams::icon_path => 'missing://',
+                        ViewItemParams::item_detailed_info => TR::t('vod_movie_unavailable_msg'),
+                        ViewItemParams::item_caption_color => DEF_LABEL_TEXT_COLOR_GRAY,
+                    )
+                );
+                continue;
+            }
 
             $movie_info = $movie->get_movie_info();
             $items[] = array(

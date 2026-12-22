@@ -52,6 +52,14 @@ class Short_Movie
     public $info;
 
     /**
+     * The provider no longer returns the movie of a local group (the history, the favorites, the play list):
+     * its tile is a stub that can only be deleted
+     *
+     * @var bool
+     */
+    public $unavailable = false;
+
+    /**
      * @param string $id
      * @param string $name
      * @param string $poster_url

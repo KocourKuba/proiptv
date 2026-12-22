@@ -650,7 +650,7 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
                 array(LIST_IDX => VOD_SEARCH_GROUP_ID));
         }
 
-        if (!is_null($movie)) {
+        if (!is_null($movie) && $this->is_favorite_toggle_allowed($movie)) {
             $key_items[] = $this->make_favorite_menu_item($movie->id);
         }
 
@@ -1010,13 +1010,30 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             }
 
             $movie = $this->plugin->vod->get_loaded_movie($movie_id);
-            if (is_null($movie)) continue;
+            if (is_null($movie)) {
+                // removed by the provider or its request failed: a stub keeps the place, it can be deleted from the group
+                $movies[] = self::make_unavailable_movie($movie_id);
+                continue;
+            }
 
             $info = $movie->get_movie_info();
             $movies[] = new Short_Movie($movie_id, $info[PluginMovie::name], $info[PluginMovie::poster_url]);
         }
 
         return $movies;
+    }
+
+    /**
+     * A movie of a local group the provider does not return
+     *
+     * @param string $movie_id
+     * @return Short_Movie
+     */
+    public static function make_unavailable_movie($movie_id)
+    {
+        $movie = new Short_Movie($movie_id, TR::load('vod_movie_unavailable'), '', '|' . TR::load('vod_movie_unavailable_msg'));
+        $movie->unavailable = true;
+        return $movie;
     }
 
     /**
@@ -1335,7 +1352,8 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             return array();
         }
 
-        $hints = array($this->get_play_key_hint(), $this->get_view_key_hint());
+        // a movie the provider does not return cannot be played, only deleted
+        $hints = $movie->unavailable ? array($this->get_view_key_hint()) : array($this->get_play_key_hint(), $this->get_view_key_hint());
         if ($this->info_row_group === VOD_HISTORY_GROUP_ID) {
             $hints[] = array(PaneParams::fav_button_green, get_image_path('remove.png'), '');
         } else if ($this->is_filter_supported()) {
@@ -1345,7 +1363,9 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
         if ($this->is_search_supported()) {
             $hints[] = array(PaneParams::fav_button_yellow, get_image_path('search.png'), '');
         }
-        $hints[] = $this->get_favorite_key_hint($movie);
+        if ($this->is_favorite_toggle_allowed($movie)) {
+            $hints[] = $this->get_favorite_key_hint($movie);
+        }
 
         return $hints;
     }
