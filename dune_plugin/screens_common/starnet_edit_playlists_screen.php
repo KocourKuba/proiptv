@@ -212,7 +212,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
             case GUI_EVENT_KEY_RETURN:
             case GUI_EVENT_KEY_TOP_MENU:
-                return $this->make_close_action();
+                return $this->make_close_action($plugin_cookies);
 
             case ACTION_INVALIDATE:
                 // back to the dialog from a flow that closed it or from a dialog over it
@@ -538,11 +538,13 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
-     * Closes the dialog; the caller is reloaded when the active playlist was changed
+     * Closes the dialog; the caller is reloaded when the active playlist was changed. Otherwise the media library
+     * tabs of the top menu are written again: a provider playlist renamed or added here changes them
      *
+     * @param object $plugin_cookies
      * @return array
      */
-    protected function make_close_action()
+    protected function make_close_action(&$plugin_cookies)
     {
         $post_action = null;
         if ($this->force_parent_reload) {
@@ -554,6 +556,11 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                 $this->plugin->reset_channels();
                 $post_action = User_Input_Handler_Registry::create_screen_action($source_window, $end_action);
             }
+        }
+
+        if ($post_action === null) {
+            // the reload of the caller rebuilds the tabs itself (Action_Factory::invalidate_epfs_folders())
+            $post_action = Starnet_Epfs_Handler::take_vod_strip_reload_action($plugin_cookies);
         }
 
         return $this->close_dialog_and_run($post_action);
@@ -638,7 +645,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             $this->force_parent_reload = true;
         }
 
-        return $this->make_close_action();
+        return $this->make_close_action($plugin_cookies);
     }
 
     /**

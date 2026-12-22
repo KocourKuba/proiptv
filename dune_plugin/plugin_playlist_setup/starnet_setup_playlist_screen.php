@@ -165,7 +165,9 @@ class Starnet_Setup_Playlist_Screen extends Abstract_Controls_Screen
 
             case CONTROL_EDIT_NAME:
                 $this->plugin->set_playlist_parameter($playlist_id, PARAM_NAME, $user_input->{CONTROL_EDIT_NAME});
-                break;
+                // the media library tabs of the top menu are captioned with the playlist names: the shell reads them again
+                return Starnet_Epfs_Handler::take_vod_strip_reload_action($plugin_cookies,
+                    Action_Factory::reset_controls($this->do_get_control_defs($parent_media_url), null, $sel_ndx));
 
             case self::CONTROL_EDIT_PROVIDER_SETTINGS:
                 return Action_Factory::open_folder(
