@@ -1,4 +1,14 @@
-### Version 10.0.2053
+### Version 10.0.2064
+- Media libraries, firmware r25 and newer: "Show settings" moved from the menu of the TV tab to the menu of the media library tabs.
+- Media library, firmware r25 and newer: the movie card has a "Trailer" button when the media library gives a trailer (TV Team, Torrent TV).
+- TV Team: the media library is supported, at the first opening it asks for a one-time code from the personal account; firmware before r25 shows its posters too, a native webp -> jpg converter is added (not the ATV app).
+- Media libraries, firmware r25 and newer: a renamed playlist kept its old name on the media library tab of the top menu.
+- Folder window, firmware before r25: choosing a backup file restored nothing, and OK on a file while saving settings or adding playlists from a folder closed the window.
+- Plugin settings opened from Setup > Applications did not ask the settings password, and right after the plugins were restarted did not save changes.
+- Media library, firmware and the ATV app before r25: with 'Save movie to Recent' on, starting a movie restarted the shell; the setting is now only on r25 and newer.
+- Mir Kino: the media library did not open, the server refused the plugin's login.
+
+### Version 10.0.2054
 - Playlists: the playlist choice opens as a dialog with key hints, a popup menu and pages (P+/P−); the active playlist has a check mark, LEFT/RIGHT move a playlist.
 - ProIPTV media libraries (classic view): the media library choice opens as a dialog like the playlists.
 - TV, classic view: the new interface setting "Show all Media Libraries" adds the All Media Libraries category.
