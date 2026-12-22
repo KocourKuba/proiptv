@@ -557,20 +557,14 @@ class Starnet_Entry_Handler implements User_Input_Handler
     }
 
     /**
-     * "Refresh media library playlist" for the own media library of the strip, the name of the media library
-     * (as in the strip) for a library of another playlist
+     * "Refresh media library playlist" with the full name of the media library (playlist and provider)
      *
      * @param string $playlist_id
      * @return array
      */
     private function vod_library_reload_menu_item($playlist_id)
     {
-        if ($playlist_id === (string)$this->plugin->get_active_playlist_id()) {
-            $title = TR::t('playlist_vod_reload');
-        } else {
-            $title = TR::t('playlist_vod_name_msg__1', Starnet_Epfs_Handler::get_vod_library_caption($playlist_id));
-        }
-
+        $title = TR::t('playlist_vod_name_msg__1', Starnet_Epfs_Handler::get_vod_library_full_name($playlist_id));
         return User_Input_Handler_Registry::create_popup_item($this, self::ACTION_RELOAD_VOD_LIBRARY, $title,
             'refresh.png', array(PARAM_PLAYLIST_ID => $playlist_id));
     }

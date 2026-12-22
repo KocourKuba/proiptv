@@ -961,6 +961,18 @@ class Starnet_Epfs_Handler
     }
 
     /**
+     * Full name of a media library: the name of its playlist and its provider, as in the media libraries dialog
+     *
+     * @param string $playlist_id
+     * @return string
+     */
+    public static function get_vod_library_full_name($playlist_id)
+    {
+        $library = self::get_vod_library_info($playlist_id);
+        return $library[PARAM_NAME];
+    }
+
+    /**
      * The epfs of the media libraries that are not in the strip anymore, and the stub markers of the earlier
      * versions: the stub is told by the content of the file now, see is_vod_epf_stub_file()
      *
