@@ -903,38 +903,42 @@ class Starnet_Epfs_Handler
         $group = self::get_vod_topmenu_group();
         $items = array();
         $tv_pos = 0;
-        foreach ($config['rows_menu_items'] as $menu_item) {
-            if (safe_get_value($menu_item, 'type') === 'group' && safe_get_value($menu_item, 'name') === $group) {
+        foreach ($config->rows_menu_items as $menu_item) {
+            if (isset($menu_item->type, $menu_item->name) && $menu_item->type === 'group' && $menu_item->name === $group) {
                 continue;
             }
             $items[] = $menu_item;
-            if (safe_get_value($menu_item, 'epf_id') === 'tv') {
+            // the TV item of the shell, not an item of another plugin with the same epf_id (Melange: melange/tv)
+            if (isset($menu_item->name, $menu_item->epf_id) && $menu_item->name === 'shell_ext' && $menu_item->epf_id === 'tv') {
                 $tv_pos = count($items);
             }
         }
 
         if (!is_null($item)) {
-            array_splice($items, $tv_pos, 0, array($item));
+            array_splice($items, $tv_pos, 0, array((object)$item));
         }
 
-        if ($exists && $items === $config['rows_menu_items']) {
+        // the same objects in the same order: nothing to change
+        if ($exists && $items === $config->rows_menu_items) {
             return false;
         }
 
         // the file is only rewritten, never removed: it is shared with other plugins (e.g. Melange keeps its items
         // there), even when it is left equal to the firmware one
-        $config['rows_menu_items'] = $items;
+        $config->rows_menu_items = $items;
         return self::write_file_if_changed($path, json_format_readable($config));
     }
 
     /**
+     * Decoded into objects, not arrays: an empty object {} of another plugin's item must stay {}, not become []
+     *
      * @param string $path
-     * @return array|null the decoded top menu, null when the file is missing or has no items
+     * @return stdClass|null the decoded top menu, null when the file is missing or has no items
      */
     private static function read_menu_config($path)
     {
-        $config = json_decode((string)@file_get_contents($path), true);
-        if (!isset($config['rows_menu_items']) || !is_array($config['rows_menu_items'])) {
+        $config = json_decode((string)@file_get_contents($path));
+        if (!is_object($config) || !isset($config->rows_menu_items) || !is_array($config->rows_menu_items)) {
             hd_debug_print("the top menu of the shell is not readable: $path");
             return null;
         }
