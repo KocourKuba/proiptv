@@ -570,8 +570,10 @@ class Movie extends Json_Serializer implements User_Input_Handler
         hd_debug_print("default audio: $def_a_variant", true);
         $counter = 0; // series index. Not the same as the key of series list
         $initial_start_array = array();
-        // the firmware player keeps the watch history of the box by these fields, the play list of movies has no single movie to continue
-        $in_box_history = $media_url->screen_id !== Starnet_Vod_List_Screen::ID && !empty($this->playlist_id)
+        // the firmware player keeps the watch history of the box by these fields, the play list of movies has no single movie to continue.
+        // Only r25+: any recent_* field kills the shell on r22 and the r24 app as soon as playback starts
+        $in_box_history = is_r25_or_higher()
+            && $media_url->screen_id !== Starnet_Vod_List_Screen::ID && !empty($this->playlist_id)
             && $this->plugin->get_bool_parameter(PARAM_VOD_SAVE_RECENT, false);
         $history_group = get_plugin_name() . ":$this->playlist_id:$this->id";
         foreach ($this->series_list as $series) {

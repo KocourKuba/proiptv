@@ -83,10 +83,12 @@ class Starnet_Setup_Plugin_Interface_Screen extends Abstract_Controls_Screen
             TR::t('setup_playlist_first'), SwitchOnOff::translate($playlist_first), SwitchOnOff::to_image($playlist_first));
 
         //////////////////////////////////////
-        // movies get to the watch history of the box ("Recent")
-        $save_recent = $this->plugin->get_parameter(PARAM_VOD_SAVE_RECENT, SwitchOnOff::off);
-        Control_Factory::add_image_button($defs, $this, PARAM_VOD_SAVE_RECENT,
-            TR::t('setup_vod_save_recent'), SwitchOnOff::translate($save_recent), SwitchOnOff::to_image($save_recent));
+        // movies get to the watch history of the box ("Recent"); r22 and the r24 app kill the shell on such a vod_play
+        if (is_r25_or_higher()) {
+            $save_recent = $this->plugin->get_parameter(PARAM_VOD_SAVE_RECENT, SwitchOnOff::off);
+            Control_Factory::add_image_button($defs, $this, PARAM_VOD_SAVE_RECENT,
+                TR::t('setup_vod_save_recent'), SwitchOnOff::translate($save_recent), SwitchOnOff::to_image($save_recent));
+        }
 
         //////////////////////////////////////
         // the media library category of the classic TV screen opens the media libraries of all playlists
