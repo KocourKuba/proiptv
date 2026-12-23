@@ -62,6 +62,7 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
     const KEY_YELLOW_ICON = 'gui_skin://special_icons/controls_button_yellow.aai';
     const KEY_BLUE_ICON = 'gui_skin://special_icons/controls_button_blue.aai';
     const KEY_CLEAR_ICON = 'gui_skin://special_icons/controls_button_clear.aai';
+    const KEY_POPUP_ICON = 'gui_skin://special_icons/controls_button_pop_up.aai';
     const KEY_P_MINUS_ICON = 'gui_skin://special_icons/controls_button_p_minus.aai';
     const KEY_P_PLUS_ICON = 'gui_skin://special_icons/controls_button_p_plus.aai';
 
@@ -400,12 +401,13 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
                 $missing = self::QUERIES_PER_PAGE - min(self::QUERIES_PER_PAGE, count($queries) - $page * self::QUERIES_PER_PAGE);
             }
             Control_Factory::add_vgap($defs, 20 + $missing * self::DLG_ROW_STEP);
-            // the arrows that move a query with a word, edit by an icon, delete by a word
+            // the arrows that move a query, edit, the popup menu and delete: icons only
             Control_Factory::add_smart_label($defs, self::make_key_hints(array(
-                array(null, get_image_path('arrow_left_btn.png'), 'up'),
-                array(null, get_image_path('arrow_right_btn.png'), 'down'),
+                array(null, array(get_image_path('arrow_left_btn.png'), get_image_path('arrow_up.png')), null),
+                array(null, array(get_image_path('arrow_right_btn.png'), get_image_path('arrow_down.png')), null),
                 array(self::KEY_BLUE_ICON, get_image_path('edit.png'), null),
-                array(self::KEY_CLEAR_ICON, null, 'delete'),
+                array(self::KEY_POPUP_ICON, null, null),
+                array(self::KEY_CLEAR_ICON, null, null),
             ), $page, $pages));
         }
 
@@ -416,8 +418,8 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
      * Smart label markup of the key hints below a list of buttons, the page number at the end when there are
      * several pages. Also used by the playlists dialog (Starnet_Edit_Playlists_Screen)
      *
-     * @param array $hints array(key icon or null, picture of the key or the action or null,
-     *                     translation key of its word or null); the picture and the word can be shown together
+     * @param array $hints array(key icon or null, picture (or array of pictures) of the key or the action or null,
+     *                     translation key of its word or null); the pictures and the word can be shown together
      * @param int $page
      * @param int $pages
      * @return string
@@ -427,18 +429,19 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
         $text = '';
         foreach ($hints as $hint) {
             $text .= $text === '' ? '' : '<gap width="30"/>';
+            $items = array();
             if ($hint[0] !== null) {
-                $text .= "<icon dy=\"-6\">$hint[0]</icon><gap width=\"10\"/>";
+                $items[] = "<icon dy=\"-6\">$hint[0]</icon>";
             }
-            if ($hint[1] !== null) {
-                $text .= "<icon width=\"32\" height=\"32\" dy=\"0\">$hint[1]</icon>";
+            foreach ($hint[1] === null ? array() : (array)$hint[1] as $picture) {
+                $items[] = "<icon width=\"32\" height=\"32\" dy=\"0\">$picture</icon>";
             }
             if ($hint[2] !== null) {
                 // translated by the plugin: r22 translates a %tr% marker but lays out the width of the marker itself,
                 // the items after it move right and the page number is cut at the edge of the dialog
-                $word = htmlspecialchars(TR::load($hint[2]), ENT_QUOTES, 'UTF-8');
-                $text .= ($hint[1] !== null ? '<gap width="10"/>' : '') . '<text size="small">' . $word . '</text>';
+                $items[] = '<text size="small">' . htmlspecialchars(TR::load($hint[2]), ENT_QUOTES, 'UTF-8') . '</text>';
             }
+            $text .= implode('<gap width="10"/>', $items);
         }
         if ($pages > 1) {
             $text .= '<gap width="30"/><icon dy="-6">' . self::KEY_P_PLUS_ICON . '</icon><gap width="6"/>'

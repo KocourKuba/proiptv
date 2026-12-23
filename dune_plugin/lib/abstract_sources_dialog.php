@@ -26,6 +26,7 @@
 
 require_once 'lib/user_input_handler.php';
 require_once 'lib/user_input_handler_registry.php';
+require_once 'screens_vod/starnet_vod_search_screen.php';
 
 /**
  * Dialog with the list of the EPG sources (XMLTV or the Internet EPG servers) of the active playlist, it replaces the
@@ -65,8 +66,6 @@ abstract class Abstract_Sources_Dialog implements User_Input_Handler
     const KEY_GREEN_ICON = 'gui_skin://special_icons/controls_button_green.aai';
     const KEY_YELLOW_ICON = 'gui_skin://special_icons/controls_button_yellow.aai';
     const KEY_BLUE_ICON = 'gui_skin://special_icons/controls_button_blue.aai';
-    const KEY_P_MINUS_ICON = 'gui_skin://special_icons/controls_button_p_minus.aai';
-    const KEY_P_PLUS_ICON = 'gui_skin://special_icons/controls_button_p_plus.aai';
 
     /**
      * @var Default_Dune_Plugin
@@ -635,27 +634,13 @@ abstract class Abstract_Sources_Dialog implements User_Input_Handler
         }
         Control_Factory::add_vgap($defs, 20 + $missing * self::DLG_ROW_STEP);
 
-        // the arrows that move a source, then the color keys; the popup menu has the same actions
-        $text = '';
-        foreach (array(
-                     array(null, 'arrow_left_btn.png', 'up'),
-                     array(null, 'arrow_right_btn.png', 'down'),
-                     array(self::KEY_BLUE_ICON, 'edit.png', null)) as $hint) {
-            $text .= $text === '' ? '' : '<gap width="30"/>';
-            if ($hint[0] !== null) {
-                $text .= "<icon dy=\"-6\">$hint[0]</icon><gap width=\"10\"/>";
-            }
-            $text .= '<icon width="32" height="32" dy="0">' . get_image_path($hint[1]) . '</icon>';
-            if ($hint[2] !== null) {
-                $text .= '<gap width="10"/><text size="small">' . TR::t($hint[2]) . '</text>';
-            }
-        }
-        if ($pages > 1) {
-            $text .= '<gap width="30"/><icon dy="-6">' . self::KEY_P_PLUS_ICON . '</icon><gap width="6"/>'
-                . '<icon dy="-6">' . self::KEY_P_MINUS_ICON . '</icon><gap width="10"/>'
-                . '<text size="small">' . ($page + 1) . '/' . $pages . '</text>';
-        }
-        Control_Factory::add_smart_label($defs, $text);
+        // the arrows that move a source, the blue key and the popup menu: icons only, the same as the playlists dialog
+        Control_Factory::add_smart_label($defs, Starnet_Vod_Search_Screen::make_key_hints(array(
+            array(null, array(get_image_path('arrow_left_btn.png'), get_image_path('arrow_up.png')), null),
+            array(null, array(get_image_path('arrow_right_btn.png'), get_image_path('arrow_down.png')), null),
+            array(self::KEY_BLUE_ICON, get_image_path('edit.png'), null),
+            array(Starnet_Vod_Search_Screen::KEY_POPUP_ICON, null, null),
+        ), $page, $pages));
 
         return $defs;
     }
