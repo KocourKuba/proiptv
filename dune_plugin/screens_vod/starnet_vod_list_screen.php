@@ -261,7 +261,7 @@ class Starnet_Vod_List_Screen extends Abstract_Preloaded_Regular_Screen
      */
     protected function create_popup_menu()
     {
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_WATCHED, TR::t('vod_screen_viewed_not_viewed'), 'hide.png');
+        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_WATCHED, TR::t('vod_screen_viewed_not_viewed'), 'eye_hide.png');
 
         $menu_items[] = Control_Factory::menu_separator();
 

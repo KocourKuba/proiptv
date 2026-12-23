@@ -46,6 +46,10 @@ class Starnet_Tv_Epg_Info extends Abstract_Screen
     const ACTION_CLOSE = 'epg_info_close';
 
     const RED_BUTTON_IMAGE = 'gui_skin://special_icons/controls_button_red.aai';
+    const SELECT_BUTTON_IMAGE = 'gui_skin://special_icons/controls_button_select.aai';
+    const ENTER_BUTTON_IMAGE = 'gui_skin://special_icons/controls_button_enter.aai';
+    const P_MINUS_BUTTON_IMAGE = 'gui_skin://special_icons/controls_button_p_minus.aai';
+    const P_PLUS_BUTTON_IMAGE = 'gui_skin://special_icons/controls_button_p_plus.aai';
 
     // ids of the panels changed while the screen is shown
     const PANE_HEADER = 'epg_header';
@@ -1002,13 +1006,13 @@ class Starnet_Tv_Epg_Info extends Abstract_Screen
         }
 
         // all ratings in one row: each rating is docked left of the rest, a gap separates it from the next icon
-        $ratings = array(PluginTvExtEpgProgram::imdb_rating => array('imdb.png', 78), PluginTvExtEpgProgram::kp_rating => array('kp.png', 37));
+        $ratings = array(PluginTvExtEpgProgram::imdb_rating => array(SKIN_IMDB_ICON, 78), PluginTvExtEpgProgram::kp_rating => array('kp.png', 37));
         $items = array();
         foreach ($ratings as $key => $icon) {
             $value = self::ext_value($ext, $key);
             if ($value === '') continue;
 
-            $image = GComps_Factory::get_image_def(GComp_Geom::center($icon[1], 37), null, get_image_path($icon[0]), true);
+            $image = GComps_Factory::get_image_def(GComp_Geom::center($icon[1], 37), null, strpos($icon[0], '://') === false ? get_image_path($icon[0]) : $icon[0], true);
             $items[] = array(
                 GComps_Factory::get_panel_def(null, GComp_Geom::left(), self::margin_right(10), array($image)),
                 self::text(GComp_Geom::center(), $value, self::COLOR_VALUE),
@@ -1091,14 +1095,14 @@ class Starnet_Tv_Epg_Info extends Abstract_Screen
     protected function get_help_defs()
     {
         $items = array();
-        $tech_info_btn = self::get_tech_info_key() === GUI_EVENT_KEY_A_RED ? self::RED_BUTTON_IMAGE : 'select_btn.png';
+        $tech_info_btn = self::get_tech_info_key() === GUI_EVENT_KEY_A_RED ? self::RED_BUTTON_IMAGE : self::SELECT_BUTTON_IMAGE;
 
         if ($this->show_tech_info) {
             $items[] = array(array($tech_info_btn), rtrim(sys_tr('osd_epg_label_about_program', 'TV programme'), ': '));
         } else {
             if ($this->program !== null) {
-                $items[] = array(array('arrow_left_btn.png', 'arrow_right_btn.png'),
-                    sys_tr('navigator_action_backward', 'Backward') . ' / ' . sys_tr('navigator_action_forward', 'Forward'));
+                // left/right switch programmes: icons only, without a caption
+                $items[] = array(array('arrow_left_btn.png', 'arrow_right_btn.png'), null);
             }
 
             $is_played = $this->is_played_program();
@@ -1108,8 +1112,8 @@ class Starnet_Tv_Epg_Info extends Abstract_Screen
 
             if ($this->program !== null) {
                 if ($this->can_replay($this->program)) {
-                    $items[] = array(array('enter_btn.png'),
-                        sys_tr('play_from_the_beginning_button', 'Play from the beginning'), self::COLOR_ARCHIVE);
+                    $items[] = array(array(self::ENTER_BUTTON_IMAGE),
+                        TR::load('from_beginning'), self::COLOR_ARCHIVE);
                 }
 
                 $is_future = $this->program[PluginTvEpgProgram::start_tm_sec] > time();
@@ -1118,7 +1122,7 @@ class Starnet_Tv_Epg_Info extends Abstract_Screen
                         rtrim(sys_tr('osd_epg_current_program', 'Current program'), ': '));
                 }
 
-                $items[] = array(array('arrow_up_btn.png', 'arrow_down_btn.png', 'page_minus_btn.png', 'page_plus_btn.png'),
+                $items[] = array(array('arrow_up_btn.png', 'arrow_down_btn.png', self::P_MINUS_BUTTON_IMAGE, self::P_PLUS_BUTTON_IMAGE),
                     sys_tr('controls_button_scroll', 'Scroll'));
             }
         }
@@ -1133,6 +1137,8 @@ class Starnet_Tv_Epg_Info extends Abstract_Screen
                     : GComp_Geom::place_next_right_align_center(-1, -1, $gap), null,
                     strpos($button, '://') === false ? get_image_path($button) : $button);
             }
+
+            if ($item[1] === null) continue;
 
             $color = isset($item[2]) ? $item[2] : self::COLOR_SILVER;
             $defs[] = self::text(GComp_Geom::place_next_right_align_center(-1, -1, 12), $item[1], $color, self::SMALL_TEXT_SIZE);

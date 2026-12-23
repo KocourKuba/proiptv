@@ -361,7 +361,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         Control_Factory::add_vgap($defs, 10);
         if ($count === 0) {
             Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_SETUP,
-                Starnet_Vod_Search_Screen::make_button_caption(TR::t('vod_libraries_setup'), get_image_path('settings.png')),
+                Starnet_Vod_Search_Screen::make_button_caption(TR::t('vod_libraries_setup'), SKIN_SETUP_ICON),
                 null, Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
             return $defs;
         }
@@ -383,7 +383,7 @@ class Starnet_Vod_Libraries_Screen extends Abstract_Preloaded_Regular_Screen
         }
         Control_Factory::add_vgap($defs, 20 + $missing * Starnet_Vod_Search_Screen::DLG_ROW_STEP);
         Control_Factory::add_smart_label($defs, Starnet_Vod_Search_Screen::make_key_hints(array(
-            array(Starnet_Vod_Search_Screen::KEY_BLUE_ICON, get_image_path('settings.png'), null),
+            array(Starnet_Vod_Search_Screen::KEY_BLUE_ICON, SKIN_SETUP_ICON, null),
         ), $page, $pages));
 
         return $defs;

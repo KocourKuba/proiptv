@@ -171,7 +171,7 @@ class Starnet_Xmltv_Sources_Dialog extends Abstract_Sources_Dialog
                 TR::t('xmltv_info_dlg'), 'info.png', $params);
             $menu_items[] = Control_Factory::menu_separator();
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_INDEX_EPG,
-                TR::t('entry_index_epg'), 'settings.png', $params);
+                TR::t('entry_index_epg'), SKIN_SETUP_ICON, $params);
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_CLEAR_CACHE,
                 TR::t('entry_epg_cache_clear_menu'), 'brush.png', $params);
         }

@@ -1659,7 +1659,7 @@ class Dune_Default_Sqlite_Engine
                 $group_table_name = self::get_table_name($group_id);
 
                 if ($disabled) {
-                    $query .= sprintf(Sql_Wrapper::DELETE_FROM_WHERE, $groups_order_table, COLUMN_GROUP_ID, $q_group_id);
+                    // a hidden group keeps its place in the order: shown again it comes back there
                     $query .= sprintf(Sql_Wrapper::DROP_TABLE_IF_EXISTS, $group_table_name);
                     $query .= sprintf(Sql_Wrapper::UPDATE_SET_INT_WHERE, $channels_info_table,
                         COLUMN_DISABLED, TRUE, COLUMN_GROUP_ID, $q_group_id);
@@ -1843,38 +1843,39 @@ class Dune_Default_Sqlite_Engine
     }
 
     /**
+     * Groups in their order. The order keeps the hidden groups in their places too, they are returned only on request.
+     *
      * @param bool $include_adults
+     * @param bool $include_hidden the hidden groups too, with their COLUMN_DISABLED
      * @return array
      * @noinspection Annotator
      */
-    public function get_groups_by_order($include_adults = true)
+    public function get_groups_by_order($include_adults = true, $include_hidden = false)
     {
-        $where = '';
+        $cond = array();
         if (!$include_adults) {
-            $where = sprintf('WHERE %s=%d', COLUMN_ADULT, FALSE);
+            $cond[] = sprintf('gi.%s=%d', COLUMN_ADULT, FALSE);
         }
+        if (!$include_hidden) {
+            $cond[] = sprintf('gi.%s=%d', COLUMN_DISABLED, FALSE);
+        }
+        $where = empty($cond) ? '' : 'WHERE ' . implode(' AND ', $cond);
 
-        $query = sprintf('SELECT %s, %s, %s, %s FROM %s INNER JOIN %s as ord USING (%s) %s ORDER BY ord.ROWID;',
-            COLUMN_GROUP_ID, COLUMN_TITLE, COLUMN_ICON, COLUMN_ADULT,
+        $query = sprintf('SELECT %s, %s, %s, %s, %s FROM %s AS gi INNER JOIN %s as ord USING (%s) %s ORDER BY ord.ROWID;',
+            COLUMN_GROUP_ID, COLUMN_TITLE, COLUMN_ICON, COLUMN_ADULT, COLUMN_DISABLED,
             self::get_table_name(GROUPS_INFO), self::get_table_name(GROUPS_ORDER), COLUMN_GROUP_ID, $where);
 
         return $this->safe_sql_playlist(SQL_FETCH_ARRAY, $query);
     }
 
     /**
-     * @param bool $include_adults
+     * Ids of all groups of the order: the shown and the hidden ones, the adult ones too
+     *
      * @return array
      */
-    public function get_groups_ids_by_order($include_adults = true)
+    public function get_groups_ids_by_order()
     {
-        if ($include_adults) {
-            $query = sprintf('SELECT %s FROM %s as ord ORDER BY ord.ROWID;', COLUMN_GROUP_ID, self::get_table_name(GROUPS_ORDER));
-        } else {
-            $query = sprintf('SELECT %s FROM %s as ord INNER JOIN %s USING(%s) WHERE %s=%d ORDER BY ord.ROWID;',
-                COLUMN_GROUP_ID, self::get_table_name(GROUPS_ORDER), self::get_table_name(GROUPS_INFO),
-                COLUMN_GROUP_ID, COLUMN_ADULT, FALSE);
-        }
-
+        $query = sprintf('SELECT %s FROM %s as ord ORDER BY ord.ROWID;', COLUMN_GROUP_ID, self::get_table_name(GROUPS_ORDER));
         return $this->safe_sql_playlist(SQL_FETCH_ARRAY, $query, COLUMN_GROUP_ID);
     }
 
@@ -1890,12 +1891,13 @@ class Dune_Default_Sqlite_Engine
         $query = sprintf(self::CREATE_ORDERED_TABLE, $tmp_table, COLUMN_GROUP_ID);
 
         if ($reset) {
+            // the hidden groups are sorted too: they keep a place in the order
             $query .= sprintf('INSERT INTO %s (%s) SELECT %s FROM %s AS pl WHERE %s IN (SELECT %s FROM %s WHERE %s=%d) ORDER BY pl.ROWID;',
                 $tmp_table, COLUMN_GROUP_ID, COLUMN_GROUP_ID, M3uParser::GROUPS_TABLE,
-                COLUMN_GROUP_ID, COLUMN_GROUP_ID, $groups_info_table, COLUMN_DISABLED, FALSE);
+                COLUMN_GROUP_ID, COLUMN_GROUP_ID, $groups_info_table, COLUMN_SPECIAL, FALSE);
         } else {
-            $query .= sprintf('INSERT INTO %s (%s) SELECT %s FROM %s WHERE %s=%d AND %s=%d ORDER BY %s;',
-                $tmp_table, COLUMN_GROUP_ID, COLUMN_GROUP_ID, $groups_info_table, COLUMN_DISABLED, FALSE, COLUMN_SPECIAL, FALSE, COLUMN_TITLE);
+            $query .= sprintf('INSERT INTO %s (%s) SELECT %s FROM %s WHERE %s=%d ORDER BY %s;',
+                $tmp_table, COLUMN_GROUP_ID, COLUMN_GROUP_ID, $groups_info_table, COLUMN_SPECIAL, FALSE, COLUMN_TITLE);
         }
         $query .= sprintf(Sql_Wrapper::DROP_TABLE_IF_EXISTS, $groups_order_table);
         $query .= sprintf(Sql_Wrapper::ALTER_TABLE_RENAME, $tmp_table, self::get_table_name(GROUPS_ORDER));
@@ -2391,11 +2393,12 @@ class Dune_Default_Sqlite_Engine
         $ch_where = sprintf('SELECT COUNT(*) FROM %s WHERE %s=ord.%s AND %s AND %s',
             self::get_table_name(CHANNELS_INFO), COLUMN_GROUP_ID, COLUMN_GROUP_ID, $adult, COLUMN_DISABLED);
 
+        // the order keeps the hidden groups too
         $query = sprintf('SELECT %s, %s, %s, (%s=%d) AS enabled, (%s=%d) AS disabled
                                     FROM %s AS ord
-                                    INNER JOIN %s USING(%s) WHERE %s ORDER BY ord.ROWID;',
+                                    INNER JOIN %s AS gi USING(%s) WHERE gi.%s AND gi.%s=%d ORDER BY ord.ROWID;',
         COLUMN_GROUP_ID, COLUMN_TITLE, COLUMN_ICON, $ch_where, FALSE, $ch_where, TRUE,
-            self::get_table_name(GROUPS_ORDER), self::get_table_name(GROUPS_INFO), COLUMN_GROUP_ID, $adult);
+            self::get_table_name(GROUPS_ORDER), self::get_table_name(GROUPS_INFO), COLUMN_GROUP_ID, $adult, COLUMN_DISABLED, FALSE);
 
         return $this->safe_sql_playlist(SQL_FETCH_ARRAY, $query);
     }

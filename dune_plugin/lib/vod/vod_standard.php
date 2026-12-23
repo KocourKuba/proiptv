@@ -387,7 +387,8 @@ class vod_standard extends Abstract_Vod
         $layout = $this->get_categories_layout();
         $hidden = array_flip($layout['hidden']);
         foreach ($this->arrange_layout_keys(array_map('strval', array_keys($by_key)), $layout['order']) as $key) {
-            $items[] = array('key' => $key, 'caption' => $by_key[$key]->get_caption(), 'hidden' => isset($hidden[$key]));
+            $items[] = array('key' => $key, 'caption' => $by_key[$key]->get_caption(),
+                'icon' => $by_key[$key]->get_icon_path(), 'hidden' => isset($hidden[$key]));
         }
 
         return $items;

@@ -70,7 +70,7 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
 
         $defs = array();
 
-        $setting_icon = get_image_path('settings.png');
+        $setting_icon = SKIN_SETUP_ICON;
         // the playlist being edited, not always the active one
         $playlist_id = isset($media_url->{PARAM_PLAYLIST_ID}) ? $media_url->{PARAM_PLAYLIST_ID} : $this->plugin->get_active_playlist_id();
 

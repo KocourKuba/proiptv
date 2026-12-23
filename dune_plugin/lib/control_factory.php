@@ -257,7 +257,9 @@ class Control_Factory
         );
 
         self::add_vgap($defs, -65);
-        self::add_smart_label($defs, "<gap width=15/><icon dy='-2'>$image</icon><gap width=20/><text dy='-2'>$caption</text>");
+        // an icon of the firmware skin is bigger than the button: it gets the size of the plugin icons
+        $size = strpos($image, 'gui_skin://') === 0 ? " width=64 height=50" : '';
+        self::add_smart_label($defs, "<gap width=15/><icon dy='-2'$size>$image</icon><gap width=20/><text dy='-2'>$caption</text>");
 
         if (isset($add_params[PARAM_RETURN_INDEX])) {
             $add_params[PARAM_RETURN_INDEX] += 2;

@@ -74,7 +74,7 @@ class Starnet_Setup_Playlist_Screen extends Abstract_Controls_Screen
 
         $defs = array();
 
-        $setting_icon = get_image_path('settings.png');
+        $setting_icon = SKIN_SETUP_ICON;
 
         //////////////////////////////////////
         // Plugin name

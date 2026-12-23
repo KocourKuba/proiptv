@@ -62,7 +62,8 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
     const KEY_YELLOW_ICON = 'gui_skin://special_icons/controls_button_yellow.aai';
     const KEY_BLUE_ICON = 'gui_skin://special_icons/controls_button_blue.aai';
     const KEY_CLEAR_ICON = 'gui_skin://special_icons/controls_button_clear.aai';
-    const KEY_POPUP_ICON = 'gui_skin://special_icons/controls_button_pop_up.aai';
+    const KEY_POPUP_ICON = 'gui_skin://special_icons/controls_button_pop_up_icon_only.aai';
+    const KEY_ENTER_ICON = 'gui_skin://special_icons/controls_button_enter.aai';
     const KEY_P_MINUS_ICON = 'gui_skin://special_icons/controls_button_p_minus.aai';
     const KEY_P_PLUS_ICON = 'gui_skin://special_icons/controls_button_p_plus.aai';
 
@@ -422,13 +423,14 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
      *                     translation key of its word or null); the pictures and the word can be shown together
      * @param int $page
      * @param int $pages
+     * @param int $gap gap between the hints, a smaller one fits more hints into the width of the dialog
      * @return string
      */
-    public static function make_key_hints($hints, $page, $pages)
+    public static function make_key_hints($hints, $page, $pages, $gap = 30)
     {
         $text = '';
         foreach ($hints as $hint) {
-            $text .= $text === '' ? '' : '<gap width="30"/>';
+            $text .= $text === '' ? '' : "<gap width=\"$gap\"/>";
             $items = array();
             if ($hint[0] !== null) {
                 $items[] = "<icon dy=\"-6\">$hint[0]</icon>";
@@ -444,7 +446,7 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
             $text .= implode('<gap width="10"/>', $items);
         }
         if ($pages > 1) {
-            $text .= '<gap width="30"/><icon dy="-6">' . self::KEY_P_PLUS_ICON . '</icon><gap width="6"/>'
+            $text .= "<gap width=\"$gap\"/>" . '<icon dy="-6">' . self::KEY_P_PLUS_ICON . '</icon><gap width="6"/>'
                 . '<icon dy="-6">' . self::KEY_P_MINUS_ICON . '</icon><gap width="10"/>'
                 . '<text size="small">' . ($page + 1) . '/' . $pages . '</text>';
         }
@@ -460,9 +462,10 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
      * @param string[] $tail_icons
      * @param bool|string|null $checked an item of a choice: true - the check mark of the chosen one, false - the same
      *        gap for another one, a string - the image of another mark in the column of the check mark
+     * @param int|null $color DEF_LABEL_TEXT_COLOR_xxx of the text, null - the default one
      * @return string
      */
-    public static function make_button_caption($text, $icon = null, $tail_icons = array(), $checked = null)
+    public static function make_button_caption($text, $icon = null, $tail_icons = array(), $checked = null, $color = null)
     {
         // the items of a smart label are aligned by their top: the icons are moved down to the middle of the text
         $caption = '<gap width="10"/>';
@@ -479,7 +482,8 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
             $caption .= '<icon width="40" height="40" dy="4">' . $icon . '</icon><gap width="10"/>';
         }
 
-        $caption .= "<text dy=\"0\">$text</text>";
+        $color_attr = $color === null ? '' : " color=\"$color\"";
+        $caption .= "<text dy=\"0\"$color_attr>$text</text>";
         foreach ($tail_icons as $tail_icon) {
             $caption .= '<gap width="15"/><icon width="32" height="32" dy="8">' . $tail_icon . '</icon>';
         }

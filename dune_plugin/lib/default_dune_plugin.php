@@ -3854,10 +3854,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 break;
 
             case Starnet_Edit_Group_List_Screen::PARAM_EDIT_GROUPS:
-                $ret_action[Starnet_Edit_Group_List_Screen::PARAM_EDIT_LIST] = $action_edit;
-                $new_media_url_str = Starnet_Edit_Group_List_Screen::make_callback_media_url_str($source_screen_id, $ret_action);
-                $title = TR::t('tv_screen_edit_groups');
-                break;
+                // the categories are a dialog over the screen: its end action is run when they were changed
+                return Starnet_Edit_Group_List_Screen::make_show_dialog_action($source_screen_id,
+                    safe_get_value($ret_action, PARAM_END_ACTION, ACTION_INVALIDATE));
 
             case Starnet_Edit_Channel_List_Screen::PARAM_EDIT_CHANNELS:
                 $ret_action[Starnet_Edit_Channel_List_Screen::PARAM_EDIT_LIST] = $action_edit;

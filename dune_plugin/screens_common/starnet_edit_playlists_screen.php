@@ -723,7 +723,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
             Control_Factory::add_smart_label($defs, Starnet_Vod_Search_Screen::make_key_hints(array(
                 array(null, array(get_image_path('arrow_left_btn.png'), get_image_path('arrow_up.png')), null),
                 array(null, array(get_image_path('arrow_right_btn.png'), get_image_path('arrow_down.png')), null),
-                array(Starnet_Vod_Search_Screen::KEY_BLUE_ICON, get_image_path('settings.png'), null),
+                array(Starnet_Vod_Search_Screen::KEY_BLUE_ICON, SKIN_SETUP_ICON, null),
                 array(Starnet_Vod_Search_Screen::KEY_POPUP_ICON, null, null),
                 array(Starnet_Vod_Search_Screen::KEY_CLEAR_ICON, null, null),
             ), $page, $pages));

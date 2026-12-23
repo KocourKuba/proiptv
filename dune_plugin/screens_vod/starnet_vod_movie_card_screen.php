@@ -1851,7 +1851,7 @@ class Starnet_Vod_Movie_Card_Screen extends Abstract_Controls_Screen
             if ($is_rated) {
                 $rating_width = Text_Width::get($rating, self::TEXT_SIZE);
                 $defs[] = GComps_Factory::get_image_def(
-                    GComp_Geom::place_top_left(78, 37, $x + $w - $rating_width - 88, $y + 6), null, get_image_path('imdb.png'), true);
+                    GComp_Geom::place_top_left(78, 37, $x + $w - $rating_width - 88, $y + 6), null, SKIN_IMDB_ICON, true);
             }
             $y = self::add_left_right_line($defs, implode(', ', $values), self::YEAR_COLOR, $is_rated ? $rating : '', $y);
         }

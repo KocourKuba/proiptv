@@ -546,7 +546,7 @@ class Starnet_Entry_Handler implements User_Input_Handler
             Starnet_Vod_Libraries_Screen::ACTION_SHOW_SETUP, TR::t('vod_libraries_setup'), array(PARAM_FROM_TV => 1));
         if (!is_null($action)) {
             $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext($action,
-                TR::t('vod_libraries_setup'), 'settings.png');
+                TR::t('vod_libraries_setup'), SKIN_SETUP_ICON);
         }
 
         // the reload is the last item of the plugin (user's choice). A media library has only its own reload,

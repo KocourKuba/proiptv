@@ -50,7 +50,7 @@ class Starnet_Setup_Plugin_Screen extends Abstract_Controls_Screen
     {
         hd_debug_print(null, true);
 
-        $setting_icon = get_image_path('settings.png');
+        $setting_icon = SKIN_SETUP_ICON;
 
         $defs = array();
 

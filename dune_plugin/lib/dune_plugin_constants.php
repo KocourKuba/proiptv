@@ -178,6 +178,9 @@ const VOD_FILTER_GROUP_CAPTION = 'filters';
 const VOD_FILTER_GROUP_ICON = 'plugin_file://icons/filter_movie_folder.png';
 
 const DEFAULT_GROUP_ICON = 'plugin_file://icons/default_group.png';
+// icons of the firmware skin (r22 and newer)
+const SKIN_SETUP_ICON = 'gui_skin://special_icons/top_section_setup.aai';
+const SKIN_IMDB_ICON = 'gui_skin://special_icons/imdb.png';
 const DEFAULT_CHANNEL_ICON_PATH = 'plugin_file://%proiptv%/icons/default_channel.png';
 const DEFAULT_CHANNEL_ICON_PATH_SQ = 'plugin_file://%proiptv%/icons/default_channel_sq.png';
 

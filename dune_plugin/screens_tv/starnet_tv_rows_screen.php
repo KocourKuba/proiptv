@@ -1884,7 +1884,7 @@ class Starnet_Tv_Rows_Screen extends Abstract_Rows_Screen
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
                 ACTION_EDIT_PLAYLIST_SETTINGS, TR::t('setup_playlist'), 'playlist_settings.png');
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-                ACTION_PLUGIN_SETTINGS, TR::t('entry_setup'), 'settings.png');
+                ACTION_PLUGIN_SETTINGS, TR::t('entry_setup'), SKIN_SETUP_ICON);
 
             $menu_items[] = Control_Factory::menu_separator();
 

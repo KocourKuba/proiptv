@@ -28,9 +28,12 @@ require_once 'lib/user_input_handler_registry.php';
 
 /**
  * Order and visibility of the categories of a media library as a dialog, the same as the playlists dialog
- * (Starnet_Edit_Playlists_Screen): the categories of the current category list variant are buttons, OK on a category
- * shows or hides it, LEFT and RIGHT move it up and down, P+/P- turn the pages, UP/DOWN past the first or the last row
- * of a page turn it too. The popup menu shows all categories or restores the order of the server.
+ * (Starnet_Edit_Playlists_Screen) and the TV categories dialog (Starnet_Edit_Group_List_Screen): the categories of
+ * the current category list variant are buttons with their icons, a hidden category stays in its place marked by an
+ * eye before the icon. OK on a category selects it (the text is yellow) or removes it from the selection; LEFT and
+ * RIGHT move the selection, or the focused category without a selection, by one step; blue hides the selected
+ * categories or shows the hidden ones, CLEAR clears the selection. P+/P- turn the pages, UP/DOWN past the first or
+ * the last row of a page turn it too. The popup menu shows all categories or restores the order of the server.
  * Every change is stored at once (vod_standard::store_categories_layout()); the dialog is shown for a caller
  * (PARAM_SOURCE_WINDOW_ID) whose PARAM_END_ACTION is run when the dialog is closed after a change: the classic list
  * is updated, the catalog is built and saved as its epfs again. The screen has no folder of its own.
@@ -68,6 +71,11 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
      * @var array|null categories of the dialog, see vod_standard::get_categories_layout_items()
      */
     protected $items;
+
+    /**
+     * @var string[] keys of the selected categories
+     */
+    protected $selected_items = array();
 
     ///////////////////////////////////////////////////////////////////////
 
@@ -142,6 +150,7 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
         $this->dlg_context = is_array(safe_get_value($state, 'context')) ? $state['context'] : array();
         $this->dlg_open = (bool)safe_get_value($state, 'open', false);
         $this->force_parent_reload = (bool)safe_get_value($state, 'reload', false);
+        $this->selected_items = is_array(safe_get_value($state, 'selected')) ? $state['selected'] : array();
     }
 
     /**
@@ -153,6 +162,7 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
             'context' => $this->dlg_context,
             'open' => $this->dlg_open,
             'reload' => $this->force_parent_reload,
+            'selected' => $this->selected_items,
         ));
     }
 
@@ -173,6 +183,7 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
             $this->force_parent_reload = false;
             $this->dlg_open = false;
             $this->items = null;
+            $this->selected_items = array();
         }
 
         // the dialog belongs to the media library of its caller, a fresh php process selects it again
@@ -198,7 +209,14 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
         }
 
         if (strpos($control_id, self::CONTROL_CATEGORY) === 0) {
-            return $this->toggle_category((int)substr($control_id, strlen(self::CONTROL_CATEGORY)));
+            // OK on a category: it is selected or removed from the selection
+            $idx = (int)substr($control_id, strlen(self::CONTROL_CATEGORY));
+            if (!isset($this->items[$idx])) {
+                return null;
+            }
+
+            $this->toggle_selected_item($this->items[$idx]['key']);
+            return $this->show_categories_dialog($idx);
         }
 
         switch ($control_id) {
@@ -216,20 +234,11 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
             case ACTION_ITEM_UP:
             case ACTION_ITEM_DOWN:
                 $idx = $this->get_selected_idx($user_input);
-                if ($idx === null) {
-                    return null;
-                }
+                return $idx === null ? null : $this->move_categories($idx, $control_id === ACTION_ITEM_UP);
 
-                $new_idx = $idx + ($control_id === ACTION_ITEM_UP ? -1 : 1);
-                if ($new_idx < 0 || $new_idx >= count($this->items)) {
-                    return null;
-                }
-
-                $item = $this->items[$idx];
-                $this->items[$idx] = $this->items[$new_idx];
-                $this->items[$new_idx] = $item;
-                $this->store_layout();
-                return $this->show_categories_dialog($new_idx);
+            case ACTION_ITEMS_CLEAR:
+                $this->selected_items = array();
+                return $this->show_categories_dialog((int)$this->get_selected_idx($user_input));
 
             case self::ACTION_SHOW_ALL:
                 foreach ($this->items as $idx => $item) {
@@ -312,8 +321,10 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
             GUI_EVENT_KEY_RETURN => GUI_EVENT_KEY_RETURN,
             GUI_EVENT_KEY_TOP_MENU => GUI_EVENT_KEY_TOP_MENU,
             GUI_EVENT_KEY_POPUP_MENU => GUI_EVENT_KEY_POPUP_MENU,
+            GUI_EVENT_KEY_CLEAR => ACTION_ITEMS_CLEAR,
             GUI_EVENT_KEY_LEFT => ACTION_ITEM_UP,
             GUI_EVENT_KEY_RIGHT => ACTION_ITEM_DOWN,
+            GUI_EVENT_KEY_D_BLUE => self::ACTION_TOGGLE,
             GUI_EVENT_KEY_UP => GUI_EVENT_KEY_UP,
             GUI_EVENT_KEY_DOWN => GUI_EVENT_KEY_DOWN,
             GUI_EVENT_KEY_P_PLUS => GUI_EVENT_KEY_P_PLUS,
@@ -367,13 +378,15 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
         $this->force_parent_reload = false;
         $this->dlg_open = false;
         $this->items = null;
+        $this->selected_items = array();
         return Action_Factory::close_dialog_and_run($post_action);
     }
 
     /**
-     * OK on a category: it is shown or hidden
+     * Blue key: the selected categories, or the focused one without a selection, are hidden; if the focused category
+     * is hidden, the hidden ones of them are shown. The categories keep their places.
      *
-     * @param int $idx
+     * @param int $idx focused category
      * @return array|null
      */
     protected function toggle_category($idx)
@@ -382,9 +395,86 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
             return null;
         }
 
-        $this->items[$idx]['hidden'] = !$this->items[$idx]['hidden'];
+        $show = $this->items[$idx]['hidden'];
+        $targets = empty($this->selected_items) ? array($this->items[$idx]['key']) : $this->selected_items;
+        $targets_map = array_flip($targets);
+        $changed = false;
+        foreach ($this->items as $i => $item) {
+            if (isset($targets_map[$item['key']]) && $item['hidden'] === $show) {
+                $this->items[$i]['hidden'] = !$show;
+                $changed = true;
+            }
+        }
+        if (!$changed) {
+            return null;
+        }
+
         $this->store_layout();
         return $this->show_categories_dialog($idx);
+    }
+
+    /**
+     * LEFT/RIGHT: the selected categories, or the focused one without a selection, are moved by one step
+     *
+     * @param int $idx focused category
+     * @param bool $up
+     * @return array|null
+     */
+    protected function move_categories($idx, $up)
+    {
+        $focused = $this->items[$idx]['key'];
+        $selected_map = array_flip($this->selected_items);
+        $moved = array();
+        $rest = array();
+        $top = null;
+        foreach ($this->items as $i => $item) {
+            if (empty($selected_map) ? $i === $idx : isset($selected_map[$item['key']])) {
+                if ($top === null) {
+                    $top = $i;
+                }
+                $moved[] = $item;
+            } else {
+                $rest[] = $item;
+            }
+        }
+        if (empty($moved)) {
+            return null;
+        }
+
+        $pos = $up ? $top - 1 : $top + 1;
+        if ($pos < 0 || $pos > count($rest)) {
+            return null;
+        }
+
+        array_splice($rest, $pos, 0, $moved);
+        $this->items = $rest;
+        $this->store_layout();
+
+        // the focus follows the focused category, the first moved one when the focused one is not moved
+        $focus_key = isset($selected_map[$focused]) || empty($selected_map) ? $focused : $moved[0]['key'];
+        foreach ($this->items as $i => $item) {
+            if ($item['key'] === $focus_key) {
+                return $this->show_categories_dialog($i);
+            }
+        }
+
+        return $this->show_categories_dialog(0);
+    }
+
+    /**
+     * ENTER adds the category to the selection or removes it
+     *
+     * @param string $key
+     * @return void
+     */
+    protected function toggle_selected_item($key)
+    {
+        $pos = array_search_id($key, $this->selected_items);
+        if ($pos !== false) {
+            array_splice($this->selected_items, $pos, 1);
+        } else {
+            $this->selected_items[] = $key;
+        }
     }
 
     /**
@@ -408,8 +498,8 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
     }
 
     /**
-     * Buttons of a page of the dialog: the categories of the page, the check mark before a shown one, the hints of
-     * the keys below
+     * Buttons of a page of the dialog: the categories of the page with their icons, the eye before a hidden one,
+     * the hints of the keys below
      *
      * @param int $page
      * @return array
@@ -420,12 +510,18 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
         $pages = self::get_pages_count($count);
         $page = max(0, min($page, $pages - 1));
 
+        $selected_map = array_flip($this->selected_items);
+        $hidden_mark = get_image_path('eye_hide.png');
         $defs = array();
         Control_Factory::add_vgap($defs, 10);
         foreach (array_slice($this->items, $page * self::CATEGORIES_PER_PAGE, self::CATEGORIES_PER_PAGE, true) as $idx => $item) {
+            // the eye of a hidden category and the gap of a shown one are in the column before the icon
+            $icon = safe_get_value($item, 'icon');
             Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_CATEGORY . $idx,
                 Starnet_Vod_Search_Screen::make_button_caption(htmlspecialchars($item['caption'], ENT_QUOTES, 'UTF-8'),
-                    null, array(), !$item['hidden']),
+                    empty($icon) ? null : htmlspecialchars($icon, ENT_QUOTES, 'UTF-8'), array(),
+                    $item['hidden'] ? $hidden_mark : false,
+                    isset($selected_map[$item['key']]) ? DEF_LABEL_TEXT_COLOR_YELLOW : null),
                 null, Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
         }
 
@@ -438,15 +534,18 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
         Control_Factory::add_smart_label($defs, Starnet_Vod_Search_Screen::make_key_hints(array(
             array(null, array(get_image_path('arrow_left_btn.png'), get_image_path('arrow_up.png')), null),
             array(null, array(get_image_path('arrow_right_btn.png'), get_image_path('arrow_down.png')), null),
-            array(null, null, 'vod_categories_ok_hint'),
+            array(Starnet_Vod_Search_Screen::KEY_ENTER_ICON, null, null),
+            array(Starnet_Vod_Search_Screen::KEY_CLEAR_ICON, null, null),
+            array(Starnet_Vod_Search_Screen::KEY_BLUE_ICON, $hidden_mark, null),
             array(Starnet_Vod_Search_Screen::KEY_POPUP_ICON, null, null),
-        ), $page, $pages));
+        ), $page, $pages, 20));
 
         return $defs;
     }
 
     /**
-     * Popup menu of a category: show or hide it, show all, restore the order of the server
+     * Popup menu of a category: show all, restore the order of the server, clear the selection, then the action of
+     * the blue key
      *
      * @param int $idx
      * @return array
@@ -455,16 +554,22 @@ class Starnet_Vod_Categories_Screen extends Abstract_Preloaded_Regular_Screen
     {
         $params = array(LIST_IDX => $idx);
         $hidden = $this->items[$idx]['hidden'];
-        $menu_items = array();
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, self::ACTION_TOGGLE,
-            TR::t($hidden ? 'restore' : 'hide'), $hidden ? 'check.png' : 'del.png', $params);
-        $menu_items[] = Control_Factory::menu_separator();
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, self::ACTION_SHOW_ALL,
-            TR::t('vod_categories_show_all'), null, $params);
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, self::ACTION_RESET,
+        $other_items = array();
+        $other_items[] = User_Input_Handler_Registry::create_popup_item($this, self::ACTION_SHOW_ALL,
+            TR::t('vod_categories_show_all'), 'eye_show.png', $params);
+        $other_items[] = User_Input_Handler_Registry::create_popup_item($this, self::ACTION_RESET,
             TR::t('vod_categories_reset'), 'brush.png');
+        if (!empty($this->selected_items)) {
+            $other_items[] = Control_Factory::menu_separator();
+            $other_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_ITEMS_CLEAR,
+                TR::t('clear_selection'), 'brush.png', $params);
+        }
 
-        return Action_Factory::show_popup_menu($menu_items);
+        $key_items = array();
+        $key_items[] = User_Input_Handler_Registry::create_popup_item($this, self::ACTION_TOGGLE,
+            TR::t($hidden ? 'restore' : 'hide'), Starnet_Vod_Search_Screen::KEY_BLUE_ICON, $params);
+
+        return Action_Factory::show_popup_menu(Control_Factory::compose_popup_menu($other_items, $key_items));
     }
 
     /**

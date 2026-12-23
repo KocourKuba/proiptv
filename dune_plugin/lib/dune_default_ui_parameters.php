@@ -288,10 +288,10 @@ class Dune_Default_UI_Parameters extends Dune_Default_Sqlite_Engine
         Control_Factory::add_multiline_label($defs, null, $history_txt[$key], 14);
         Control_Factory::add_vgap($defs, 20);
 
-        $text = sprintf("<gap width=%s/><icon>%s</icon><gap width=10/><icon>%s</icon><text color=%s size=small>  %s</text>",
+        $text = sprintf("<gap width=%s/><icon dy=-6>%s</icon><gap width=10/><icon dy=-6>%s</icon><text color=%s size=small>  %s</text>",
             1130,
-            get_image_path('page_plus_btn.png'),
-            get_image_path('page_minus_btn.png'),
+            'gui_skin://special_icons/controls_button_p_plus.aai',
+            'gui_skin://special_icons/controls_button_p_minus.aai',
             DEF_LABEL_TEXT_COLOR_SILVER,
             TR::load('scroll_page')
         );
@@ -405,10 +405,10 @@ class Dune_Default_UI_Parameters extends Dune_Default_Sqlite_Engine
             Control_Factory::add_vgap($defs, 30);
 
             // help line if description more than dialog height
-            $help_text = sprintf("<gap width=%s/><icon>%s</icon><gap width=10/><icon>%s</icon><gap width=10/><text color=%s size=small>%s</text>",
+            $help_text = sprintf("<gap width=%s/><icon dy=-6>%s</icon><gap width=10/><icon dy=-6>%s</icon><gap width=10/><text color=%s size=small>%s</text>",
                 Action_Factory::MAX_DLG_WIDTH - 800,
-                get_image_path('page_plus_btn.png'),
-                get_image_path('page_minus_btn.png'),
+                'gui_skin://special_icons/controls_button_p_plus.aai',
+                'gui_skin://special_icons/controls_button_p_minus.aai',
                 DEF_LABEL_TEXT_COLOR_SILVER,
                 TR::load('scroll_page')
             );
