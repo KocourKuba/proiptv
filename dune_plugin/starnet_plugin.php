@@ -57,7 +57,6 @@ require_once 'screens_tv/starnet_tv.php';
 require_once 'screens_tv/starnet_tv_channel_list_screen.php';
 require_once 'screens_tv/starnet_tv_favorites_screen.php';
 require_once 'screens_tv/starnet_tv_history_screen.php';
-require_once 'screens_tv/starnet_edit_hidden_list_screen.php';
 require_once 'screens_tv/starnet_edit_group_list_screen.php';
 require_once 'screens_tv/starnet_edit_channel_list_screen.php';
 
@@ -133,7 +132,6 @@ class Starnet_Plugin extends Default_Dune_Plugin
         $this->create_screen(new Starnet_Vod_Merged_Search_History_Screen($this));
         $this->create_screen(new Starnet_Vod_Merged_Rows_Screen($this));
         $this->create_screen(new Starnet_Vod_Categories_Screen($this));
-        $this->create_screen(new Starnet_Edit_Hidden_List_Screen($this));
         $this->create_screen(new Starnet_Edit_Group_List_Screen($this));
         $this->create_screen(new Starnet_Edit_Channel_List_Screen($this));
 

@@ -492,7 +492,12 @@ class Dune_Default_UI_Parameters extends Dune_Default_Sqlite_Engine
         }
 
         $group_id = $channel[COLUMN_GROUP_ID];
-        $pos = array_search_id($channel_id, $this->get_channels_order($group_id));
+        // the position in the list of the category: the hidden channels of the order are not in it
+        $ids = array();
+        foreach ($this->get_channels_by_order($group_id, $this->get_bool_setting(PARAM_SHOW_ADULT)) as $row) {
+            $ids[] = $row[COLUMN_CHANNEL_ID];
+        }
+        $pos = array_search_id($channel_id, $ids);
         return Action_Factory::open_folder(
             Default_Dune_Plugin::get_group_media_url_str($group_id),
             $group_id,

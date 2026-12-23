@@ -160,6 +160,8 @@ class Starnet_Tv implements User_Input_Handler
                     Sleep_Timer::set_sleep_timer(0);
                 }
 
+                // a channel played from the channels dialog: the dialog comes back on the folder screen
+                Starnet_Edit_Channel_List_Screen::arm_reopen(isset($user_input->playback_power_off_needed));
                 if (isset($user_input->playback_stop_pressed) || isset($user_input->playback_power_off_needed)) {
                     return Action_Factory::invalidate_all_folders($plugin_cookies);
                 }

@@ -28,8 +28,8 @@ require_once 'lib/user_input_handler_registry.php';
 
 /**
  * Categories of the TV playlist as a dialog, the same as the playlists dialog (Starnet_Edit_Playlists_Screen):
- * the categories are buttons with their icons in their order, a hidden category stays in its place marked by an eye
- * before the icon. OK on a category selects it (the text is yellow) or removes it from the selection;
+ * the categories are buttons in their order, a hidden category stays in its place marked by an eye
+ * before the title. OK on a category selects it (the text is yellow) or removes it from the selection;
  * LEFT and RIGHT move the selection, or the focused category without a selection, by one step; green renames the
  * focused category, blue hides the selected categories or shows the hidden ones, CLEAR clears the selection.
  * P+/P- turn the pages, UP/DOWN past the first or the last row of a page turn it too. The popup menu has the
@@ -73,7 +73,7 @@ class Starnet_Edit_Group_List_Screen extends Abstract_Preloaded_Regular_Screen
     protected $selected_items = array();
 
     /**
-     * @var array|null categories of the dialog in their order: array('id', 'title', 'icon', 'hidden', 'adult');
+     * @var array|null categories of the dialog in their order: array('id', 'title', 'hidden', 'adult');
      * read again for every request
      */
     protected $items;
@@ -459,10 +459,11 @@ class Starnet_Edit_Group_List_Screen extends Abstract_Preloaded_Regular_Screen
         $defs = array();
         Control_Factory::add_vgap($defs, 10);
         foreach (array_slice($items, $page * self::GROUPS_PER_PAGE, self::GROUPS_PER_PAGE, true) as $idx => $item) {
-            // the eye of a hidden category, the key of a protected shown one or a gap are in the column before the icon
+            // no icons of the categories, as in the channels dialog (the firmware waits for every remote icon);
+            // the eye of a hidden category, the key of a protected shown one or a gap are in the column before the title
             Control_Factory::add_smart_label_button($defs, $this, self::CONTROL_GROUP . $idx,
                 Starnet_Vod_Search_Screen::make_button_caption(htmlspecialchars($item['title'], ENT_QUOTES, 'UTF-8'),
-                    htmlspecialchars(get_cached_image($item['icon']), ENT_QUOTES, 'UTF-8'), array(),
+                    null, array(),
                     $item['hidden'] ? $hidden_mark : ($item['adult'] ? $protected_mark : false),
                     isset($selected_map[$item['id']]) ? DEF_LABEL_TEXT_COLOR_YELLOW : null),
                 null, Starnet_Vod_Search_Screen::DLG_BUTTON_WIDTH, Starnet_Vod_Search_Screen::DLG_BUTTON_HEIGHT);
@@ -762,7 +763,6 @@ class Starnet_Edit_Group_List_Screen extends Abstract_Preloaded_Regular_Screen
         return array(
             'id' => (string)$row[COLUMN_GROUP_ID],
             'title' => (string)$row[COLUMN_TITLE],
-            'icon' => safe_get_value($row, COLUMN_ICON, DEFAULT_GROUP_ICON),
             'hidden' => $hidden,
             'adult' => (bool)safe_get_value($row, COLUMN_ADULT),
         );

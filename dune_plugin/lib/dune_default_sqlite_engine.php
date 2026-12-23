@@ -2163,9 +2163,10 @@ class Dune_Default_Sqlite_Engine
 
         if ($reset) {
             $column = $this->get_id_column();
-            $query .= sprintf('INSERT INTO %s (%s) SELECT %s FROM %s AS pl WHERE %s=%s AND %s IN (SELECT %s FROM %s WHERE %s=%d) ORDER by pl.ROWID;',
+            // the hidden channels keep their places in the order too
+            $query .= sprintf('INSERT INTO %s (%s) SELECT %s FROM %s AS pl WHERE %s=%s AND %s IN (SELECT %s FROM %s WHERE %s<>%d) ORDER by pl.ROWID;',
                 $tmp_table, COLUMN_CHANNEL_ID, $column, M3uParser::CHANNELS_TABLE,
-                COLUMN_GROUP_ID, $q_group_id, $column, COLUMN_CHANNEL_ID, $channels_info_table, COLUMN_DISABLED, FALSE);
+                COLUMN_GROUP_ID, $q_group_id, $column, COLUMN_CHANNEL_ID, $channels_info_table, COLUMN_DISABLED, -1);
         } else {
             $query .= sprintf('INSERT INTO %s (%s) SELECT %s FROM %s WHERE %s=%s AND %s IN (SELECT %s FROM %s) ORDER BY %s;',
                 $tmp_table, COLUMN_CHANNEL_ID, COLUMN_CHANNEL_ID, $channels_info_table,
@@ -2940,6 +2941,34 @@ class Dune_Default_Sqlite_Engine
     }
 
     /**
+     * Light rows of the channels of a group in their order, the hidden ones too: only the columns a list of the
+     * channels needs (id, titles, hidden and protected flags), without the playlist columns of get_channels_by_order()
+     *
+     * @param string $group_id ordinary group, its order table is in the playlist db
+     * @param bool $include_adult
+     * @return array
+     */
+    public function get_channels_order_info($group_id, $include_adult = true)
+    {
+        if (!$this->is_attached_playlist_table_exists(M3uParser::S_CHANNELS_TABLE)) {
+            return array();
+        }
+
+        $query = sprintf('SELECT ch.%s, ch.%s, ch.%s, ch.%s, ch.%s
+                    FROM %s AS pl
+                    JOIN %s AS ord ON pl.%s=ord.%s
+                    JOIN %s AS ch ON ch.%s=ord.%s
+                    WHERE ch.%s ORDER BY ord.ROWID;',
+            COLUMN_CHANNEL_ID, COLUMN_TITLE, COLUMN_SHOW_TITLE, COLUMN_DISABLED, COLUMN_ADULT,
+            M3uParser::CHANNELS_TABLE,
+            self::get_table_name($group_id), $this->get_id_column(), COLUMN_CHANNEL_ID,
+            self::get_table_name(CHANNELS_INFO), COLUMN_CHANNEL_ID, COLUMN_CHANNEL_ID,
+            $include_adult ? sprintf('%s<>%d', COLUMN_ADULT, -1) : sprintf('%s=%d', COLUMN_ADULT, FALSE));
+
+        return $this->safe_sql_playlist(SQL_FETCH_ARRAY, $query);
+    }
+
+    /**
      * @param string $group_id
      * @return array
      */
@@ -3018,7 +3047,8 @@ class Dune_Default_Sqlite_Engine
     }
 
     /**
-     * enable/disable channel(s)
+     * enable/disable channel(s). A hidden channel keeps its place in the order of its group: shown again it comes back
+     * there, the readers of the order skip the hidden ones; a channel hidden by an older version gets a place at the end
      *
      * @param string|array $channel_id
      * @param bool $show
@@ -3044,8 +3074,6 @@ class Dune_Default_Sqlite_Engine
                 $query .= sprintf('INSERT OR IGNORE INTO %s (%s) SELECT %s FROM %s WHERE %s AND %s=%s ORDER BY ROWID;',
                     $q_table, COLUMN_CHANNEL_ID, COLUMN_CHANNEL_ID, $table_name,
                     $where, COLUMN_GROUP_ID, Sql_Wrapper::sql_quote($group[COLUMN_GROUP_ID]));
-            } else {
-                $query .= sprintf(Sql_Wrapper::DELETE_FROM_WHERE_COND, $q_table, $where);
             }
         }
         $query .= sprintf('UPDATE %s SET %s=%s WHERE %s;', $table_name, COLUMN_DISABLED, $disable, $where);

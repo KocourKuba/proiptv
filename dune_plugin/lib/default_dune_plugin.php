@@ -3835,34 +3835,17 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         hd_debug_print("source screen: $source_screen_id, action edit: $action_edit, group_id: $group_id, ret_action: " .
             json_format_unescaped($ret_action), true);
 
-        $post_action = null;
-        if (!is_null($group_id)) {
-            $ret_action[PARAM_GROUP_ID] = $group_id;
-        }
-
+        // every list is a dialog over the screen
         switch ($action_edit) {
-            case Starnet_Edit_Hidden_List_Screen::PARAM_HIDDEN_CHANNELS:
-                $ret_action[Starnet_Edit_Hidden_List_Screen::PARAM_EDIT_LIST] = $action_edit;
-                $new_media_url_str = Starnet_Edit_Hidden_List_Screen::make_callback_media_url_str($source_screen_id, $ret_action);
-                $title = TR::t('tv_screen_edit_hidden_channels');
-                break;
-
-            case Starnet_Edit_Hidden_List_Screen::PARAM_HIDDEN_GROUPS:
-                $ret_action[Starnet_Edit_Hidden_List_Screen::PARAM_EDIT_LIST] = $action_edit;
-                $new_media_url_str = Starnet_Edit_Hidden_List_Screen::make_callback_media_url_str($source_screen_id, $ret_action);
-                $title = TR::t('tv_screen_edit_hidden_groups');
-                break;
-
             case Starnet_Edit_Group_List_Screen::PARAM_EDIT_GROUPS:
                 // the categories are a dialog over the screen: its end action is run when they were changed
                 return Starnet_Edit_Group_List_Screen::make_show_dialog_action($source_screen_id,
                     safe_get_value($ret_action, PARAM_END_ACTION, ACTION_INVALIDATE));
 
             case Starnet_Edit_Channel_List_Screen::PARAM_EDIT_CHANNELS:
-                $ret_action[Starnet_Edit_Channel_List_Screen::PARAM_EDIT_LIST] = $action_edit;
-                $new_media_url_str = Starnet_Edit_Channel_List_Screen::make_callback_media_url_str($source_screen_id, $ret_action);
-                $title = TR::t('tv_screen_edit_channels');
-                break;
+                // the channels are a dialog over the screen: its end action is run when they were changed
+                return Starnet_Edit_Channel_List_Screen::make_show_dialog_action($source_screen_id, $group_id,
+                    safe_get_value($ret_action, PARAM_END_ACTION, ACTION_INVALIDATE));
 
             case Starnet_Edit_Playlists_Screen::SCREEN_EDIT_PLAYLIST:
                 // the playlists are a dialog over the screen: it is reloaded when the active playlist is changed
@@ -3871,9 +3854,6 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
             default:
                 return null;
         }
-
-        hd_debug_print("call url: " . $new_media_url_str);
-        return Action_Factory::open_folder($new_media_url_str, $title, null, null, $post_action);
     }
 
     /**
@@ -4796,8 +4776,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     }
 
     /**
-     * GUI_EVENT_TIMER of a TV folder screen: the end of background indexing, if any, and the timer re-armed
-     * while a source is indexed (see is_indexing_poll_needed())
+     * GUI_EVENT_TIMER of a TV folder screen: the end of background indexing, if any, the timer re-armed
+     * while a source is indexed (see is_indexing_poll_needed()) and the channels dialog shown again after
+     * a channel played from it
      *
      * @param object $plugin_cookies
      * @param array $action_map action map of the screen, the timer is set with it
@@ -4818,6 +4799,11 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         if ($action !== null) {
             $actions[] = $action;
+        }
+
+        $reopen_action = Starnet_Edit_Channel_List_Screen::take_reopen_action();
+        if ($reopen_action !== null) {
+            $actions[] = $reopen_action;
         }
 
         if (empty($actions)) {
