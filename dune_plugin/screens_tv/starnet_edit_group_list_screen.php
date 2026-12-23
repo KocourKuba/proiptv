@@ -168,31 +168,6 @@ class Starnet_Edit_Group_List_Screen extends Abstract_Edit_Order_Screen
                 $this->plugin->sort_groups_order(true);
                 break;
 
-            case ACTION_FILE_SELECTED:
-                $data = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
-                $group = $this->plugin->get_group($selected_media_url->{PARAM_GROUP_ID}, PARAM_ALL);
-                if (is_null($group)) break;
-
-                $this->plugin->set_setting(PARAM_RECENT_IMAGE_FOLDER, get_noslash_trailed_path(dirname($data->{PARAM_FILEPATH})));
-                $cached_image_name = $this->plugin->get_active_playlist_id() . '_' . $data->{PARAM_CAPTION};
-                $cached_image_path = get_cached_image_path($cached_image_name);
-                hd_print('copy from: ' . $data->{PARAM_FILEPATH} . " to: $cached_image_path");
-                if (!copy($data->{PARAM_FILEPATH}, $cached_image_path)) {
-                    return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_copy'));
-                }
-
-                hd_debug_print("Assign icon: $cached_image_name to group: " . $selected_media_url->{PARAM_GROUP_ID});
-                $this->force_parent_reload = true;
-                $this->plugin->set_group_icon($selected_media_url->{PARAM_GROUP_ID}, $cached_image_name);
-                return Action_Factory::refresh_entry_points($this->invalidate_current_folder($parent_media_url, $plugin_cookies, $sel_ndx));
-
-            case ACTION_RESET_DEFAULT:
-                hd_debug_print("Reset icon for group: " . $selected_media_url->{PARAM_GROUP_ID} . " to default");
-                $this->force_parent_reload = true;
-                $icon = $selected_media_url->{PARAM_GROUP_ID} === TV_ALL_CHANNELS_GROUP_ID ? TV_ALL_CHANNELS_GROUP_ICON : '';
-                $this->plugin->set_group_icon($selected_media_url->{PARAM_GROUP_ID}, $icon);
-                break;
-
             case GUI_EVENT_KEY_POPUP_MENU:
                 return $this->create_popup_menu($selected_group);
 
@@ -272,6 +247,8 @@ class Starnet_Edit_Group_List_Screen extends Abstract_Edit_Order_Screen
      */
     protected function create_popup_menu($selected_group)
     {
+        $menu_items = array();
+
         if ($this->selected_items) {
             $menu_items[] = Control_Factory::menu_separator();
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
@@ -279,24 +256,6 @@ class Starnet_Edit_Group_List_Screen extends Abstract_Edit_Order_Screen
             $menu_items[] = Control_Factory::menu_separator();
         }
 
-        $media_url = Starnet_Folder_Screen::make_callback_media_url_str(static::ID,
-            array(
-                PARAM_EXTENSION => IMAGE_PREVIEW_PATTERN,
-                PARAM_RECENT_FOLDER => $this->plugin->get_setting(PARAM_RECENT_IMAGE_FOLDER, ''),
-                Starnet_Folder_Screen::PARAM_CHOOSE_FILE => ACTION_FILE_SELECTED,
-                Starnet_Folder_Screen::PARAM_RESET_ACTION => ACTION_RESET_DEFAULT,
-                Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
-                Starnet_Folder_Screen::PARAM_ALLOW_IMAGE_LIB => true,
-                Starnet_Folder_Screen::PARAM_READ_ONLY => true,
-            )
-        );
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item_ext(
-            Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('select_file')),
-            TR::t('change_group_icon'), 'image.png');
-        $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
-            ACTION_RESET_DEFAULT, TR::t('reset_default'), 'image.png');
-
-        $menu_items[] = Control_Factory::menu_separator();
         $is_adult = $this->plugin->get_group_adult($selected_group) !== 0;
         $menu_items[] = User_Input_Handler_Registry::create_popup_item($this,
             $is_adult ? ACTION_GROUP_UNPROTECT : ACTION_GROUP_PROTECT,
