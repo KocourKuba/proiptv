@@ -71,6 +71,7 @@ require_once 'screens_vod/starnet_vod_merged_search_screen.php';
 require_once 'screens_vod/starnet_vod_merged_search_history_screen.php';
 require_once 'screens_vod/starnet_vod_merged_rows_screen.php';
 require_once 'screens_vod/starnet_vod_auth_dialog.php';
+require_once 'screens_vod/starnet_vod_categories_screen.php';
 
 class Starnet_Plugin extends Default_Dune_Plugin
 {
@@ -131,6 +132,7 @@ class Starnet_Plugin extends Default_Dune_Plugin
         $this->create_screen(new Starnet_Vod_Merged_Search_Screen($this));
         $this->create_screen(new Starnet_Vod_Merged_Search_History_Screen($this));
         $this->create_screen(new Starnet_Vod_Merged_Rows_Screen($this));
+        $this->create_screen(new Starnet_Vod_Categories_Screen($this));
         $this->create_screen(new Starnet_Edit_Hidden_List_Screen($this));
         $this->create_screen(new Starnet_Edit_Group_List_Screen($this));
         $this->create_screen(new Starnet_Edit_Channel_List_Screen($this));

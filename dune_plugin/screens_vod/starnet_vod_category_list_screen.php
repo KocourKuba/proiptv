@@ -37,6 +37,8 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
     const ACTION_VOD_CATEGORY_MODE_SELECTED = 'vod_category_mode_selected';
     const ACTION_OPEN_FILTER = 'category_list_open_filter';
     const ACTION_SHOW_SEARCH = 'category_list_show_search';
+    const ACTION_EDIT_CATEGORIES = 'edit_vod_categories';
+    const ACTION_CATEGORIES_CHANGED = 'vod_categories_changed';
 
     /**
      * @inheritDoc
@@ -166,6 +168,10 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
 
                 return Action_Factory::show_title_dialog(TR::t('err_load_playlist'), $error);
 
+            case self::ACTION_EDIT_CATEGORIES:
+                return Starnet_Vod_Categories_Screen::make_show_dialog_action(static::ID, self::ACTION_CATEGORIES_CHANGED);
+
+            case self::ACTION_CATEGORIES_CHANGED:
             case ACTION_INVALIDATE:
                 $range = $this->get_folder_range($parent_media_url, 0, $plugin_cookies);
                 return Action_Factory::update_regular_folder($range, true, -1);
@@ -217,8 +223,12 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
             return array();
         }
 
-        $category_list = array_values($this->plugin->vod->getCategoryIndex());
-        $category_index = $this->plugin->vod->getCategoryIndex();
+        // the categories as the user arranged them, a hidden parent is still found in the full index
+        $category_index = $this->plugin->vod->get_shown_category_index();
+        $category_list = array_values($category_index);
+        if (isset($media_url->category_id) && !isset($category_index[$media_url->category_id])) {
+            $category_index = $this->plugin->vod->getCategoryIndex();
+        }
 
         $items = array();
 
@@ -406,6 +416,13 @@ class Starnet_Vod_Category_List_Screen extends Abstract_Preloaded_Regular_Screen
                 );
             }
 
+            $menu_items[] = Control_Factory::menu_separator();
+        }
+
+        // order and visibility of the categories of the current list variant, the handler gets ACTION_EDIT_CATEGORIES
+        if ($plugin->vod->has_arranged_categories()) {
+            $menu_items[] = User_Input_Handler_Registry::create_popup_item($handler,
+                self::ACTION_EDIT_CATEGORIES, TR::t('vod_categories_edit'), 'edit.png');
             $menu_items[] = Control_Factory::menu_separator();
         }
     }

@@ -338,6 +338,247 @@ class vod_standard extends Abstract_Vod
     }
 
     /**
+     * Categories as the user arranged them (Starnet_Vod_Categories_Screen): the categories of the arranged level
+     * in the order of the user without the hidden ones. The full index (getCategoryIndex()) is not changed
+     *
+     * @return Vod_Category[]|null
+     */
+    public function get_shown_category_index()
+    {
+        $index = $this->category_index;
+        $layout = $this->get_categories_layout();
+        if (empty($index) || (empty($layout['order']) && empty($layout['hidden']))) {
+            return $index;
+        }
+
+        $parent_id = $this->get_arranged_parent_id();
+        if ($parent_id === null) {
+            return $this->arrange_category_list($index, $layout);
+        }
+
+        if (!isset($index[$parent_id]) || !is_array($index[$parent_id]->get_sub_categories())) {
+            return $index;
+        }
+
+        // the parent of the full index keeps its sub categories
+        $parent = clone $index[$parent_id];
+        $parent->set_sub_categories(array_values($this->arrange_category_list($parent->get_sub_categories(), $layout)));
+        $index[$parent_id] = $parent;
+        return $index;
+    }
+
+    /**
+     * Categories the user arranges, in the order of the user, the hidden ones included
+     *
+     * @return array of array('key' => key of the layout, 'caption' => caption, 'hidden' => bool)
+     */
+    public function get_categories_layout_items()
+    {
+        $items = array();
+        if (!$this->fetchVodCategories()) {
+            return $items;
+        }
+
+        $by_key = $this->get_arranged_categories();
+        if (empty($by_key)) {
+            return $items;
+        }
+
+        $layout = $this->get_categories_layout();
+        $hidden = array_flip($layout['hidden']);
+        foreach ($this->arrange_layout_keys(array_map('strval', array_keys($by_key)), $layout['order']) as $key) {
+            $items[] = array('key' => $key, 'caption' => $by_key[$key]->get_caption(), 'hidden' => isset($hidden[$key]));
+        }
+
+        return $items;
+    }
+
+    /**
+     * The categories have some the user can arrange. The categories are loaded only if they are not yet
+     * (a fresh php process), a popup menu does not ask the server each time
+     *
+     * @return bool
+     */
+    public function has_arranged_categories()
+    {
+        if (!isset($this->category_index) && !$this->fetchVodCategories()) {
+            return false;
+        }
+
+        $categories = $this->get_arranged_categories();
+        return !empty($categories);
+    }
+
+    /**
+     * Stores the arrangement of the categories of the current category list variant, empty arrays restore the order
+     * of the server
+     *
+     * @param string[] $order keys of the layout of all arranged categories
+     * @param string[] $hidden keys of the layout of the hidden categories
+     * @return void
+     */
+    public function store_categories_layout($order, $hidden)
+    {
+        $value = '';
+        if (!empty($order) || !empty($hidden)) {
+            $value = json_encode(array('order' => array_values($order), 'hidden' => array_values($hidden)));
+        }
+
+        $this->plugin->set_vod_setting($this->get_categories_layout_setting_name(), $value);
+    }
+
+    /**
+     * The loaded categories of the arranged level without the fixed ones, in the order of the server
+     *
+     * @return Vod_Category[] key of the layout => category
+     */
+    protected function get_arranged_categories()
+    {
+        $parent_id = $this->get_arranged_parent_id();
+        if ($parent_id === null) {
+            $list = $this->category_index;
+        } else if (isset($this->category_index[$parent_id])) {
+            $list = $this->category_index[$parent_id]->get_sub_categories();
+        } else {
+            $list = null;
+        }
+
+        $result = array();
+        foreach (is_array($list) ? $list : array() as $category) {
+            if (!self::is_fixed_category($category)) {
+                $result[$this->get_category_layout_key($category)] = $category;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Id of the category whose sub categories the user arranges, null - the categories of the top level
+     *
+     * @return string|null
+     */
+    protected function get_arranged_parent_id()
+    {
+        return null;
+    }
+
+    /**
+     * Key of the category in the stored arrangement: it must be the same on every load of the categories
+     *
+     * @param Vod_Category $category
+     * @return string
+     */
+    protected function get_category_layout_key($category)
+    {
+        return (string)$category->get_id();
+    }
+
+    /**
+     * The arrangement is kept per category list variant: the category mode and the provider m3u vod playlist give
+     * other categories
+     *
+     * @return string
+     */
+    protected function get_categories_layout_setting_name()
+    {
+        $variant = (string)$this->get_category_mode();
+        if (!is_null($this->provider) && Default_Dune_Plugin::is_provider_m3u_vod($this->provider)) {
+            $variant .= '|' . $this->provider->GetPlaylistVodId();
+        }
+
+        return PARAM_VOD_CATEGORIES_LAYOUT . ($variant === '' ? '' : "_$variant");
+    }
+
+    /**
+     * @return array array('order' => string[], 'hidden' => string[])
+     */
+    protected function get_categories_layout()
+    {
+        $layout = json_decode((string)$this->plugin->get_vod_setting($this->get_categories_layout_setting_name(), ''), true);
+        $result = array('order' => array(), 'hidden' => array());
+        foreach ($result as $name => $value) {
+            if (isset($layout[$name]) && is_array($layout[$name])) {
+                $result[$name] = array_map('strval', $layout[$name]);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * 'All movies' and the like are not arranged, they stay first
+     *
+     * @param Vod_Category $category
+     * @return bool
+     */
+    protected static function is_fixed_category($category)
+    {
+        $id = $category->get_id();
+        return $id === Vod_Category::FLAG_ALL_MOVIES
+            || $id === Vod_Category::FLAG_ALL_SERIALS
+            || $id === Vod_Category::FLAG_SEARCH
+            || $id === Vod_Category::FLAG_FILTER;
+    }
+
+    /**
+     * The keys in the order of the user, the categories that are new since then follow in the order of the server
+     *
+     * @param string[] $keys keys of the layout in the order of the server
+     * @param string[] $order
+     * @return string[]
+     */
+    protected function arrange_layout_keys($keys, $order)
+    {
+        $rest = array_flip($keys);
+        $result = array();
+        foreach ($order as $key) {
+            if (isset($rest[$key])) {
+                $result[] = $key;
+                unset($rest[$key]);
+            }
+        }
+
+        foreach ($keys as $key) {
+            if (isset($rest[$key])) {
+                $result[] = $key;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * The fixed categories first, then the others in the order of the user without the hidden ones.
+     * The keys of the list are kept
+     *
+     * @param Vod_Category[] $categories
+     * @param array $layout see get_categories_layout()
+     * @return Vod_Category[]
+     */
+    protected function arrange_category_list($categories, $layout)
+    {
+        $result = array();
+        $by_key = array();
+        foreach ($categories as $list_key => $category) {
+            if (self::is_fixed_category($category)) {
+                $result[$list_key] = $category;
+            } else {
+                $by_key[$this->get_category_layout_key($category)] = array($list_key, $category);
+            }
+        }
+
+        $hidden = array_flip($layout['hidden']);
+        foreach ($this->arrange_layout_keys(array_map('strval', array_keys($by_key)), $layout['order']) as $key) {
+            if (!isset($hidden[$key])) {
+                $result[$by_key[$key][0]] = $by_key[$key][1];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * The media library could not be loaded because the user has to authorize it first (a one-time code and the like):
      * the action that asks for it, shown instead of the load error. Null if no authorization is needed.
      *

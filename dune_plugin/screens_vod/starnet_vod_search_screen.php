@@ -434,7 +434,10 @@ class Starnet_Vod_Search_Screen extends Abstract_Preloaded_Regular_Screen
                 $text .= "<icon width=\"32\" height=\"32\" dy=\"0\">$hint[1]</icon>";
             }
             if ($hint[2] !== null) {
-                $text .= ($hint[1] !== null ? '<gap width="10"/>' : '') . '<text size="small">' . TR::t($hint[2]) . '</text>';
+                // translated by the plugin: r22 translates a %tr% marker but lays out the width of the marker itself,
+                // the items after it move right and the page number is cut at the edge of the dialog
+                $word = htmlspecialchars(TR::load($hint[2]), ENT_QUOTES, 'UTF-8');
+                $text .= ($hint[1] !== null ? '<gap width="10"/>' : '') . '<text size="small">' . $word . '</text>';
             }
         }
         if ($pages > 1) {

@@ -151,6 +151,16 @@ class vod_tvteam extends vod_standard
     }
 
     /**
+     * Only the genres are arranged by the user: the featured shelves follow the home screen of the service
+     *
+     * @inheritDoc
+     */
+    protected function get_arranged_parent_id()
+    {
+        return self::CATEGORY_GENRE;
+    }
+
+    /**
      * @inheritDoc
      */
     public function fetchVodCategories()

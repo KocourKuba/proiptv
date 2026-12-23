@@ -450,6 +450,7 @@ const PARAM_USER_ID = 'user_id';
 const PARAM_VALUE = 'value';
 const PARAM_VIEW_PROGRESS = 'view_progress';
 const PARAM_VOD_CATEGORY_MODE = 'vod_category_mode';
+const PARAM_VOD_CATEGORIES_LAYOUT = 'vod_categories_layout';
 const PARAM_VOD_IDX = 'vod_idx';
 const PARAM_VOD_LAST = 'vod_last';
 const PARAM_VOD_CATALOG_COMPACT = 'vod_catalog_compact';

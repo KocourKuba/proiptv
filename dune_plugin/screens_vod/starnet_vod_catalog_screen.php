@@ -256,6 +256,14 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
                 $this->catalog_key = null;
                 return $this->refresh_catalog($user_input, $plugin_cookies);
 
+            case Starnet_Vod_Category_List_Screen::ACTION_EDIT_CATEGORIES:
+                return Starnet_Vod_Categories_Screen::make_show_dialog_action(static::ID,
+                    Starnet_Vod_Category_List_Screen::ACTION_CATEGORIES_CHANGED);
+
+            case Starnet_Vod_Category_List_Screen::ACTION_CATEGORIES_CHANGED:
+                // the rows are built again by the view, the catalog of the strip is saved again
+                return $this->refresh_catalog($user_input, $plugin_cookies);
+
             case ACTION_RELOAD:
                 return $this->reload_catalog($user_input, $plugin_cookies);
         }
@@ -857,7 +865,8 @@ class Starnet_Vod_Catalog_Screen extends Starnet_Vod_Movie_List_Screen
             return;
         }
 
-        $category_index = $this->plugin->vod->getCategoryIndex();
+        // the categories as the user arranged them, see Starnet_Vod_Categories_Screen
+        $category_index = $this->plugin->vod->get_shown_category_index();
         foreach ($category_index as $category) {
             $sub_categories = $category->get_sub_categories();
             foreach (is_null($sub_categories) ? array($category) : $sub_categories as $leaf) {

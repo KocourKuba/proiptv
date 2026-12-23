@@ -49,6 +49,12 @@ class vod_cbilling extends vod_standard
     protected $token = '';
 
     /**
+     * @var array category id of a merged genre => its key in the arrangement of the categories: the id holds the
+     * film counts, the key only the name
+     */
+    protected $genre_layout_keys = array();
+
+    /**
      * @inheritDoc
      */
     public function init_vod($provider)
@@ -110,6 +116,15 @@ class vod_cbilling extends vod_standard
     {
         $this->provider->SetProviderParameter(PARAM_VOD_CATEGORY_MODE, $mode);
         $this->category_index = null;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    protected function get_category_layout_key($category)
+    {
+        $id = $category->get_id();
+        return isset($this->genre_layout_keys[$id]) ? $this->genre_layout_keys[$id] : parent::get_category_layout_key($category);
     }
 
     /**
@@ -372,9 +387,11 @@ class vod_cbilling extends vod_standard
         }
 
         ksort($genres);
-        foreach ($genres as $genre) {
+        $this->genre_layout_keys = array();
+        foreach ($genres as $key => $genre) {
             $id = self::GENRE_QUERY_PREFIX . implode(',', $genre['sources']);
             $this->category_index[$id] = new Vod_Category($id, "{$genre['name']} ({$genre['count']})");
+            $this->genre_layout_keys[$id] = self::GENRE_QUERY_PREFIX . $key;
         }
     }
 
