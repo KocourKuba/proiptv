@@ -77,7 +77,8 @@ ProcessURL()
   FFMPEG_TIMEOUT_USEC=`expr "$SAMPLE_SEC" \* 1000000 + 15000000`
   rm -f "$RESULT_FILE"
 
-  RunWithTimeout "$FFMPEG_TIMEOUT_USEC" "$FFMPEG_PATH" -hide_banner -nostdin -no_buf_adj 1 -v verbose \
+  # $FFMPEG_LOADER unquoted on purpose: when it is empty it must vanish, not become an empty argument
+  RunWithTimeout "$FFMPEG_TIMEOUT_USEC" $FFMPEG_LOADER "$FFMPEG_PATH" -hide_banner -nostdin -no_buf_adj 1 -v verbose \
     -t "$SAMPLE_SEC" -i "$URL" -c copy -f null /dev/null >"$RESULT_FILE" 2>&1
 
   STATUS="$?"
@@ -94,12 +95,21 @@ echo "Started: `date`" >$LOG_FILE
 # Bundled build by default, the '-f <path>' option selects another one
 # (the plugin passes the firmware's own ffmpeg on r25 and newer).
 FFMPEG_PATH="$plugin_root/bin/ffmpeg-7.1.3"
+# '-x <loader>' starts ffmpeg through a loader: the ATV app may not exec the bundled build directly,
+# '/system/bin/linker <ffmpeg>' runs it.
+FFMPEG_LOADER=''
 
 if [ "$#" -gt 0 ]; then
   while [ "$#" -gt 0 ]; do
     if [ "$1" = "-f" ]; then
       FFMPEG_PATH="$2"
       echo "ffmpeg: $FFMPEG_PATH" >>$LOG_FILE
+      shift 2
+      continue
+    fi
+    if [ "$1" = "-x" ]; then
+      FFMPEG_LOADER="$2"
+      echo "loader: $FFMPEG_LOADER" >>$LOG_FILE
       shift 2
       continue
     fi

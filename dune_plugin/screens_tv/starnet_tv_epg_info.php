@@ -591,13 +591,13 @@ class Starnet_Tv_Epg_Info extends Abstract_Screen
 
     /**
      * The stream info of the live or archive playback is measured by bin/media_check.sh (ffmpeg)
-     * when it is selected in the setup, the ATV boxes have no ffmpeg and take it from the player
+     * when it is selected in the setup and ffmpeg starts on the box, otherwise it is taken from the player
      *
      * @return bool
      */
     protected function is_stream_check_used()
     {
-        return !is_limited_apk() && $this->plugin->get_bool_parameter(PARAM_EPG_INFO_STREAM_CHECK, false);
+        return is_ffmpeg_available() && $this->plugin->get_bool_parameter(PARAM_EPG_INFO_STREAM_CHECK, false);
     }
 
     /**

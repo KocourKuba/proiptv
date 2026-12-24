@@ -1614,10 +1614,67 @@ function get_ffmpeg_path()
 }
 
 /**
+ * Loader a binary of the plugin's bin/ has to be started through, empty when it runs directly.
+ *
+ * The Android TV app (limited apk) may not exec files from its data dir, where the plugin is installed
+ * (SELinux, exit code 126). The system loader maps such a binary like a library, which is allowed:
+ * '/system/bin/linker <binary> args'. The bundled binaries are 32-bit arm, so it is the 32-bit loader.
+ * Binaries of the app itself (firmware/bin, links into the apk's lib dir) run directly.
+ *
+ * @param string $binary absolute path
+ * @return string
+ */
+function get_bin_loader($binary)
+{
+    if (is_limited_apk() && strpos($binary, get_install_path()) === 0) {
+        return '/system/bin/linker';
+    }
+
+    return '';
+}
+
+/**
+ * Shell command that starts a binary, escaped, with the loader when one is needed (see get_bin_loader()).
+ *
+ * @param string $binary absolute path
+ * @return string
+ */
+function get_bin_cmd($binary)
+{
+    $loader = get_bin_loader($binary);
+    return ($loader === '' ? '' : "$loader ") . escapeshellarg($binary);
+}
+
+/**
+ * Can ffmpeg be used on this box (media info, stream check)?
+ *
+ * Always on a Dune box. The ATV app has its own ffmpeg from r25, older versions start the bundled one
+ * through the loader; whether that works is probed once.
+ *
+ * @return bool
+ */
+function is_ffmpeg_available()
+{
+    static $available = null;
+
+    if ($available === null) {
+        $available = true;
+        if (is_limited_apk()) {
+            $out = (string)shell_exec(get_bin_cmd(get_ffmpeg_path()) . ' -hide_banner -version 2>&1');
+            $available = (strpos($out, 'ffmpeg version') === 0);
+            hd_debug_print('ffmpeg ' . get_ffmpeg_path() . ($available ? ' is available' : ' does not start: ' . substr(trim($out), 0, 200)));
+        }
+    }
+
+    return $available;
+}
+
+/**
  * Poster url for the shell. Firmware older than r25 cannot show webp images, so on a Dune box with such
  * firmware a webp url goes through www/cgi-bin/webp, which converts the image to jpeg with bin/webp2jpg
- * and caches it. r25 and newer show webp themselves; the ATV app may not run bundled binaries, and its
- * older versions get no posters (newer app versions exist) - the url stays as is there.
+ * and caches it. r25 and newer show webp themselves; the ATV app does not use the proxy (bundled binaries
+ * start there only through get_bin_loader(), not tried for the cgi), and its older versions get no posters
+ * (newer app versions exist) - the url stays as is there.
  *
  * @param string $url
  * @return string

@@ -347,7 +347,7 @@ class Starnet_Vod_Series_List_Screen extends Abstract_Preloaded_Regular_Screen
 
         $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, GUI_EVENT_KEY_INFO, TR::t('vod_info_dlg'), 'info.png');
 
-        if (!is_limited_apk()) {
+        if (is_ffmpeg_available()) {
             $menu_items[] = User_Input_Handler_Registry::create_popup_item($this, ACTION_MEDIA_INFO, TR::t('media_info_dlg'), 'info.png');
         }
 

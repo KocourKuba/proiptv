@@ -64,8 +64,8 @@ class Starnet_Setup_Epg_Interface_Screen extends Abstract_Controls_Screen
             TR::t('setup_epg_info_window'), SwitchOnOff::translate($epg_info_window), SwitchOnOff::to_image($epg_info_window));
 
         //////////////////////////////////////
-        // stream info of the epg info window: from the player or measured by ffmpeg, the ATV boxes have no ffmpeg
-        if (!is_limited_apk()) {
+        // stream info of the epg info window: from the player or measured by ffmpeg, where ffmpeg starts
+        if (is_ffmpeg_available()) {
             $stream_check = $this->plugin->get_parameter(PARAM_EPG_INFO_STREAM_CHECK, SwitchOnOff::off);
             hd_debug_print(PARAM_EPG_INFO_STREAM_CHECK . ": $stream_check", true);
             $stream_ops_translated = array(

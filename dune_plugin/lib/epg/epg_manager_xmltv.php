@@ -1904,12 +1904,23 @@ class Epg_Manager_Xmltv
     }
 
     /**
+     * Shell command prefix that starts the native indexer, already escaped. On the limited apk it goes
+     * through the system loader, see get_bin_loader().
+     *
+     * @return string
+     */
+    protected static function get_index_helper_cmd()
+    {
+        return get_bin_cmd(self::get_index_helper());
+    }
+
+    /**
      * Is the native indexer the one that should build the index on this box?
      *
      * It is preferred wherever it fits, and the php implementation is the fallback for the cases
      * it does not cover:
      *  - firmware older than r22,
-     *  - the limited apk, which is not allowed to run bundled binaries.
+     *  - the limited apk where the helper does not start through the system loader.
      *
      * @return bool
      */
@@ -1920,7 +1931,11 @@ class Epg_Manager_Xmltv
         if ($can === null) {
             $reason = '';
             if (is_limited_apk()) {
-                $reason = 'limited apk';
+                // without arguments the helper prints its usage, which starts with its name
+                $out = (string)shell_exec(self::get_index_helper_cmd() . ' 2>&1');
+                if (strpos($out, self::INDEX_HELPER) !== 0) {
+                    $reason = 'limited apk, does not start via ' . get_bin_loader(self::get_index_helper()) . ': ' . substr(trim($out), 0, 200);
+                }
             } else {
                 // only consult the firmware when it was actually detected, parsing 'Not detected'
                 // produces nothing useful
@@ -1968,10 +1983,9 @@ class Epg_Manager_Xmltv
      */
     protected static function index_with_helper($cached_file, $db, $url_hash)
     {
-        $helper = self::get_index_helper();
         $db_path = $db->get_db_path();
         $cmd = sprintf('%s index %s %s 2>&1',
-            escapeshellarg($helper), escapeshellarg($cached_file), escapeshellarg($db_path));
+            self::get_index_helper_cmd(), escapeshellarg($cached_file), escapeshellarg($db_path));
         hd_debug_print("exec: $cmd", true);
 
         // the helper writes the same database, so nothing of ours may be holding it open
@@ -2018,7 +2032,7 @@ class Epg_Manager_Xmltv
         }
 
         if (!self::can_use_helper()) {
-            // the bundled helper is not allowed (limited apk) or not usable: only the bytes php can address
+            // the bundled helper is not usable here: only the bytes php can address
             if ((float)$start >= PHP_INT_MAX || fseek32($handle, (int)$start) !== 0) {
                 hd_debug_print("Can't read past the 2Gb mark of $cached_file without " . self::INDEX_HELPER);
                 return false;
@@ -2026,9 +2040,8 @@ class Epg_Manager_Xmltv
             return fread($handle, (int)(PHP_INT_MAX - (int)$start));
         }
 
-        $helper = self::get_index_helper();
         $cmd = sprintf('%s range %s %s %s',
-            escapeshellarg($helper),
+            self::get_index_helper_cmd(),
             escapeshellarg($cached_file),
             sprintf('%.0f', (float)$start),
             sprintf('%.0f', $length));

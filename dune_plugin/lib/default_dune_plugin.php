@@ -5961,9 +5961,9 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
         $process = proc_open(
             // run with 'sh' as every plugin script; stderr is dropped by the shell, a pipe nobody reads could fill up
             // '-l info': its own log files, the background stream check ('-l check') may run at the same time
-            sprintf('sh %s -l info -f %s -d %d %s 2>/dev/null',
-                escapeshellarg(get_install_path('bin/media_check.sh')), escapeshellarg($ffmpeg), $sample_duration,
-                escapeshellarg($stream_url)),
+            sprintf('sh %s -l info%s -f %s -d %d %s 2>/dev/null',
+                escapeshellarg(get_install_path('bin/media_check.sh')), self::get_ffmpeg_loader_option($ffmpeg),
+                escapeshellarg($ffmpeg), $sample_duration, escapeshellarg($stream_url)),
             $descriptors,
             $pipes);
 
@@ -6002,6 +6002,18 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
     }
 
     /**
+     * ' -x <loader>' option of bin/media_check.sh when ffmpeg has to be started through a loader, otherwise empty
+     *
+     * @param string $ffmpeg
+     * @return string
+     */
+    protected static function get_ffmpeg_loader_option($ffmpeg)
+    {
+        $loader = get_bin_loader($ffmpeg);
+        return $loader === '' ? '' : ' -x ' . escapeshellarg($loader);
+    }
+
+    /**
      * Start bin/media_check.sh in the background for the live or archive stream of the channel,
      * the result is taken by get_streams_check()
      *
@@ -6028,8 +6040,10 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
 
         // the script writes the result file only when ffmpeg is done.
         // a subshell with the rename after the script makes shell_exec wait for ffmpeg, the plain command does not
-        $cmd = sprintf('sh %s -l check -f %s -d %d -o %s %s >/dev/null 2>&1 &',
-            escapeshellarg(get_install_path('bin/media_check.sh')), escapeshellarg(get_ffmpeg_path()),
+        $ffmpeg = get_ffmpeg_path();
+        $cmd = sprintf('sh %s -l check%s -f %s -d %d -o %s %s >/dev/null 2>&1 &',
+            escapeshellarg(get_install_path('bin/media_check.sh')), self::get_ffmpeg_loader_option($ffmpeg),
+            escapeshellarg($ffmpeg),
             $this->get_parameter(PARAM_MEDIA_INFO_SAMPLE, 5), escapeshellarg($result_file), escapeshellarg($stream_url));
         hd_debug_print("Start streams check: $cmd", true);
         shell_exec($cmd);
