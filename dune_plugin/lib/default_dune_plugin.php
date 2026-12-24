@@ -3077,7 +3077,7 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
      * @param string $user_agent already escaped for dune_params
      * @return string
      */
-    protected static function replace_user_agent_header($headers, $user_agent)
+    public static function replace_user_agent_header($headers, $user_agent)
     {
         $headers = trim(preg_replace('/(?:^|(?<!,),(?!,))User-Agent:.*?(?=(?<!,),(?!,)|$)/', '', $headers), ',');
         return ($headers === '' ? '' : "$headers,") . "User-Agent: $user_agent";

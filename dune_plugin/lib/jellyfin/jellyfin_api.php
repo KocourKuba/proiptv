@@ -7,6 +7,9 @@ class jellyfin_api
     const SERIES = "Series";
     const TVSHOWS_TYPE = "tvshows";
     const MOVIES_TYPE = "movies";
+    const CLIENT_NAME = 'Jellyfin for Android TV';
+    const CLIENT_VERSION = '0.20.3';
+    const USER_AGENT = 'Jellyfin for Android TV/0.20.3 via jellyfin-sdk-kotlin (OkHttp/5.3.2)';
 
     /**
      * @var string
@@ -57,17 +60,34 @@ class jellyfin_api
     /**
      * @param Default_Dune_Plugin $plugin
      * @param string $baseUrl
-     * @param string $appVersion
-     * @param string|null $playlist_id playlist of the requests (cache, user agent), null - the active one
+     * @param string|null $playlist_id playlist of the requests (cache), null - the active one
      * @return void
      */
-    public function init($plugin, $baseUrl, $appVersion = '1.0.0', $playlist_id = null)
+    public function init($plugin, $baseUrl, $playlist_id = null)
     {
         $this->plugin = $plugin;
         $this->deviceId = get_serial_number();
         $this->baseUrl = rtrim($baseUrl, '/');
-        $this->base_auth_string = sprintf('MediaBrowser Client="Jellyfin Web", Device="dunehd", DeviceId="%s", Version="%s"', $this->deviceId, $appVersion);
+        // the device is the full model name, as the Android TV client sends it; a quote would break the header
+        $device = get_dune_model();
+        if ($device === 'Unknown model') {
+            $device = 'Dune HD ' . get_product_id();
+        }
+        $device = str_replace(array('"', "\r", "\n"), array("'", ' ', ' '), $device);
+        $this->base_auth_string = sprintf('MediaBrowser Client="%s", Device="%s", DeviceId="%s", Version="%s"',
+            self::CLIENT_NAME, $device, $this->deviceId, self::CLIENT_VERSION);
         $this->curl_wrapper = $plugin->setup_curl($playlist_id);
+    }
+
+    /**
+     * Resets the curl wrapper before a request, with the user agent of the client
+     *
+     * @return void
+     */
+    private function reset_curl()
+    {
+        $this->plugin->reset_curl($this->curl_wrapper);
+        $this->curl_wrapper->set_user_agent(self::USER_AGENT);
     }
 
     /**
@@ -109,7 +129,7 @@ class jellyfin_api
         $headers = $this->buildHeaders(false);
         $headers[] = CONTENT_TYPE_JSON;
 
-        $this->plugin->reset_curl($this->curl_wrapper);
+        $this->reset_curl();
         $this->curl_wrapper->set_post_data(array('Username' => $this->username, 'Pw' => $this->password));
         $this->curl_wrapper->set_send_headers($headers);
 
@@ -139,7 +159,7 @@ class jellyfin_api
      */
     public function logout()
     {
-        $this->plugin->reset_curl($this->curl_wrapper);
+        $this->reset_curl();
         $this->curl_wrapper->set_post();
         $this->curl_wrapper->set_send_headers($this->buildHeaders(true));
         $this->curl_wrapper->download_content($this->baseUrl . '/Sessions/Logout');
@@ -153,7 +173,7 @@ class jellyfin_api
      */
     public function getCurrentUser()
     {
-        $this->plugin->reset_curl($this->curl_wrapper);
+        $this->reset_curl();
         $this->curl_wrapper->set_send_headers($this->buildHeaders(true));
         $response = $this->curl_wrapper->download_content($this->baseUrl . '/Users/Me', Curl_Wrapper::RET_ARRAY);
         if (empty($response)) {
@@ -185,7 +205,7 @@ class jellyfin_api
         $headers = $this->buildHeaders(true);
         $headers[] = CONTENT_TYPE_JSON;
 
-        $this->plugin->reset_curl($this->curl_wrapper);
+        $this->reset_curl();
         $this->curl_wrapper->set_post_data($post_data);
         $this->curl_wrapper->set_send_headers($headers);
 
@@ -367,7 +387,7 @@ class jellyfin_api
         $headers = $this->buildHeaders(true);
         $headers[] = CONTENT_TYPE_JSON;
 
-        $this->plugin->reset_curl($this->curl_wrapper);
+        $this->reset_curl();
         $this->curl_wrapper->set_send_headers($headers);
 
         $command_url = $this->baseUrl . '/' . ltrim($path, '/');

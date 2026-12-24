@@ -60,7 +60,7 @@ class vod_mirkino extends vod_standard
             $vod_url = $this->provider->replace_macros($this->provider->getRawApiCommand(API_COMMAND_GET_VOD));
 
             $this->jfc = new jellyfin_api();
-            $this->jfc->init($this->plugin, $vod_url, HD::get_manifest_info_value('app_version'), $this->playlist_id);
+            $this->jfc->init($this->plugin, $vod_url, $this->playlist_id);
 
             $access_info = array(
                 MACRO_LOGIN => $this->provider->GetProviderParameter(MACRO_LOGIN),
@@ -113,15 +113,22 @@ class vod_mirkino extends vod_standard
         if (safe_get_value($source, 'SupportsDirectStream', false)) {
             // original file as is: no load on server, all audio tracks are selectable in player.
             // HLS is not used when possible, it fails for alternate versions (other qualities) of the movie
-            $url = $this->jfc->getStreamUrl($media_url->id, $query, self::get_stream_extension(safe_get_value($source, 'Container', '')));
+            $url = $this->jfc->getStreamUrl($media_url->id, $query);
+            hd_debug_print("Stream url: " . $url, true);
+            // ts:// and no file extension: for an http file r25 probes the url with its own ffmpeg and a fixed
+            // 'DuneHD' user agent before the player starts (dune_params http_headers do not reach it) and takes the
+            // picture window from that answer.
+            $vod_url = preg_replace(TS_REPL_PATTERN, '$1ts://$2', $url);
         } else {
             $query['AudioCodec'] = self::HLS_AUDIO_CODECS;
             $url = $this->jfc->getPlayUrlMaster($media_url->id, $query);
+            hd_debug_print("Stream url: " . $url, true);
+            $vod_url = make_ts($url);
         }
-        hd_debug_print("Stream url: " . $url, true);
 
-        $vod_url = make_ts($url);
         $dune_params = $this->plugin->collect_dune_params($this->playlist_id);
+        $dune_params['http_headers'] = Default_Dune_Plugin::replace_user_agent_header(
+            safe_get_value($dune_params, 'http_headers', ''), jellyfin_api::USER_AGENT);
         if (!empty($dune_params)) {
             $magic = str_replace(array('=', '+'), array(':', '%20'), http_build_query($dune_params, null, ','));
             $vod_url .= DUNE_PARAMS_MAGIC . $magic;
@@ -464,28 +471,6 @@ class vod_mirkino extends vod_standard
     }
 
     ///////////////////////////////////////////////////////////////////////
-
-    /**
-     * Extension for the direct stream url. Jellyfin reports container as ffprobe format names,
-     * for example "mov,mp4,m4a,3gp,3g2,mj2" or "matroska,webm"
-     *
-     * @param string $container
-     * @return string
-     */
-    protected static function get_stream_extension($container)
-    {
-        $formats = explode(',', strtolower($container));
-        if (in_array('mp4', $formats)) {
-            return 'mp4';
-        }
-        if (in_array('matroska', $formats) || in_array('mkv', $formats)) {
-            return 'mkv';
-        }
-        if (in_array('mov', $formats)) {
-            return 'mov';
-        }
-        return '';
-    }
 
     /**
      * @param Movie_Series $movie_series
