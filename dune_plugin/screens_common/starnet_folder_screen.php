@@ -58,6 +58,7 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
     const SELECTED_TYPE_FILE = 'file';
     const SELECTED_TYPE_IMAGE_LIB = 'imagelib';
     const SELECTED_TYPE_RECENT_FOLDER = 'recent';
+    const SELECTED_TYPE_NETWORK_CHOOSER = 'network_chooser';
 
     // special folders
     const MOUNT_ROOT_PATH = '/tmp/mnt';
@@ -67,6 +68,7 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
     const SDCARD_PATH = '/sdcard';
     const IMAGELIB_PATH = '/imagelib';
     const RECENT_FOLDER = '$$recent$$';
+    const NETWORK_CHOOSER = '$$network$$';
 
     const PARAM_CHOOSE_FOLDER = 'choose_folder';
     const PARAM_CHOOSE_FILE = 'choose_file';
@@ -81,6 +83,8 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
     const PARAM_SIZE = 'size';
     const PARAM_CHOOSER_DATA = 'chooser_data';
     const PARAM_CHOOSER_TITLE = 'chooser_title';
+    // windows of this screen to close after the firmware chooser opened from it (smb folders of Android TV)
+    const PARAM_CLOSE_COUNT = 'close_count';
 
     protected $imagelib_cache_path;
 
@@ -160,7 +164,8 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
         $url = get_choose_file_url($user_input);
         if ($url === null) {
             hd_debug_print("File chooser canceled", true);
-            return self::make_chooser_end_action($data);
+            // opened from this screen: it stays open
+            return isset($data->{self::PARAM_CLOSE_COUNT}) ? null : self::make_chooser_end_action($data);
         }
 
         hd_debug_print("File chooser result: $url", true);
@@ -201,11 +206,13 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
      */
     protected static function make_chooser_selected_action($data, $path, $error)
     {
+        $close_count = isset($data->{self::PARAM_CLOSE_COUNT}) ? (int)$data->{self::PARAM_CLOSE_COUNT} : null;
         if (empty($path)) {
             hd_debug_print("Chosen location has no usable path: $error");
-            // the caller closed its dialog for the chooser: closing the error shows it again
+            // the caller closed its dialog for the chooser: closing the error shows it again.
+            // Opened from this screen: it stays open
             return Action_Factory::show_title_dialog(TR::t('err_mount'), empty($error) ? TR::t('err_error_file_not_found') : $error,
-                self::make_chooser_end_action($data));
+                $close_count === null ? self::make_chooser_end_action($data) : null);
         }
 
         hd_debug_print("Chosen path: $path", true);
@@ -219,10 +226,14 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
             $data->{PARAM_TYPE} = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         }
 
-        return User_Input_Handler_Registry::create_screen_action($data->{PARAM_SOURCE_WINDOW_ID},
+        unset($data->{self::PARAM_CLOSE_COUNT});
+        $action = User_Input_Handler_Registry::create_screen_action($data->{PARAM_SOURCE_WINDOW_ID},
             $choose_folder ? $data->{self::PARAM_CHOOSE_FOLDER} : $data->{self::PARAM_CHOOSE_FILE},
             '',
             array(self::PARAM_SELECTED_DATA => $data->get_media_url_string()));
+
+        // opened from this screen: its windows are closed first, as after a file chosen in it
+        return Action_Factory::replace_path($close_count, null, $action);
     }
 
     /**
@@ -414,6 +425,10 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
             if (is_android()) {
                 $dir[] = self::SDCARD_PATH;
             }
+            if ($allow_network && smb_tree::is_smbclient_access() && self::is_firmware_chooser_supported()) {
+                // Android TV can not mount the shares: their files are chosen in the firmware chooser
+                $dir[] = self::NETWORK_CHOOSER;
+            }
         } else {
             $dir[] = $filepath;
         }
@@ -482,11 +497,14 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
                     $info = TR::t('folder_screen_folder__1', $caption);
                 } else if ($item_type === self::SELECTED_TYPE_FOLDER) {
                     if ($k === self::SELECTED_TYPE_NETWORK) {
-                        if (!$allow_network) continue;
+                        // nothing is mounted on Android TV
+                        if (!$allow_network || smb_tree::is_smbclient_access()) continue;
                         $caption = TR::load('folder_screen_nfs_mounts');
                     } else if ($k === self::SELECTED_TYPE_SMB) {
-                        if (!$allow_network) continue;
+                        if (!$allow_network || smb_tree::is_smbclient_access()) continue;
                         $caption = TR::load('folder_screen_smb_mounts');
+                    } else if ($k === self::SELECTED_TYPE_NETWORK_CHOOSER) {
+                        $caption = TR::load('folder_screen_net_folders');
                     } else if ($k === self::SELECTED_TYPE_STORAGE) {
                         $caption = TR::load('storage');
                     } else if ($k === self::SELECTED_TYPE_INTERNAL) {
@@ -511,7 +529,7 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
                     }
                     $filepath = $v[PARAM_FILEPATH];
                     $icon_file = self::get_folder_icon($k, $filepath);
-                    $type = $item_type;
+                    $type = ($k === self::SELECTED_TYPE_NETWORK_CHOOSER) ? $k : $item_type;
                 } else if ($item_type === self::SELECTED_TYPE_FILE) {
                     if (empty($new_media_url->{PARAM_EXTENSION})) {
                         continue;
@@ -656,6 +674,11 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
                 continue;
             }
 
+            if ($dir === self::NETWORK_CHOOSER) {
+                $fileData[self::SELECTED_TYPE_FOLDER][self::SELECTED_TYPE_NETWORK_CHOOSER][PARAM_FILEPATH] = self::NETWORK_CHOOSER;
+                continue;
+            }
+
             if($dir === self::RECENT_FOLDER) {
                 if (is_dir($media_url->{PARAM_RECENT_FOLDER})) {
                     $fileData[self::SELECTED_TYPE_FOLDER][self::SELECTED_TYPE_RECENT_FOLDER][PARAM_FILEPATH] = get_slash_trailed_path($media_url->{PARAM_RECENT_FOLDER});
@@ -731,7 +754,7 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
             $folder_icon = get_image_path('hdd_device.png');
         } else if ($folder_type === self::SELECTED_TYPE_INTERNAL) {
             $folder_icon = get_image_path('builtin_memory.png');
-        } else if ($folder_type === self::SELECTED_TYPE_SMB) {
+        } else if ($folder_type === self::SELECTED_TYPE_SMB || $folder_type === self::SELECTED_TYPE_NETWORK_CHOOSER) {
             $folder_icon = get_image_path('smb.png');
         } else if ($folder_type === self::SELECTED_TYPE_SMB_FOLDER) {
             $folder_icon = get_image_path('smb_folder.png');
@@ -791,6 +814,10 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
         hd_debug_print(null, true);
 
         $selected_media_url = MediaURL::decode($user_input->selected_media_url);
+        if ($selected_media_url->{PARAM_TYPE} === self::SELECTED_TYPE_NETWORK_CHOOSER) {
+            return $this->open_network_chooser($user_input);
+        }
+
         if ($selected_media_url->{PARAM_TYPE} === self::SELECTED_TYPE_FOLDER) {
             $caption = $selected_media_url->{PARAM_CAPTION};
             if ($selected_media_url->{smb_tree::PARAM_ERR} === false) {
@@ -836,6 +863,27 @@ class Starnet_Folder_Screen extends Abstract_Regular_Screen
         }
 
         return null;
+    }
+
+    /**
+     * Opens the firmware chooser with the network folders over this screen (Android TV with smbclient). The
+     * chosen file or folder goes to the caller as from this screen, canceling it returns to this screen.
+     *
+     * @param object $user_input
+     * @return array
+     */
+    protected function open_network_chooser($user_input)
+    {
+        hd_debug_print(null, true);
+
+        $parent_url = MediaURL::decode($user_input->parent_media_url);
+        $data = $parent_url->duplicate();
+        // the image library is not in the firmware chooser: without the flag the chooser is opened
+        unset($data->{self::PARAM_ALLOW_IMAGE_LIB}, $data->{PARAM_FILEPATH}, $data->{PARAM_CAPTION}, $data->{PARAM_TYPE});
+        $data->{self::PARAM_CLOSE_COUNT} = (int)$parent_url->{PARAM_WINDOW_COUNTER};
+
+        $title = empty($data->{self::PARAM_CHOOSE_FOLDER}) ? TR::t('select_file') : TR::t('select_folder');
+        return self::make_chooser_action($data->get_media_url_string(), $title);
     }
 
     /**

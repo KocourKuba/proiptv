@@ -39,13 +39,6 @@ class Epg_Manager_Xmltv
     const TABLE_CHANNELS = 'epg_channels';
     const TABLE_ENTRIES = 'epg_entries';
     const TABLE_STAT = 'epg_stat';
-    const CREATE_CHANNELS_TABLE = 'CREATE TABLE epg_channels (alias TEXT PRIMARY KEY not null, channel_id TEXT not null, picon_hash TEXT);';
-    const CREATE_PICONS_TABLE = 'CREATE TABLE epg_picons (picon_hash TEXT PRIMARY KEY not null, picon_url TEXT);';
-    // The (channel_id, start) index is built after the bulk insert instead of being maintained
-    // row by row - see CREATE_ENTRIES_INDEX. 'end' is part of the index so that the only query
-    // run against this table (start/end by channel_id) is answered from the index alone.
-    const CREATE_ENTRIES_TABLE = 'CREATE TABLE epg_entries (channel_id TEXT not null, start INTEGER, end INTEGER);';
-    const CREATE_ENTRIES_INDEX = 'CREATE INDEX IF NOT EXISTS epg_entries_idx ON epg_entries (channel_id, start, end);';
     const CREATE_STAT_TABLE = 'CREATE TABLE IF NOT EXISTS epg_stat (name TEXT PRIMARY KEY, value REAL);';
 
     /**
@@ -69,68 +62,14 @@ class Epg_Manager_Xmltv
     const EPFS_UPDATE_FLAG = 'update_epfs_if_needed_flag';
 
     /**
-     * Size of the chunk read at once while scanning the xmltv file for <programme> open tags.
-     * Big enough that one fread() covers many elements, small enough to stay well inside the
-     * device memory budget (the block is held as a single PHP string).
-     */
-    const INDEX_BLOCK_SIZE = 65536;
-
-    /**
-     * Native command line indexer in bin/ (built by arm_indexer/build.ps1). It is the normal way
-     * the index is built - it does the same work several times faster than php and, unlike php,
-     * can address a source larger than 2Gb. The php implementation stays as the fallback for
-     * everything the binary does not fit.
+     * Native command line indexer in bin/ (built by arm_indexer/build.ps1), the only XMLTV indexer
      */
     const INDEX_HELPER = 'xmltv_indexer';
-
-    /**
-     * Firmware revision the helper is used from. Older firmware keeps the php path.
-     */
-    const INDEX_HELPER_MIN_REV = 22;
 
     /**
      * Cache time in days used in XMLTV_CACHE_AUTO mode when the server does not provide an ETag
      */
     const AUTO_CACHE_FALLBACK_DAYS = 1;
-
-    /**
-     * Number of <programme> open tags a block must hold before the regex jump is used for the
-     * next one. Below this the block is mostly element bodies and there is not enough per-tag
-     * work to pay for the jump.
-     */
-    const SPARSE_BLOCK_TAGS = 16;
-
-    /**
-     * Number of channel changes inside one block above which the regex jump is dropped for the
-     * next one. Every change compiles a new pattern, so a source that interleaves the programmes
-     * of different channels is scanned faster by walking the open tags.
-     */
-    const DENSE_BLOCK_TRANSITIONS = 16;
-
-    /**
-     * While the regex jump is in use the open tags are not counted, so every this many blocks one
-     * block is walked tag by tag to re-measure how dense they are.
-     */
-    const RESAMPLE_BLOCKS = 128;
-
-    /**
-     * Size of the chunk read at once while collecting <channel> elements.
-     */
-    const CHANNELS_BLOCK_SIZE = 65536;
-
-    /**
-     * How many <channel> elements are parsed with a single DOMDocument. Parsing them one by one
-     * sets up a libxml parser per channel, which dominates the pass on sources with thousands of
-     * channels. Measured on the libxml 2.7 the device ships, the gain is flat from ~32 and turns
-     * back down past ~128, where the tree built per batch costs more than the parser setup saved.
-     */
-    const CHANNELS_BATCH_SIZE = 64;
-
-    /**
-     * A <channel> element that does not close within this many bytes is treated as malformed
-     * and dropped, so a broken source cannot pull the whole file into the buffer.
-     */
-    const MAX_CHANNEL_ELEMENT_SIZE = 1048576;
 
     protected static $index_flags = array(INDEXING_DOWNLOAD, INDEXING_CHANNELS, INDEXING_ENTRIES);
 
@@ -172,7 +111,7 @@ class Epg_Manager_Xmltv
     protected static $delayed_epg = array();
 
     /**
-     * Why can_use_helper() said no, empty when the native indexer is in use
+     * Why can_use_helper() said no, empty when the native indexer can be started
      * @var string
      */
     protected static $helper_skip_reason = '';
@@ -233,8 +172,7 @@ class Epg_Manager_Xmltv
         $has_locks = false;
         foreach (self::$xmltv_sources as $key => $params) {
             hd_debug_print("Looking in XMLTV source: {$params[PARAM_URI]} ({$params[PARAM_HASH]})");
-            // the channels pass rebuilds epg_channels that load_program_index() needs: the php indexer holds only
-            // its lock between the download and the entries pass
+            // the download replaces the file and the indexer rebuilds the tables load_program_index() needs
             if (self::is_index_locked($key, INDEXING_DOWNLOAD | INDEXING_CHANNELS | INDEXING_ENTRIES)) {
                 hd_debug_print("EPG {$params[PARAM_URI]} still indexing, append to delayed queue channel id: $channel_id");
                 self::$delayed_epg[] = $channel_id;
@@ -979,486 +917,12 @@ class Epg_Manager_Xmltv
         }
 
         if (!file_exists($cached_file)) {
-            hd_debug_print("reindex_xmltv_channels: Cache file $cached_file not exist");
+            hd_debug_print("reindex_xmltv: Cache file $cached_file not exist");
             return;
         }
 
-        $file = fopen($cached_file, 'rb');
-        if (!$file) {
-            hd_debug_print("reindex_xmltv_channels: Can't open file: $cached_file");
-            return;
-        }
-
-        $db = self::open_sqlite_db($url_hash, false);
-        if ($db === false) {
-            fclose($file);
-            hd_debug_print("reindex_xmltv_channels: Can't open db: $url_hash");
-            return;
-        }
-
-        /// The native indexer builds every table in one go, so it replaces both passes below.
-        /// It only gets skipped where it does not fit - see can_use_helper() - and a run that
-        /// fails falls through to php rather than leaving the index half built.
-        if (($new_flag & (INDEXING_CHANNELS | INDEXING_ENTRIES)) !== 0 && self::can_use_helper()) {
-            self::lock_index($url_hash, INDEXING_CHANNELS | INDEXING_ENTRIES);
-            $perf->setLabel('start_helper');
-
-            $indexed = self::index_with_helper($cached_file, $db, $url_hash);
-
-            if ($indexed) {
-                fclose($file);
-                $perf->setLabel('end_helper');
-                $report = $perf->getFullReport('start_helper', 'end_helper');
-
-                // the helper records its own per-pass timings in epg_stat, this is the total
-                $db = self::open_sqlite_db($url_hash, true);
-                if ($db !== false) {
-                    $channels = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT_DISTINCT, COLUMN_CHANNEL_ID, self::TABLE_CHANNELS));
-                    $picons = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT, self::TABLE_PICONS));
-                    $total_epg = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT_DISTINCT, COLUMN_CHANNEL_ID, self::TABLE_ENTRIES));
-                    $total_blocks = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT, self::TABLE_ENTRIES));
-                    hd_debug_print("Total channels id's: $channels");
-                    hd_debug_print("Total known picons:  $picons");
-                    hd_debug_print("Total unique epg id's indexed: $total_epg, total blocks: $total_blocks");
-                }
-
-                hd_debug_print("Indexing with " . self::INDEX_HELPER . ": {$report[Perf_Collector::TIME]} secs");
-                hd_debug_print('Storage space:       ' . HD::get_storage_size(self::$cache_dir));
-                hd_print_separator();
-
-                self::unlock_index($url_hash, INDEXING_CHANNELS | INDEXING_ENTRIES);
-                return;
-            }
-
-            // reopen what index_with_helper() closed and carry on with php. The helper may have dropped
-            // and recreated all tables before it failed, so both passes run again
-            $new_flag |= INDEXING_CHANNELS | INDEXING_ENTRIES;
-            self::unlock_index($url_hash, INDEXING_CHANNELS | INDEXING_ENTRIES);
-            $db = self::open_sqlite_db($url_hash, false);
-            if ($db === false) {
-                fclose($file);
-                hd_debug_print("reindex_xmltv: Can't reopen db: $url_hash");
-                return;
-            }
-        }
-
-        /// Reindex channels and picons
-        if ($new_flag & INDEXING_CHANNELS) {
-            hd_debug_print('Start index channels and picons...');
-            self::lock_index($url_hash, INDEXING_CHANNELS);
-
-            libxml_use_internal_errors(true);
-            $perf->setLabel('start_channels');
-
-            $ch_table_name = self::TABLE_CHANNELS;
-            $picons_table_name = self::TABLE_PICONS;
-
-            $query = sprintf(Sql_Wrapper::DROP_TABLE_IF_EXISTS, $ch_table_name);
-            $query .= sprintf(Sql_Wrapper::DROP_TABLE_IF_EXISTS, $picons_table_name);
-            $query .= self::CREATE_CHANNELS_TABLE;
-            $query .= self::CREATE_PICONS_TABLE;
-            $res = $db->exec_transaction($query);
-            if (!$res) {
-                fclose($file);
-                $msg = "Error transaction: $query";
-                hd_debug_print($msg);
-                Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $msg);
-                self::unlock_index($url_hash, INDEXING_CHANNELS);
-                return;
-            }
-
-            $picon_stmt = $db->prepare_bind('INSERT OR REPLACE', $picons_table_name, array(COLUMN_PICON_HASH, COLUMN_PICON_URL));
-            $alias_stmt = $db->prepare_bind(Sql_Wrapper::INSERT_OR_IGNORE, $ch_table_name, array(COLUMN_ALIAS, COLUMN_CHANNEL_ID, COLUMN_PICON_HASH));
-            if ($picon_stmt === false || $alias_stmt === false) {
-                fclose($file);
-                $msg = "Error preparing statements for: $ch_table_name / $picons_table_name";
-                hd_debug_print($msg);
-                Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $msg);
-                self::unlock_index($url_hash, INDEXING_CHANNELS);
-                return;
-            }
-            $db->exec(Sql_Wrapper::BEGIN_TRANSACTION);
-            // The elements are cut out of a forward-only buffer and handed over in batches, so no
-            // element is read twice and one libxml parser serves a whole batch.
-            //
-            // The whole file is scanned. XMLTV declares <!ELEMENT tv (channel*, programme*)> and
-            // an earlier version of this stopped at the first <programme> on the strength of it,
-            // but real sources do not keep to it: one of the test sources emits 2810 of its 6581
-            // channels about 1.1Gb in, behind millions of <programme> elements, and those channels
-            // were silently never indexed. The scan costs one strpos() per block over data that is
-            // mostly programmes, which is cheap next to reading the file in the first place.
-            //
-            // Reads stay sequential, so this also works on a file larger than the 2Gb an offset
-            // can address on this php - unlike the entries pass below.
-            $buffer = '';
-            $pending = array();
-            $eof = false;
-            while (true) {
-                if (!$eof) {
-                    $chunk = fread($file, self::CHANNELS_BLOCK_SIZE);
-                    if ($chunk === false || $chunk === '') {
-                        $eof = true;
-                    } else {
-                        $buffer .= $chunk;
-                        $eof = feof($file);
-                    }
-                }
-
-                // cut out every complete <channel ...> ... </channel> the buffer already holds
-                $consumed = 0;
-                $pending_at = false;
-                while (($at = strpos($buffer, '<channel', $consumed)) !== false) {
-                    if (!isset($buffer[$at + 8])) {
-                        // the tag name itself is cut by the read boundary, wait for more
-                        $pending_at = $at;
-                        break;
-                    }
-
-                    // '<channels>' and '<channel-something' are other elements. The attributes are
-                    // not required to start with id= - index_channels_batch() reads the id off the
-                    // parsed element, so any order works.
-                    $after = $buffer[$at + 8];
-                    if ($after !== ' ' && $after !== "\t" && $after !== "\r" && $after !== "\n" && $after !== '>') {
-                        $consumed = $at + 8;
-                        continue;
-                    }
-
-                    $end = strpos($buffer, '</channel>', $at + 8);
-                    if ($end === false) {
-                        $pending_at = $at;
-                        break;
-                    }
-
-                    $pending[] = substr($buffer, $at, $end + 10 - $at);
-                    $consumed = $end + 10;
-                }
-
-                if ($pending_at === false) {
-                    // keep a short tail so an open tag split across two reads is still matched
-                    $keep = strlen($buffer) - 8;
-                    $buffer = ($keep > $consumed) ? substr($buffer, $keep) : substr($buffer, $consumed);
-                } else if (strlen($buffer) - $pending_at > self::MAX_CHANNEL_ELEMENT_SIZE) {
-                    // unterminated <channel> - drop it instead of buffering the rest of the file
-                    hd_debug_print('Unterminated <channel> element, skipped');
-                    $buffer = substr($buffer, $pending_at + 8);
-                } else {
-                    $buffer = substr($buffer, $pending_at);
-                }
-
-                if (!empty($pending) && ($eof || count($pending) >= self::CHANNELS_BATCH_SIZE)) {
-                    self::index_channels_batch($pending, $picon_stmt, $alias_stmt);
-                    $pending = array();
-                }
-
-                if ($eof) break;
-            }
-            if ($db->exec(Sql_Wrapper::COMMIT_TRANSACTION) === false) {
-                fclose($file);
-                $msg = 'Error commit channels/picons transaction!';
-                hd_debug_print($msg);
-                Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $msg);
-                $db->exec(Sql_Wrapper::ROLLBACK_TRANSACTION);
-                self::unlock_index($url_hash, INDEXING_CHANNELS);
-                libxml_use_internal_errors(false);
-                return;
-            }
-
-            $channels = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT_DISTINCT, COLUMN_CHANNEL_ID, $ch_table_name));
-            $picons = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT, $picons_table_name));
-
-            $perf->setLabel('end_channels');
-            $report = $perf->getFullReport('start_channels', 'end_channels');
-
-            hd_debug_print("Total channels id's: $channels");
-            hd_debug_print("Total known picons:  $picons");
-            hd_debug_print("Reindexing channels: {$report[Perf_Collector::TIME]} secs");
-            hd_debug_print("Memory usage:        {$report[Perf_Collector::MEMORY_USAGE_KB]} kb");
-            hd_debug_print('Storage space:       ' . HD::get_storage_size(self::$cache_dir));
-            hd_print_separator();
-
-            self::update_stat($params, 'channels', $report[Perf_Collector::TIME]);
-            self::unlock_index($url_hash, INDEXING_CHANNELS);
-            libxml_use_internal_errors(false);
-        }
-
-        /// Reindex positions
-        if ($new_flag & INDEXING_ENTRIES) {
-            hd_debug_print('Start indexing entries...');
-            self::lock_index($url_hash, INDEXING_ENTRIES);
-
-            hd_debug_print("Indexing positions for: '$cached_file' by '$url'", true);
-            $perf->setLabel('start_reindex_entries');
-
-            // fstat() reports the size in a 32-bit signed int on this php, so a file over 2Gb comes
-            // back negative - which used to make the scan below exit before its first iteration and
-            // index nothing at all, silently. Reinterpret the value, then decide who indexes it: the
-            // rows hold byte offsets that get_day_epg_items() seeks to, and this build cannot
-            // position a stream past PHP_INT_MAX.
-            $stat = fstat($file);
-            $file_size = (float)$stat['size'];
-            if ($file_size < 0) {
-                $file_size = (float)sprintf('%u', $stat['size']);
-            }
-
-            $scan_limit = $file_size;
-            if ($scan_limit > PHP_INT_MAX) {
-                // Only reached when the native indexer was not used - it handles the whole file,
-                // and reindex_xmltv() has already returned by this point when it ran. Here the
-                // rows can only cover what php can seek to.
-                $scan_limit = (float)PHP_INT_MAX;
-                $msg = sprintf('XMLTV file is %.0f bytes, only the first %d can be indexed by php',
-                    $file_size, PHP_INT_MAX);
-                hd_debug_print($msg);
-                Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $msg);
-            }
-
-            $query = sprintf(Sql_Wrapper::DROP_TABLE_IF_EXISTS, self::TABLE_ENTRIES);
-            $query .= self::CREATE_ENTRIES_TABLE;
-            $res = $db->exec_transaction($query);
-            if (!$res) {
-                fclose($file);
-                $msg = "Error transaction: $query";
-                hd_debug_print($msg);
-                Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $msg);
-                self::unlock_index($url_hash, INDEXING_ENTRIES);
-                return;
-            }
-
-            hd_debug_print('Begin transactions...', true);
-            $db->exec(Sql_Wrapper::BEGIN_TRANSACTION);
-
-            $query = sprintf('INSERT INTO %s (%s, %s, %s) VALUES(:%s, :%s, :%s);',
-                self::TABLE_ENTRIES, COLUMN_CHANNEL_ID, COLUMN_START, COLUMN_END, COLUMN_CHANNEL_ID, COLUMN_START, COLUMN_END);
-            $stm = $db->prepare($query);
-            /** @var string $prev_channel */
-            /** @var string $db_channel */
-            /** @var int $start_program_block */
-            /** @var int $tag_end_pos */
-            // the decoded id, as epg_channels has it ($prev_channel stays raw for the scan)
-            $stm->bindParam(':channel_id', $db_channel);
-            $stm->bindParam(':start', $start_program_block);
-            $stm->bindParam(':end', $tag_end_pos);
-
-            $start_program_block = 0;
-            $prev_channel = null;
-            $db_channel = null;
-
-            // Walk the file in INDEX_BLOCK_SIZE blocks and read the <programme> open tags straight
-            // out of the block. The previous implementation called stream_get_line() once per
-            // programme, which allocated the whole element body (~600 bytes x ~700k elements on a
-            // typical source) just to look at the channel attribute in its open tag.
-            //
-            // A row is only produced where the channel changes, which on most sources is a few
-            // thousand times out of millions of open tags, so the scan has two strategies:
-            //
-            //  - $find_other is a regex for "a channel attribute that is not the current channel".
-            //    One call skips every programme of the current channel in one sweep inside pcre
-            //    instead of one php call per open tag. Php function calls are expensive on the
-            //    php 5.3 the device runs, so this is worth several times its cost - but only while
-            //    channel changes are rare, because each change compiles a new pattern.
-            //
-            //  - otherwise the open tags are walked one at a time. Inside a source the channel
-            //    attribute sits at the same offset in every open tag (the start/stop timestamps in
-            //    front of it have a fixed width), so $probe holds 'channel="<current id>"' and
-            //    $attr_offset where it was last seen, and the walk costs one compare against the
-            //    block rather than a search for the attribute plus a comparison of its value.
-            //
-            // Which one runs is decided per block from what the previous block looked like:
-            // sources that interleave the programmes of different channels change channel on
-            // almost every element, and there the regex is recompiled far too often to pay off.
-            // A miss on $probe - a different channel, or a tag laid out differently - falls
-            // through to the general path, which re-learns the offset, so a source that does not
-            // keep its attributes in a fixed order still indexes correctly, only without the
-            // shortcut.
-            //
-            $block_pos = 0;
-            $attr_offset = 0;
-            $probe = null;
-            $probe_len = 0;
-            $probe_end = 0;
-            $use_regex = false;
-            $since_sample = 0;
-            while ($block_pos < $scan_limit) {
-                if (fseek32($file, $block_pos) !== 0) break;
-                $block = fread($file, self::INDEX_BLOCK_SIZE);
-                if ($block === false || $block === '') break;
-
-                $block_len = strlen($block);
-                $last_block = ($block_pos + $block_len >= $scan_limit);
-
-                // Positions at or after $limit are left to the next block: the open tag starting
-                // there may be cut in half by the block boundary.
-                $limit = $block_len;
-                if ($last_block && $block_pos + $block_len > $scan_limit) {
-                    // a source over 2Gb: the bytes past what php can address are not indexed
-                    $limit = (int)($scan_limit - $block_pos);
-                }
-                $next_block_pos = $block_pos + $block_len;
-                if (!$last_block) {
-                    $last_open = strrpos($block, '<programme');
-                    if ($last_open === false) {
-                        // nothing here, keep 9 bytes in case '<programme' straddles the block edge
-                        $block_pos += $block_len - 9;
-                        continue;
-                    }
-
-                    if ($last_open === 0) {
-                        // a single element longer than the block - its open tag is at the very
-                        // start so it is complete, the rest of the block is element body
-                        $next_block_pos = $block_pos + $block_len - 9;
-                    } else {
-                        $limit = $last_open;
-                        $next_block_pos = $block_pos + $last_open;
-                    }
-                }
-
-                $find_other = (!$use_regex || $prev_channel === null || $since_sample >= self::RESAMPLE_BLOCKS)
-                    ? null
-                    : '~channel="(?!' . preg_quote($prev_channel, '~') . '")~';
-
-                $changes = 0;
-                $tags = 0;
-                $pos = 0;
-                while ($pos < $limit) {
-                    if ($find_other === null) {
-                        // walk the open tags one at a time
-                        $pos = strpos($block, '<programme', $pos);
-                        if ($pos === false || $pos >= $limit) break;
-
-                        $tags++;
-                        // same channel, same layout as the tag before it - nothing to do here
-                        if ($probe !== null && $pos + $probe_end <= $block_len
-                            && substr_compare($block, $probe, $pos + $attr_offset, $probe_len) === 0) {
-                            $pos += 10;
-                            continue;
-                        }
-
-                        $ch_start = strpos($block, 'channel="', $pos);
-                        if ($ch_start === false) break;
-
-                        // guard against picking up the next element's attribute when this open tag
-                        // carries no channel= at all. Checked for every tag the probe did not match (a channel change, not every tag), as
-                        // xmltv_indexer does: a distance limit let a tag without channel= borrow the next one's
-                        $tag_end = strpos($block, '>', $pos);
-                        if ($tag_end !== false && $ch_start > $tag_end) {
-                            $pos += 10;
-                            continue;
-                        }
-
-                        $tag_start = $pos;
-                        $new_offset = $ch_start - $pos;
-                    } else {
-                        // jump over every programme that still belongs to the current channel
-                        if (!preg_match($find_other, $block, $match, PREG_OFFSET_CAPTURE, $pos)) break;
-
-                        $ch_start = $match[0][1];
-                        if ($ch_start + 9 >= $limit) break;
-
-                        // the attribute has to belong to an open tag and not to element content
-                        $tag_start = strrpos($block, '<programme', $ch_start - $block_len);
-                        if ($tag_start === false) {
-                            $pos = $ch_start + 9;
-                            continue;
-                        }
-                        $tag_end = strpos($block, '>', $tag_start);
-                        if ($tag_end !== false && $tag_end < $ch_start) {
-                            $pos = $ch_start + 9;
-                            continue;
-                        }
-
-                        $new_offset = $ch_start - $tag_start;
-                    }
-                    $ch_start += 9;
-
-                    $ch_end = strpos($block, '"', $ch_start);
-                    if ($ch_end === false) break;
-
-                    $channel_id = substr($block, $ch_start, $ch_end - $ch_start);
-                    if ($channel_id === '') {
-                        $pos = $ch_start;
-                        continue;
-                    }
-
-                    $attr_offset = $new_offset;
-                    $probe = 'channel="' . $channel_id . '"';
-                    $probe_len = strlen($probe);
-                    $probe_end = $attr_offset + $probe_len;
-
-                    if ($channel_id !== $prev_channel) {
-                        $tag_start_pos = $block_pos + $tag_start;
-                        if ($prev_channel !== null) {
-                            // close the previous channel block at this open tag
-                            $tag_end_pos = $tag_start_pos;
-                            if ($stm->execute() === false) {
-                                hd_debug_print("Error inserting position start: $start_program_block end: $tag_end_pos for channel: $prev_channel");
-                            }
-                        }
-
-                        $prev_channel = $channel_id;
-                        $db_channel = strpos($channel_id, '&') === false ? $channel_id : self::decode_xml_attr($channel_id);
-                        $start_program_block = $tag_start_pos;
-                        $changes++;
-                        if ($find_other !== null) {
-                            $find_other = '~channel="(?!' . preg_quote($channel_id, '~') . '")~';
-                        }
-                    }
-                    $pos = $ch_start;
-                }
-
-                // pick the strategy for the next block from what this one looked like
-                if ($find_other === null) {
-                    $since_sample = 0;
-                    $use_regex = ($tags >= self::SPARSE_BLOCK_TAGS && $changes <= self::DENSE_BLOCK_TRANSITIONS);
-                } else {
-                    $since_sample++;
-                    if ($changes > self::DENSE_BLOCK_TRANSITIONS) {
-                        $use_regex = false;
-                    }
-                }
-
-                if ($last_block) {
-                    // close the trailing block at </tv>, or at the end of what was scanned when
-                    // the file has no closing tag or was cut off at the addressable limit
-                    if ($prev_channel !== null) {
-                        $end_tv = strpos($block, '</tv>');
-                        $tag_end_pos = ($end_tv !== false && $end_tv < $limit) ? $block_pos + $end_tv : $block_pos + $limit;
-                        $stm->execute();
-                    }
-                    break;
-                }
-
-                $block_pos = $next_block_pos;
-            }
-
-            // Build the lookup index in one pass now that the table is complete, instead of
-            // letting sqlite maintain it row by row while the rows are inserted.
-            if ($db->exec(self::CREATE_ENTRIES_INDEX) === false) {
-                hd_debug_print('Error creating index for ' . self::TABLE_ENTRIES);
-            }
-
-            hd_debug_print('End transactions...', true);
-            $db->exec(Sql_Wrapper::COMMIT_TRANSACTION);
-
-            fclose($file);
-            self::unlock_index($url_hash, INDEXING_ENTRIES);
-
-            $total_epg = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT_DISTINCT, COLUMN_CHANNEL_ID, self::TABLE_ENTRIES));
-            $total_blocks = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT, self::TABLE_ENTRIES));
-
-            $perf->setLabel('end_reindex_entries');
-            $report = $perf->getFullReport('start_reindex_entries', 'end_reindex_entries');
-
-            hd_debug_print("Total unique epg id's indexed: $total_epg, total blocks: $total_blocks");
-            hd_debug_print("Reindexing entries: {$report[Perf_Collector::TIME]} secs");
-            hd_debug_print("Memory usage:       {$report[Perf_Collector::MEMORY_USAGE_KB]} kb");
-            hd_debug_print('Storage space:      ' . HD::get_storage_size(self::$cache_dir));
-            hd_print_separator();
-
-            self::update_stat($params, 'entries', $report[Perf_Collector::TIME]);
-        }
-
-        if (is_resource($file)) {
-            fclose($file);
+        if (($new_flag & (INDEXING_CHANNELS | INDEXING_ENTRIES)) !== 0) {
+            self::index_source($params, $perf);
         }
 
         if ($perf->getLabelsCount() > 1) {
@@ -1889,12 +1353,9 @@ class Epg_Manager_Xmltv
     }
 
     /**
-     * Path of the native indexer. It is always shipped in bin/.
-     *
-     * It is an ordinary command line tool built for the device (see arm_indexer). The only
-     * thing it does that this php cannot is address a file past 2Gb: php is built with 32-bit
-     * integers here, so fseek() simply fails beyond PHP_INT_MAX. Everything keeps working without
-     * it, just capped at that point.
+     * Path of the native indexer bin/xmltv_indexer (built from arm_indexer). It is the only XMLTV
+     * indexer: it builds epg_channels, epg_picons and epg_entries and also reads the blocks past
+     * 2Gb that php (32-bit integers, fseek() fails beyond PHP_INT_MAX) cannot address.
      *
      * @return string
      */
@@ -1915,12 +1376,8 @@ class Epg_Manager_Xmltv
     }
 
     /**
-     * Is the native indexer the one that should build the index on this box?
-     *
-     * It is preferred wherever it fits, and the php implementation is the fallback for the cases
-     * it does not cover:
-     *  - firmware older than r22,
-     *  - the limited apk where the helper does not start through the system loader.
+     * Can the native indexer be started on this box? Only the limited apk is probed: there the helper
+     * has to start through the system loader, a box where it does not cannot index XMLTV at all.
      *
      * @return bool
      */
@@ -1936,29 +1393,20 @@ class Epg_Manager_Xmltv
                 if (strpos($out, self::INDEX_HELPER) !== 0) {
                     $reason = 'limited apk, does not start via ' . get_bin_loader(self::get_index_helper()) . ': ' . substr(trim($out), 0, 200);
                 }
-            } else {
-                // only consult the firmware when it was actually detected, parsing 'Not detected'
-                // produces nothing useful
-                if (get_raw_firmware_version() !== 'Not detected') {
-                    $rev = (int)safe_get_value(get_parsed_firmware_ver(), 'rev_number', 0);
-                    if ($rev !== 0 && $rev < self::INDEX_HELPER_MIN_REV) {
-                        $reason = "firmware r$rev is older than r" . self::INDEX_HELPER_MIN_REV;
-                    }
-                }
             }
 
             $can = ($reason === '');
             self::$helper_skip_reason = $reason;
-            hd_debug_print($can
-                ? 'Indexing with bin/' . self::INDEX_HELPER
-                : 'Indexing with php, ' . self::INDEX_HELPER . ' not used: ' . $reason);
+            if (!$can) {
+                hd_debug_print(self::INDEX_HELPER . ' can not be started: ' . $reason);
+            }
         }
 
         return $can;
     }
 
     /**
-     * Why the native indexer is not used, empty when it is. Only meaningful once
+     * Why the native indexer can not be started, empty when it can. Only meaningful once
      * can_use_helper() has been called.
      *
      * @return string
@@ -1969,23 +1417,40 @@ class Epg_Manager_Xmltv
     }
 
     /**
-     * Hand the whole index over to the native helper.
+     * Build the whole index of the downloaded source with the native indexer.
      *
-     * The helper rebuilds epg_channels, epg_picons and epg_entries itself, so the php connection is
-     * closed first and reopened by the caller afterwards. Returns false when the helper did not
-     * produce an index (no entries, or a database error: exit code not 0). The tables may be
-     * dropped already then, the caller indexes everything again with php.
+     * The helper drops and recreates epg_channels, epg_picons and epg_entries itself and records its own
+     * per-pass timings in epg_stat, so no php connection may hold the database open while it runs.
      *
-     * @param string $cached_file
-     * @param Sql_Wrapper $db
-     * @param string $url_hash
-     * @return bool
+     * @param array $params
+     * @param Perf_Collector $perf
+     * @return bool false when no index was built: the helper can not be started, failed (exit code not 0)
+     *              or found no programmes
      */
-    protected static function index_with_helper($cached_file, $db, $url_hash)
+    protected static function index_source($params, $perf)
     {
-        $db_path = $db->get_db_path();
+        $url_hash = $params[PARAM_HASH];
+        $cached_file = $params[PARAM_EPG_CACHE_PATH];
+
+        if (!self::can_use_helper()) {
+            $msg = 'XMLTV indexer can not be started: ' . self::$helper_skip_reason;
+            hd_debug_print($msg);
+            Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $msg);
+            return false;
+        }
+
+        $db = self::open_sqlite_db($url_hash, false);
+        if ($db === false) {
+            hd_debug_print("reindex_xmltv: Can't open db: $url_hash");
+            return false;
+        }
+
+        hd_debug_print("Indexing '$cached_file' by '{$params[PARAM_URI]}'", true);
+        self::lock_index($url_hash, INDEXING_CHANNELS | INDEXING_ENTRIES);
+        $perf->setLabel('start_helper');
+
         $cmd = sprintf('%s index %s %s 2>&1',
-            self::get_index_helper_cmd(), escapeshellarg($cached_file), escapeshellarg($db_path));
+            self::get_index_helper_cmd(), escapeshellarg($cached_file), escapeshellarg($db->get_db_path()));
         hd_debug_print("exec: $cmd", true);
 
         // the helper writes the same database, so nothing of ours may be holding it open
@@ -1998,19 +1463,42 @@ class Epg_Manager_Xmltv
         $out = trim(implode("\n", $lines));
         hd_debug_print(self::INDEX_HELPER . " (exit code $rc): $out");
 
+        $perf->setLabel('end_helper');
+
         /** @var array $m */
-        if ($rc !== 0 || !preg_match('/\bentries=(\d+)/', $out, $m) || (int)$m[1] === 0) {
-            hd_debug_print(self::INDEX_HELPER . ' produced no index, falling back to php');
-            return false;
+        $indexed = ($rc === 0 && preg_match('/\bentries=(\d+)/', $out, $m) && (int)$m[1] !== 0);
+        if (!$indexed) {
+            $msg = $rc === 0
+                ? 'No EPG entries found in XMLTV source'
+                : "XMLTV indexing failed (exit code $rc): " . substr($out, 0, 200);
+            hd_debug_print($msg);
+            Dune_Last_Error::set_last_error(LAST_ERROR_XMLTV, $msg);
+        } else {
+            $db = self::open_sqlite_db($url_hash, true);
+            if ($db !== false) {
+                $channels = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT_DISTINCT, COLUMN_CHANNEL_ID, self::TABLE_CHANNELS));
+                $picons = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT, self::TABLE_PICONS));
+                $total_epg = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT_DISTINCT, COLUMN_CHANNEL_ID, self::TABLE_ENTRIES));
+                $total_blocks = (int)$db->query_value(sprintf(Sql_Wrapper::SELECT_COUNT, self::TABLE_ENTRIES));
+                hd_debug_print("Total channels id's: $channels");
+                hd_debug_print("Total known picons:  $picons");
+                hd_debug_print("Total unique epg id's indexed: $total_epg, total blocks: $total_blocks");
+            }
+
+            $report = $perf->getFullReport('start_helper', 'end_helper');
+            hd_debug_print("Indexing with " . self::INDEX_HELPER . ": {$report[Perf_Collector::TIME]} secs");
+            hd_debug_print('Storage space:       ' . HD::get_storage_size(self::$cache_dir));
+            hd_print_separator();
         }
 
-        return true;
+        self::unlock_index($url_hash, INDEXING_CHANNELS | INDEXING_ENTRIES);
+        return $indexed;
     }
 
     /**
      * Read one indexed block out of the cached xmltv file.
      *
-     * Blocks that start inside the first 2Gb are read through the already open handle. Past that
+     * Blocks that end inside the first 2Gb are read through the already open handle. Past that
      * this php cannot seek at all, so the bytes are fetched with the native helper - the index may
      * well contain such offsets, because the helper is what wrote them.
      *
@@ -2031,15 +1519,6 @@ class Epg_Manager_Xmltv
             return fread($handle, (int)$length);
         }
 
-        if (!self::can_use_helper()) {
-            // the bundled helper is not usable here: only the bytes php can address
-            if ((float)$start >= PHP_INT_MAX || fseek32($handle, (int)$start) !== 0) {
-                hd_debug_print("Can't read past the 2Gb mark of $cached_file without " . self::INDEX_HELPER);
-                return false;
-            }
-            return fread($handle, (int)(PHP_INT_MAX - (int)$start));
-        }
-
         $cmd = sprintf('%s range %s %s %s',
             self::get_index_helper_cmd(),
             escapeshellarg($cached_file),
@@ -2050,78 +1529,6 @@ class Epg_Manager_Xmltv
         $block = shell_exec($cmd);
 
         return ($block === null || $block === '') ? false : $block;
-    }
-
-    /**
-     * Parse a batch of raw <channel> elements with one DOMDocument and store their
-     * picon and aliases.
-     *
-     * @param array $fragments raw '<channel id...>...</channel>' strings
-     * @param SQLite3Stmt $picon_stmt
-     * @param SQLite3Stmt $alias_stmt
-     * @return int number of channels indexed
-     */
-    protected static function index_channels_batch($fragments, $picon_stmt, $alias_stmt)
-    {
-        $xml_node = new DOMDocument();
-        if ($xml_node->loadXML('<tv>' . implode('', $fragments) . '</tv>', LIBXML_NOWARNING | LIBXML_NOERROR) === false) {
-            libxml_clear_errors();
-            if (count($fragments) > 1) {
-                // a single malformed element must not cost the whole batch
-                $indexed = 0;
-                foreach ($fragments as $fragment) {
-                    $indexed += self::index_channels_batch(array($fragment), $picon_stmt, $alias_stmt);
-                }
-                return $indexed;
-            }
-
-            $xml_node = new DOMDocument();
-            $xml_node->loadXML('<tv>' . $fragments[0] . '</tv>', LIBXML_NOWARNING | LIBXML_NOERROR);
-            foreach (libxml_get_errors() as $error) {
-                display_xml_error($error, $fragments[0]);
-            }
-            libxml_clear_errors();
-            return 0;
-        }
-
-        $indexed = 0;
-        foreach ($xml_node->getElementsByTagName('channel') as $channel) {
-            $channel_id = $channel->getAttribute('id');
-            // not empty(): a channel id '0' is a valid id (xmltv_indexer keeps it too)
-            if ($channel_id === '') continue;
-
-            $indexed++;
-
-            $picon_hash = '';
-            foreach ($channel->getElementsByTagName('icon') as $tag) {
-                $picon_url = $tag->getAttribute('src');
-                if (!empty($picon_url) && is_proto_http($picon_url)) {
-                    $picon_hash = md5($picon_url);
-                    $picon_stmt->bindValue(':' . COLUMN_PICON_HASH, $picon_hash);
-                    $picon_stmt->bindValue(':' . COLUMN_PICON_URL, $picon_url);
-                    $picon_stmt->execute();
-                    break;
-                }
-            }
-
-            $alias_stmt->bindValue(':' . COLUMN_ALIAS, to_lower($channel_id));
-            $alias_stmt->bindValue(':' . COLUMN_CHANNEL_ID, $channel_id);
-            $alias_stmt->bindValue(':' . COLUMN_PICON_HASH, $picon_hash);
-            $alias_stmt->execute();
-
-            foreach ($channel->getElementsByTagName('display-name') as $tag) {
-                // sources do contain <display-name></display-name>, an empty alias matches nothing
-                $alias = to_lower($tag->nodeValue);
-                if ($alias === '') continue;
-
-                $alias_stmt->bindValue(':' . COLUMN_ALIAS, $alias);
-                $alias_stmt->bindValue(':' . COLUMN_CHANNEL_ID, $channel_id);
-                $alias_stmt->bindValue(':' . COLUMN_PICON_HASH, $picon_hash);
-                $alias_stmt->execute();
-            }
-        }
-
-        return $indexed;
     }
 
     /**
@@ -2202,59 +1609,6 @@ class Epg_Manager_Xmltv
             }
         }
         return true;
-    }
-
-    /**
-     * Decodes a programme 'channel' attribute as libxml does for the <channel id>: the five predefined
-     * entities and numeric references. Any other '&' would make libxml reject the element: the value
-     * is returned as is then. Must stay byte-identical to xml_decode() of the native xmltv_indexer.
-     *
-     * @param string $value
-     * @return string
-     */
-    public static function decode_xml_attr($value)
-    {
-        if (preg_match('/&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)/', $value)) {
-            return $value;
-        }
-
-        $failed = false;
-        $result = preg_replace_callback('/&(amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);/',
-            function ($m) use (&$failed) {
-                switch ($m[1]) {
-                    case 'amp': return '&';
-                    case 'lt': return '<';
-                    case 'gt': return '>';
-                    case 'quot': return '"';
-                    case 'apos': return "'";
-                }
-
-                $digits = substr($m[1], 1);
-                $hex = ($digits[0] === 'x');
-                $digits = ltrim($hex ? substr($digits, 1) : $digits, '0');
-                // the C side stops at 0x10FFFF, more digits are larger than that anyway
-                if (strlen($digits) > 7) {
-                    $failed = true;
-                    return '';
-                }
-                $cp = $digits === '' ? 0 : ($hex ? hexdec($digits) : (int)$digits);
-                // only an XML Char, as libxml and xml_decode() of xmltv_indexer: no '&#0;', surrogates, C0 controls
-                if (!($cp === 0x9 || $cp === 0xA || $cp === 0xD || ($cp >= 0x20 && $cp <= 0xD7FF)
-                    || ($cp >= 0xE000 && $cp <= 0xFFFD) || ($cp >= 0x10000 && $cp <= 0x10FFFF))) {
-                    $failed = true;
-                    return '';
-                }
-                if ($cp < 0x80) return chr($cp);
-                if ($cp < 0x800) return chr(0xC0 | ($cp >> 6)) . chr(0x80 | ($cp & 0x3F));
-                if ($cp < 0x10000) {
-                    return chr(0xE0 | ($cp >> 12)) . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F));
-                }
-                return chr(0xF0 | ($cp >> 18)) . chr(0x80 | (($cp >> 12) & 0x3F))
-                    . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F));
-            },
-            $value);
-
-        return $failed ? $value : $result;
     }
 
     /**

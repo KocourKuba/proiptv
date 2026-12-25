@@ -601,6 +601,8 @@ const EPG_PATTERN = 'xml|xmltv|gz';
 const HTTP_PATTERN = '/^(https?):\/\/([^\?]+)\??/';
 const TS_REPL_PATTERN = '/^(https?:\/\/)(.+)$/';
 const PROVIDER_PATTERN = '/^([^@]+)@(.+)$/';
+// 'name@link' line of an exported XMLTV sources list, the name may be an url itself
+const NAMED_LINK_PATTERN = '/^([^@]+)@(https?:\/\/.+)$/i';
 const VPORTAL_PATTERN = '/^portal::\[key:([^]]+)](.+)$/';
 
 # Configuration parameters

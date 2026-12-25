@@ -155,7 +155,7 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
                         PARAM_RECENT_FOLDER => $this->plugin->get_setting(PARAM_RECENT_IMAGE_FOLDER, ''),
                         Starnet_Folder_Screen::PARAM_CHOOSE_FILE => ACTION_FILE_SELECTED,
                         Starnet_Folder_Screen::PARAM_RESET_ACTION => ACTION_RESET_DEFAULT,
-                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                         Starnet_Folder_Screen::PARAM_ALLOW_IMAGE_LIB => true,
                         Starnet_Folder_Screen::PARAM_READ_ONLY => true,
                     )
@@ -165,14 +165,17 @@ class Starnet_Setup_Interface_Screen extends Abstract_Controls_Screen
             case ACTION_FILE_SELECTED:
                 $data = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
                 $filepath = $data->{PARAM_FILEPATH};
-                $this->plugin->set_setting(PARAM_RECENT_IMAGE_FOLDER, get_noslash_trailed_path(dirname($filepath)));
+                if (!smb_tree::is_remote_path($filepath)) {
+                    // the image chooser of the plugin can not open a smb folder of Android TV
+                    $this->plugin->set_setting(PARAM_RECENT_IMAGE_FOLDER, get_noslash_trailed_path(dirname($filepath)));
+                }
 
                 $old_image = $this->plugin->get_background_image();
                 $is_old_default = $this->plugin->is_background_image_default();
                 $cached_image = get_cached_image_path($playlist_id . '_' . $data->{PARAM_CAPTION});
 
                 hd_print("copy from: $filepath to: $cached_image");
-                if (!copy($filepath, $cached_image)) {
+                if (!smb_tree::copy_to_local($filepath, $cached_image)) {
                     return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_copy'));
                 }
 

@@ -253,11 +253,14 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
                 $group = $this->plugin->get_group($selected_media_url->{PARAM_GROUP_ID}, PARAM_ALL);
                 if (is_null($group)) break;
 
-                $this->plugin->set_setting(PARAM_RECENT_IMAGE_FOLDER, get_noslash_trailed_path(dirname($data->{PARAM_FILEPATH})));
+                if (!smb_tree::is_remote_path($data->{PARAM_FILEPATH})) {
+                    // the image chooser of the plugin can not open a smb folder of Android TV
+                    $this->plugin->set_setting(PARAM_RECENT_IMAGE_FOLDER, get_noslash_trailed_path(dirname($data->{PARAM_FILEPATH})));
+                }
                 $cached_image_name = $this->plugin->get_active_playlist_id() . '_' . $data->{PARAM_CAPTION};
                 $cached_image_path = get_cached_image_path($cached_image_name);
                 hd_print('copy from: ' . $data->{PARAM_FILEPATH} . " to: $cached_image_path");
-                if (!copy($data->{PARAM_FILEPATH}, $cached_image_path)) {
+                if (!smb_tree::copy_to_local($data->{PARAM_FILEPATH}, $cached_image_path)) {
                     return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_copy'));
                 }
 
@@ -538,7 +541,7 @@ class Starnet_Tv_Groups_Screen extends Abstract_Preloaded_Regular_Screen
                     PARAM_RECENT_FOLDER => $this->plugin->get_setting(PARAM_RECENT_IMAGE_FOLDER, ''),
                     Starnet_Folder_Screen::PARAM_CHOOSE_FILE => ACTION_FILE_SELECTED,
                     Starnet_Folder_Screen::PARAM_RESET_ACTION => ACTION_RESET_DEFAULT,
-                    Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                    Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                     Starnet_Folder_Screen::PARAM_ALLOW_IMAGE_LIB => true,
                     Starnet_Folder_Screen::PARAM_READ_ONLY => true,
                 )

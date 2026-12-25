@@ -395,11 +395,12 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
                     array(
                         Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => ACTION_EXPORT_FOLDER_SELECTED,
                         Starnet_Folder_Screen::PARAM_ADD_PARAMS => $user_input->{CONTROL_EDIT_NAME},
-                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                         PARAM_END_ACTION => ACTION_INVALIDATE,
                     )
                 );
-                return $this->close_dialog_and_run(Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('select_folder')));
+                // opened after the dialog is closed: the firmware chooser started with it shows no network folders
+                return $this->close_dialog_and_run(Starnet_Folder_Screen::make_popup_chooser_action($media_url, TR::t('select_folder')));
 
             case ACTION_EXPORT_FOLDER_SELECTED:
                 return $this->do_export_playlist($user_input);
@@ -1334,14 +1335,8 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
         $file_path = $selected_media_url->{PARAM_FILEPATH};
         hd_debug_print("Choosed file: $file_path", true);
-        if (smb_tree::is_remote_path($file_path)) {
-            // a smb file of Android TV: read from a local copy
-            $local_path = get_temp_path('smb_text_list.txt');
-            $lines = smb_tree::smb_download($file_path, $local_path) ? readlines($local_path) : false;
-            safe_unlink($local_path);
-        } else {
-            $lines = readlines($file_path);
-        }
+        // a smb file of Android TV is read from a local copy
+        $lines = smb_tree::read_file_lines($file_path);
         if ($lines === false || (count($lines) === 1 && trim($lines[0]) === '')) {
             return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_empty_file'), $this->make_back_action());
         }
@@ -1522,7 +1517,7 @@ class Starnet_Edit_Playlists_Screen extends Abstract_Preloaded_Regular_Screen
 
         $folder_screen = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
         $path = $folder_screen->{PARAM_FILEPATH} . '/' . $folder_screen->{Starnet_Folder_Screen::PARAM_ADD_PARAMS};
-        if (@file_put_contents($path, $list_playlists) === false) {
+        if (!smb_tree::put_file_contents($path, $list_playlists)) {
             hd_debug_print("Can't write the export file: $path");
             return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_copy'), $this->make_back_action());
         }

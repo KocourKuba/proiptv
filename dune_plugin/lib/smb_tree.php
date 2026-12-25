@@ -350,6 +350,55 @@ class smb_tree
     }
 
     /**
+     * file_put_contents() for a local path or a file on a smbclient share (written through a temporary file)
+     *
+     * @param string $path
+     * @param string $data
+     * @return bool
+     */
+    public static function put_file_contents($path, $data)
+    {
+        if (!self::is_remote_path($path)) {
+            return @file_put_contents($path, $data) !== false;
+        }
+
+        $local_path = get_temp_path('smb_upload_' . basename($path));
+        $ok = @file_put_contents($local_path, $data) !== false && self::smb_upload($local_path, $path);
+        safe_unlink($local_path);
+        return $ok;
+    }
+
+    /**
+     * copy() of a local file or a file on a smbclient share to a local file
+     *
+     * @param string $path
+     * @param string $local_path
+     * @return bool
+     */
+    public static function copy_to_local($path, $local_path)
+    {
+        return self::is_remote_path($path) ? self::smb_download($path, $local_path) : copy($path, $local_path);
+    }
+
+    /**
+     * readlines() of a local file or a file on a smbclient share (read from a temporary copy)
+     *
+     * @param string $path
+     * @return array|false
+     */
+    public static function read_file_lines($path)
+    {
+        if (!self::is_remote_path($path)) {
+            return readlines($path);
+        }
+
+        $local_path = get_temp_path('smb_download_' . basename($path));
+        $lines = self::smb_download($path, $local_path) ? readlines($local_path) : false;
+        safe_unlink($local_path);
+        return $lines;
+    }
+
+    /**
      * Folder of a share can be opened
      *
      * @param string $uri smb://server/share[/path]

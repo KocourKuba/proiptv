@@ -406,7 +406,7 @@ class Starnet_Xmltv_Sources_Dialog extends Abstract_Sources_Dialog
                     array(
                         PARAM_EXTENSION => TEXT_FILE_PATTERN,
                         Starnet_Folder_Screen::PARAM_CHOOSE_FILE => ACTION_FILE_SELECTED,
-                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                         Starnet_Folder_Screen::PARAM_READ_ONLY => true,
                         PARAM_END_ACTION => self::ACTION_REOPEN,
                     )
@@ -423,12 +423,13 @@ class Starnet_Xmltv_Sources_Dialog extends Abstract_Sources_Dialog
                     array(
                         Starnet_Folder_Screen::PARAM_CHOOSE_FOLDER => ACTION_EXPORT_FOLDER_SELECTED,
                         Starnet_Folder_Screen::PARAM_ADD_PARAMS => $user_input->{CONTROL_EDIT_NAME},
-                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                         PARAM_END_ACTION => self::ACTION_REOPEN,
                     )
                 );
+                // opened after the dialog is closed: the firmware chooser started with it shows no network folders
                 return Action_Factory::close_dialog_and_run(
-                    Starnet_Folder_Screen::make_chooser_action($media_url, TR::t('select_folder')));
+                    Starnet_Folder_Screen::make_popup_chooser_action($media_url, TR::t('select_folder')));
 
             case ACTION_EXPORT_FOLDER_SELECTED:
                 $error = $this->do_export_xmltv_sources($user_input);
@@ -703,7 +704,8 @@ class Starnet_Xmltv_Sources_Dialog extends Abstract_Sources_Dialog
         $selected_media_url = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
 
         hd_debug_print('Choosed file: ' . $selected_media_url->{PARAM_FILEPATH}, true);
-        $lines = readlines($selected_media_url->{PARAM_FILEPATH});
+        // a smb file of Android TV is read from a local copy
+        $lines = smb_tree::read_file_lines($selected_media_url->{PARAM_FILEPATH});
         if ($lines === false || (count($lines) === 1 && trim($lines[0]) === '')) {
             return Action_Factory::show_title_dialog(TR::t('error'), TR::t('edit_list_empty_file'), $reopen);
         }
@@ -717,7 +719,12 @@ class Starnet_Xmltv_Sources_Dialog extends Abstract_Sources_Dialog
             hd_debug_print("Load string: '$line'", true);
             $name = $link = $hash = '';
             /** @var array $m */
-            if (preg_match(HTTP_PATTERN, $line, $m)) {
+            if (preg_match(NAMED_LINK_PATTERN, $line, $m)) {
+                // the export writes 'name@link': checked first, a name that is an url is not a bare link
+                $hash = Hashed_Array::hash($m[2]);
+                $name = $m[1];
+                $link = $m[2];
+            } else if (preg_match(HTTP_PATTERN, $line, $m)) {
                 $hash = Hashed_Array::hash($line);
                 $name = $m[2];
                 $link = $line;
@@ -781,7 +788,7 @@ class Starnet_Xmltv_Sources_Dialog extends Abstract_Sources_Dialog
 
         $folder_screen = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
         $path = $folder_screen->{PARAM_FILEPATH} . '/' . $folder_screen->{Starnet_Folder_Screen::PARAM_ADD_PARAMS};
-        if (@file_put_contents($path, $list_sources) === false) {
+        if (!smb_tree::put_file_contents($path, $list_sources)) {
             hd_debug_print("Can't write the export file: $path");
             return Action_Factory::show_title_dialog(TR::t('error'), TR::t('err_copy'), $this->make_reopen_action());
         }
