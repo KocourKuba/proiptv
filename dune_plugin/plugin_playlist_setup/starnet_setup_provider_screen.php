@@ -387,7 +387,7 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
                     array(
                         PARAM_EXTENSION => PLAYLIST_PATTERN,
                         Starnet_Folder_Screen::PARAM_CHOOSE_FILE => ACTION_FILE_SELECTED,
-                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => !is_limited_apk(),
+                        Starnet_Folder_Screen::PARAM_ALLOW_NETWORK => smb_tree::is_network_chooser_allowed(),
                         Starnet_Folder_Screen::PARAM_READ_ONLY => true,
                     )
                 );
@@ -396,7 +396,10 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
 
             case ACTION_FILE_SELECTED:
                 $selected_media_url = MediaURL::decode($user_input->{Starnet_Folder_Screen::PARAM_SELECTED_DATA});
-                $provider->SetProviderParameter(PARAM_CUSTOM_FILE_PLAYLIST_IPTV, $selected_media_url->{PARAM_FILEPATH});
+                // a file on a network share is stored with its share, it is mounted (or copied by smbclient) on load
+                $file_params = Default_Dune_Plugin::make_file_playlist_params($selected_media_url->{PARAM_FILEPATH});
+                $provider->SetProviderParameter(PARAM_CUSTOM_FILE_PLAYLIST_IPTV, $file_params[PARAM_URI]);
+                $provider->SetProviderParameter(PARAM_NETWORK_SHARE, $file_params[PARAM_NETWORK_SHARE]);
                 $this->force_parent_reload = true;
                 break;
 

@@ -1295,7 +1295,13 @@ class Default_Dune_Plugin extends Dune_Default_UI_Parameters implements DunePlug
                 hd_debug_print("Load provider playlist to: $m3u_file");
 
                 if ($provider->GetPlaylistIptvId() === DIRECT_FILE_PLAYLIST_ID) {
-                    $file_path = $provider->GetPlaylistIptvUrl();
+                    $file_path = self::get_playlist_file_path(array(
+                        PARAM_URI => $provider->GetPlaylistIptvUrl(),
+                        PARAM_NETWORK_SHARE => $provider->GetProviderParameter(PARAM_NETWORK_SHARE),
+                    ));
+                    if ($file_path === false) {
+                        throw new Exception(TR::load('err_mount') . ' ' . $provider->GetPlaylistIptvUrl());
+                    }
                     hd_debug_print("copy file: $file_path to $m3u_file");
                     $res = copy($file_path, $m3u_file);
                     if ($res === false) {
