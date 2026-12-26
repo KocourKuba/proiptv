@@ -1,4 +1,4 @@
-# Publishes a GitHub release for every version tag pushed by make_package.cmd
+# Publishes a GitHub release for every version tag pushed by make_release.cmd
 name: Release
 
 on:
