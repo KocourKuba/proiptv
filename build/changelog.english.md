@@ -1,3 +1,18 @@
+### Version 10.0.2077
+- ATV app, r25 and newer: playlists (and the playlist file in the provider settings), link list files, XMLTV source lists, backups, category icons and backgrounds open from SMB network folders, backups and exported lists are saved to them; NFS folders are not available there.
+- ATV app: XMLTV EPG is indexed by the native indexer like on Dune boxes, faster, and sources over 2 Gb are read in full; "Media info" in the media library and the ffmpeg stream analysis in the EPG info window are available.
+- Media libraries, firmware r25 and newer: the playlist refresh item in the menu of a media library tab shows the full library name with the provider.
+- Media library: the new "Media library categories" menu item hides, shows and reorders the categories, separately for each category view (TV Team: only the genres); like "Edit categories" in TV, OK marks categories to move or hide them together, hidden ones stay in place marked with an eye.
+- Media library: a movie removed by the provider stayed in the viewing history as an empty tile that could not be opened or deleted, and vanished from favorites; it now shows as "Movie unavailable" and can be deleted.
+- Media libraries, firmware r25 and newer: when the "Media libraries" top menu item was added or removed, empty settings in the items of other plugins could get damaged.
+- TV, classic view: the category icon is changed and reset from the menu of the categories screen, for any category; the categories editor no longer has these items.
+- TV: "Edit categories" opens as a dialog like the playlist choice: hidden categories stay in their places marked with an eye and come back there when shown again, protected ones are marked with a key, OK marks categories to move, hide or protect them together.
+- TV: "Edit channels" opens as the same dialog; RED switches moving by one step or by a page, PLAY plays the channel and the dialog comes back after it; in "All channels" channels are not moved.
+- Dialog lists: the key hints show arrows and the POP UP key instead of words; on firmware r22 they were cut at the right edge and the page number was not seen.
+- Providers: a playlist file from a network folder chosen in the provider settings did not load after a reboot until the folder was mounted; the plugin now mounts it itself, like for regular file playlists.
+- XMLTV sources: importing an exported list added broken copies of sources whose name is the same as the link.
+- Mir Kino: on some boxes movies did not play, the server gave a 15-second promo clip instead of the movie.
+
 ### Version 10.0.2064
 - Media libraries, firmware r25 and newer: "Show settings" moved from the menu of the TV tab to the menu of the media library tabs.
 - Media library, firmware r25 and newer: the movie card has a "Trailer" button when the media library gives a trailer (TV Team, Torrent TV).
