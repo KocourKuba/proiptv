@@ -295,7 +295,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
                 return $action === false ? self::make_open_movie_action($movie) : $action;
 
             case ACTION_OPEN_FOLDER:
-                return $this->make_open_card_action($movie);
+                return self::make_open_card_action($this->plugin, $movie);
 
             case ACTION_ADD_FAV:
                 if (!$this->is_favorite_toggle_allowed($movie)) {
@@ -384,17 +384,33 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
      * ENTER in the rows view: the card of the movie.
      * The old movie screen tells about a movie that has nothing to show
      *
+     * @param Default_Dune_Plugin $plugin
      * @param Short_Movie $short_movie
      * @return array
      */
-    protected function make_open_card_action($short_movie)
+    protected static function make_open_card_action($plugin, $short_movie)
     {
-        $movie = $this->plugin->vod->get_loaded_movie($short_movie->id);
+        $movie = $plugin->vod->get_loaded_movie($short_movie->id);
         if (is_null($movie) || (!$movie->has_seasons() && !$movie->has_series())) {
             return self::make_open_movie_action($short_movie);
         }
 
         return Action_Factory::open_folder(Starnet_Vod_Movie_Card_Screen::make_vod_media_url_str($short_movie->id), $short_movie->name);
+    }
+
+    /**
+     * The only movie found by a search opens without the list: the card in the rows view (the movie screen has
+     * nothing to play there), the movie screen in the classic one. The VOD context of the movie must be selected
+     *
+     * @param Default_Dune_Plugin $plugin
+     * @param Short_Movie $movie
+     * @return array
+     */
+    public static function make_open_found_movie_action($plugin, $movie)
+    {
+        return $plugin->is_vod_rows_enabled()
+            ? self::make_open_card_action($plugin, $movie)
+            : self::make_open_movie_action($movie);
     }
 
     /**
@@ -542,10 +558,7 @@ class Starnet_Vod_Movie_List_Screen extends Abstract_Regular_Screen
             $plugin->vod->takePrefetchedSearchList($search_string);
             $movie = $movies[0];
             hd_debug_print("Only one movie found, open it: $movie->id");
-            return Action_Factory::open_folder(
-                Starnet_Vod_Movie_Screen::make_vod_media_url_str($movie->id, $movie->name, $movie->poster_url, $movie->info),
-                $movie->name
-            );
+            return self::make_open_found_movie_action($plugin, $movie);
         }
 
         return Action_Factory::open_folder(static::make_vod_media_url_str(Vod_Category::FLAG_SEARCH, $search_string), $caption);

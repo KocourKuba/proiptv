@@ -454,11 +454,11 @@ class Starnet_Vod_Merged_Search_Screen extends Abstract_Regular_Screen
 
         if ($count === 1 && is_array($movie) && isset($movie['playlist'], $movie['id'])) {
             hd_debug_print("Only one movie found, open it: {$movie['id']} ({$movie['playlist']})");
+            // the last searched library is selected now, the movie is opened in the context of its own one
+            $plugin->select_vod_playlist($movie['playlist']);
             return Action_Factory::close_dialog_and_run(
-                Action_Factory::open_folder(
-                    Starnet_Vod_Movie_Screen::make_vod_media_url_str($movie['id'], $movie['name'],
-                        $movie['poster'], $movie['info'], $movie['playlist']),
-                    $movie['name']));
+                Starnet_Vod_Movie_List_Screen::make_open_found_movie_action($plugin,
+                    new Short_Movie($movie['id'], $movie['name'], $movie['poster'], $movie['info'])));
         }
 
         // reached with two or more libraries, or with a single found movie whose fields could not be
