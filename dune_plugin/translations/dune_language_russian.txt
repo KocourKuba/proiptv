@@ -248,7 +248,6 @@ original = Оригинал:
 ottkey = OTT ключ:
 package = Пакет:
 package__1 = Пакет: %s
-package_timed__1 = Повременный: %s
 packages = Пакеты:
 password = Пароль:
 pl_domain = Домен плейлиста

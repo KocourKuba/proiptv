@@ -42,16 +42,6 @@
         "epg_start": "startTime"
       }
     },
-    "korona": {
-      "json_source": "{API}/xapi10/epg/{ID}",
-      "json_auth": "Authorization: Bearer {TOKEN}",
-      "parser": {
-        "epg_root": "data",
-        "epg_name": "title",
-        "epg_desc": "info",
-        "epg_start": "start"
-      }
-    },
     "ottclub": {
       "json_source": "http://myott.top/api/channel/{ID}",
       "parser": {
@@ -138,30 +128,6 @@
   "providers": [
     {
       "enable": true,
-      "id": "101film",
-      "name": "101film",
-      "type": "login",
-      "logo": "https://iptv.proiptv.info/res/logo_101film.png",
-      "provider_url": "http://101film.org/",
-      "api_url": "http://pl.101film.org",
-      "api_commands": {
-        "get_playlist": "{API}/{LOGIN}/{PASSWORD}/tv.m3u",
-        "get_vod": "{API}/{LOGIN}/{PASSWORD}/vodall.m3u"
-      },
-      "config": {
-        "epg_presets": [
-          {
-            "name": "proiptv",
-            "title": "proiptv",
-            "alias": "smile"
-          }
-        ],
-        "vod_parser": "/^(?<title>.+) \\((?:(?<country>(?:[^()]|\\([^()]*\\))+) )?(?<year>\\d{4})\\)$/",
-        "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0"
-      }
-    },
-    {
-      "enable": true,
       "id": "1cent",
       "name": "1cent",
       "type": "pin",
@@ -244,7 +210,7 @@
       "name": "2tv",
       "type": "pin",
       "logo": "https://iptv.proiptv.info/res/logo_2tv.png",
-      "provider_url": "http://2tv.biz/",
+      "provider_url": "https://2tv.biz/",
       "api_url": "https://pptt.fun",
       "api_commands": {
         "get_playlist": "{API}/pl/{PASSWORD}/playlist.m3u8",
@@ -292,33 +258,6 @@
         "epg_presets": [
           {
             "name": "cbilling"
-          }
-        ],
-        "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0"
-      }
-    },
-    {
-      "enable": true,
-      "id": "allwaytv",
-      "name": "Allway TV",
-      "type": "pin",
-      "logo": "https://iptv.proiptv.info/res/logo_allwaytv.png",
-      "provider_url": "https://allway.tv/",
-      "api_commands": {
-        "get_playlist": "http://allway.tv/iptv/users/{PASSWORD}/playlist.m3u"
-      },
-      "config": {
-        "id_parser": "/^(?<scheme>https?):\\/\\/.+\\/iptv\\/users\\/(?<login>.+)\\/(?<id>.+)\\.m3u8$/",
-        "epg_presets": [
-          {
-            "name": "proiptv",
-            "alias": "edem"
-          }
-        ],
-        "replace_icon_patterns": [
-          {
-            "search": "|/img/|",
-            "replace": "/img2/"
           }
         ],
         "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0"
@@ -510,7 +449,7 @@
       "name": "Fox TV",
       "type": "login",
       "logo": "https://iptv.proiptv.info/res/logo_fox.png",
-      "provider_url": "http://info.fox-tv.fun/",
+      "provider_url": "https://fox-tv.fun/",
       "api_url": "http://pl.fox-tv.fun",
       "api_commands": {
         "get_playlist": "{API}/{LOGIN}/{PASSWORD}/tv.m3u",
@@ -754,7 +693,7 @@
       "name": "Kineskop Club",
       "type": "login",
       "logo": "https://iptv.proiptv.info/res/logo_kineskop.png",
-      "provider_url": "http://kineskop.club/",
+      "provider_url": "https://kineskop.club/",
       "api_commands": {
         "get_playlist": "http://knkp.in/{LOGIN}/{PASSWORD}/{SERVER_ID}/1"
       },
@@ -771,43 +710,6 @@
           "PL": "PL",
           "US": "US",
           "RU": "RU"
-        },
-        "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0"
-      }
-    },
-    {
-      "enable": true,
-      "id": "korona",
-      "class": "korona",
-      "vod": "korona",
-      "name": "Korona TV",
-      "type": "login",
-      "logo": "https://iptv.proiptv.info/res/logo_korona.png",
-      "provider_url": "https://korona-tv.top/",
-      "api_url": "http://dev.korona-tv.top/api",
-      "api_commands": {
-        "get_playlist": "http://pl.korona-tv.top/{QUALITY_ID}/{SERVER_ID}/{LOGIN}/{PASSWORD}/{STREAM_ID}",
-        "request_token": "{API}/auth/",
-        "refresh_token": "{API}/auth/",
-        "account_info": "{API}/xapi10/accountinfo",
-        "get_servers": "{API}/xapi10/tv/servers",
-        "get_vod": "{API}/xapi10"
-      },
-      "config": {
-        "id_map": "CUID",
-        "epg_presets": [
-          {
-            "name": "korona"
-          }
-        ],
-        "ext_params": true,
-        "qualities": {
-          "hi": "High",
-          "lo": "Medium"
-        },
-        "streams": {
-          "multihls.m3u8": "HLS",
-          "mpegts.m3u": "MPEG-TS"
         },
         "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0"
       }
@@ -873,7 +775,7 @@
       "name": "MyMAGic TV",
       "type": "login",
       "logo": "https://iptv.proiptv.info/res/logo_mymagic.png",
-      "provider_url": "http://mymagic.tv/",
+      "provider_url": "https://mymagic.tv/",
       "api_commands": {
         "get_playlist": "http://pl.mymagic.tv/srv/{SERVER_ID}/{QUALITY_ID}/{LOGIN}/{PASSWORD}/tv.m3u"
       },
@@ -941,7 +843,7 @@
       "name": "OTT Club",
       "type": "pin",
       "logo": "https://iptv.proiptv.info/res/logo_ottclub.png",
-      "provider_url": "https://www.ottclub.cc/",
+      "provider_url": "https://www.ottclub.tv/",
       "api_commands": {
         "get_playlist": "http://{DOMAIN_ID}/playlist/{PASSWORD}/m3u"
       },
@@ -1025,44 +927,6 @@
     },
     {
       "enable": true,
-      "id": "piktv",
-      "class": "korona",
-      "vod": "korona",
-      "name": "Pik TV",
-      "type": "login",
-      "logo": "https://iptv.proiptv.info/res/logo_piktv.png",
-      "provider_url": "http://pa.piktv.top/",
-      "api_url": "http://stb.piktv.top/api",
-      "api_commands": {
-        "get_playlist": "http://pl.piktv.top/{QUALITY_ID}/{SERVER_ID}/{LOGIN}/{PASSWORD}/{STREAM_ID}",
-        "request_token": "{API}/auth/",
-        "refresh_token": "{API}/auth/",
-        "account_info": "{API}/xapi10/accountinfo",
-        "get_servers": "{API}/xapi10/tv/servers",
-        "get_vod": "{API}/xapi10"
-      },
-      "config": {
-        "id_map": "CUID",
-        "epg_presets": [
-          {
-            "name": "korona",
-            "title": "piktv"
-          }
-        ],
-        "ext_params": true,
-        "qualities": {
-          "hi": "High",
-          "lo": "Medium"
-        },
-        "streams": {
-          "multihls.m3u8": "HLS",
-          "mpegts.m3u": "MPEG-TS"
-        },
-        "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0"
-      }
-    },
-    {
-      "enable": true,
       "id": "ping",
       "name": "Ping TV",
       "type": "login",
@@ -1082,26 +946,6 @@
         ],
         "vod_parser": "/^(?<title>.+?)(?:\\/ (?<title_orig>.+))? (?<year>\\d{4})$/",
         "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0"
-      }
-    },
-    {
-      "enable": true,
-      "id": "reflextv",
-      "name": "ReflexTV",
-      "type": "pin",
-      "logo": "https://iptv.proiptv.info/res/logo_reflextv.png",
-      "provider_url": "https://reflextv.ru/",
-      "api_commands": {
-        "get_playlist": "https://reflextv.ru/playlist/{STREAM_ID}/{PASSWORD}.m3u"
-      },
-      "config": {
-        "id_parser" : "/^(?<scheme>https?:\\/\\/)(?<domain>.+)\\/(?<id>.+)\\/.+\\?token=(?<token>.+)$/",
-        "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0",
-        "ext_params": true,
-        "streams": {
-          "hls": "HLS",
-          "siptv": "MPEG-TS"
-        }
       }
     },
     {
@@ -1189,7 +1033,7 @@
       "name": "SharaTV",
       "type": "login",
       "logo": "https://iptv.proiptv.info/res/logo_sharatv.png",
-      "provider_url": "https://shara-tv.org/",
+      "provider_url": "https://shara-tv.com/",
       "api_commands": {
         "get_playlist": "http://tvfor.pro/g/{LOGIN}:{PASSWORD}/1/playlist.m3u"
       },
@@ -1736,7 +1580,7 @@
       "name": "VivaMax",
       "type": "pin",
       "logo": "https://iptv.proiptv.info/res/logo_vivamax.png",
-      "provider_url": "https://t.me/vivamax_portal",
+      "provider_url": "https://vivamax.pro/",
       "api_url": "https://pl.vivamax.pro",
       "config": {
         "playlists": {

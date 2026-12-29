@@ -248,7 +248,6 @@ original = 原版:
 ottkey = OTT密钥:
 package = 套餐:
 package__1 = 套餐: %s
-package_timed__1 = 限时套餐: %s
 packages = 套餐列表:
 password = 密码:
 pl_domain = 播放列表域名

@@ -248,7 +248,6 @@ original = Original:
 ottkey = OTT Key:
 package = Paket:
 package__1 = Paket: %s
-package_timed__1 = Zeitlich begrenzt: %s
 packages = Pakete:
 password = Passwort:
 pl_domain = Playlist-Domain

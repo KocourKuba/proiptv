@@ -1,6 +1,9 @@
 ### Version 10.0.2080
 - Media library, NewUI: the only movie found by a search (from Play in apps too) opened without a play button; the regular movie card opens now.
 - Mir Kino is removed: the provider and its media library are no longer supported.
+- Allway TV is removed: the provider no longer works, another website opens at its address.
+- Korona, Pik TV, ReflexTV and 101film are removed: their websites and servers do not respond.
+- Providers: outdated website links updated (VivaMax, Shara TV, OTTClub and others).
 
 ### Version 10.0.2077
 - ATV app, r25 and newer: playlists (and the playlist file in the provider settings), link list files, XMLTV source lists, backups, category icons and backgrounds open from SMB network folders, backups and exported lists are saved to them; NFS folders are not available there.
