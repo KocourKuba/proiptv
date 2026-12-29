@@ -1370,7 +1370,7 @@ class api_default
         if ($is_new) {
             $command_url = $this->getRawApiCommand(API_COMMAND_GET_PLAYLIST);
             $command_url = $this->replace_by_func($command_url);
-            // a VOD only provider (MirKino) has no playlist url: its domain or server is in the VOD api url
+            // a VOD only provider has no playlist url: its domain or server is in the VOD api url
             if (empty($command_url) && $this->getVodOnly()) {
                 $command_url = $this->GetVodApiTemplate();
             }

@@ -251,7 +251,7 @@ class Starnet_Setup_Provider_Screen extends Abstract_Controls_Screen
                 $caching_range, Control_Factory::SCR_CONTROLS_WIDTH, $params, true);
         } else {
             //////////////////////////////////////
-            // Servers of a VOD only provider (MirKino): the server is a part of the VOD api url,
+            // Servers of a VOD only provider: the server is a part of the VOD api url,
             // the settings above exist only for a provider with a TV playlist
 
             $servers = $provider->GetServers();

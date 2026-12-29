@@ -1039,31 +1039,6 @@
       }
     },
     {
-      "enable": false,
-      "id": "mirkino",
-      "name": "Mir Kino",
-      "type": "login",
-      "vod": "mirkino",
-      "vod_only": true,
-      "logo": "https://iptv.proiptv.info/res/logo_mirkino.png",
-      "provider_url": "https://mir-kino.pp.ru/",
-      "vod_api_url": "https://{SERVER_ID}.mir-kino.pp.ru",
-      "config": {
-        "playlists_vod": {
-          "default": {
-            "name": "Default",
-            "url": "{VOD_API}"
-          }
-        },
-        "servers": {
-          "ru": "Russia",
-          "eu": "Europe",
-          "cf-eu": "Europe (Cloudflare)"
-        },
-        "dune_params": "psi_opt:2,ss_for_http_ts:1,keep_pic:0"
-      }
-    },
-    {
       "enable": true,
       "id": "mymagic",
       "name": "MyMAGic TV",
