@@ -1121,7 +1121,7 @@
       }
     },
     {
-      "enable": true,
+      "enable": false,
       "id": "mirkino",
       "name": "Mir Kino",
       "type": "login",
